@@ -90,7 +90,7 @@ Perfect for entry-level professionals, mid-career changers, executives, and anyo
 <meta property="og:description" content="Create ATS-optimized resumes, generate personalized cover letters, track job applications, and get free AI career analysis. Professional templates and comprehensive job tracking in one platform." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://buildairesume.com" />
-<meta property="og:image" content="https://buildairesume.com/images/og-image.png" />
+<meta property="og:image" content="https://buildairesume.com/images/og-image-v2.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:site_name" content="AIResume" />
