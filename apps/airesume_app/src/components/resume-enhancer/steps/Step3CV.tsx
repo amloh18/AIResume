@@ -1429,12 +1429,17 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
       }
 
       const sectionLabel = sectionId.replace(/_/g, ' ');
-      if (!window.confirm(`Remove the "${sectionLabel}" section and everything in it? You can undo this with Cmd/Ctrl+Z.`)) {
+      if (!window.confirm(`Remove the "${sectionLabel}" section and everything in it? You can undo this with the undo button in the canvas toolbar.`)) {
         return;
       }
 
-      // Map section IDs to their data field names
+      // Map section IDs to their data field names. Every deletable section is
+      // listed, so "remove" empties the records as well as the layout.
       const sectionToFieldMap: Record<string, string> = {
+        work: 'work',
+        work_experience: 'work',
+        education: 'education',
+        skills: 'skills',
         volunteer: 'volunteer',
         publications: 'publications',
         languages: 'languages',
@@ -1442,7 +1447,31 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         references: 'references',
         awards: 'awards',
         certificates: 'certificates',
+        // The canvas calls this section `certifications`; older documents carry
+        // both keys, so the chips can produce either id.
+        certifications: 'certificates',
         projects: 'projects',
+      };
+
+      // The canvas renders from `metadata.canvasZones`, not from
+      // `structure.sections`. Clearing only the records therefore left an empty
+      // section heading on the page, which is what "it hides the section" looked
+      // like. Remove the matching layout block(s) in the same update so one undo
+      // step restores the records, the structure entry and the block together.
+      const sectionBlockPrefixes: Record<string, string[]> = {
+        work: ['experience', 'work'],
+        work_experience: ['experience', 'work'],
+        education: ['education'],
+        skills: ['skills'],
+        volunteer: ['volunteer'],
+        publications: ['publications'],
+        languages: ['languages'],
+        interests: ['interests'],
+        references: ['references'],
+        awards: ['awards'],
+        certificates: ['certificates', 'certifications'],
+        certifications: ['certifications', 'certificates'],
+        projects: ['projects'],
       };
 
       // Get the field name for this section
@@ -1451,21 +1480,50 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
       // Build update payload - clear the data array for this section
       const updatePayload: any = { ...state.cvData };
 
-      if (fieldName && updatePayload[fieldName]) {
+      if (fieldName) {
         // Clear the data array so template stops rendering
         updatePayload[fieldName] = [];
+        if (fieldName === 'certificates') updatePayload.certifications = [];
       }
 
-      // Also update the structure if it exists
+      const canvasZones = (state.cvData as any)?.metadata?.canvasZones;
+      const blockPrefixes = sectionBlockPrefixes[sectionId] || [];
+      if (blockPrefixes.length && canvasZones && typeof canvasZones === 'object') {
+        const belongsToSection = (type: unknown) => {
+          const blockType = typeof type === 'string' ? type : '';
+          return blockPrefixes.some((prefix) => blockType === prefix || blockType.startsWith(`${prefix}-`));
+        };
+        let removedBlock = false;
+        const nextZones: Record<string, any[]> = {};
+        Object.entries(canvasZones).forEach(([zone, blocks]) => {
+          if (!Array.isArray(blocks)) {
+            nextZones[zone] = blocks as any;
+            return;
+          }
+          const kept = blocks.filter((block: any) => !belongsToSection(block?.type));
+          if (kept.length !== blocks.length) removedBlock = true;
+          nextZones[zone] = kept;
+        });
+        if (removedBlock) {
+          updatePayload.metadata = {
+            ...((state.cvData as any).metadata || {}),
+            canvasZones: nextZones,
+          };
+        }
+      }
+
+      // Also remove the section from the structure. It used to be left in place
+      // with `visible: false`, so a deleted section survived in the document as
+      // a hidden shell (and its records survived in the database), which is why
+      // the CV JSON kept growing and re-adding the section restored stale data.
+      // Deleting the entry here — together with the cleared collection above —
+      // makes one undo step restore both.
       if (state.cvData.structure?.sections) {
         const sections = [...state.cvData.structure.sections];
         const sectionIndex = sections.findIndex(s => s.id === sectionId || s.type === sectionId);
 
         if (sectionIndex >= 0) {
-          sections[sectionIndex] = {
-            ...sections[sectionIndex],
-            visible: false
-          };
+          sections.splice(sectionIndex, 1);
           updatePayload.structure = { ...state.cvData.structure, sections };
         }
       }

@@ -38,6 +38,7 @@
     "verify:match-scoring": "npx tsx tests/verify-match-scoring.ts",
     "verify:payment-switching": "npx tsx tests/verify-payment-switching.ts",
     "verify:ai-gateway": "npx tsx tests/verify-ai-gateway.ts",
+    "verify:mori-context": "npx tsx tests/verify-mori-context.ts",
     "verify:canvas-focus": "npx tsx tests/verify-canvas-focus.ts",
     "verify:cv-snippets": "npx tsx tests/verify-cv-snippets.ts",
     "verify:entry-duplicate": "npx tsx tests/verify-entry-duplicate.ts",

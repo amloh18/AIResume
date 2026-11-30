@@ -35,13 +35,19 @@ interface EnvConfig {
   // AI Services (primary key used across the app)
   GEMINI_API_KEY: string;
   
-  // Ollama (VPS) — legacy primary AI model
+  // Local VPS model (provider #1). OLLAMA_* is the historical spelling;
+  // AI_LOCAL_* is accepted as an alias.
   OLLAMA_BASE_URL?: string;
   OLLAMA_MODEL?: string;
+  AI_LOCAL_BASE_URL?: string;
+  AI_LOCAL_MODEL?: string;
   GEMINI_MODEL?: string;
 
-  // VPS OpenAI-compatible bridge gateway (preferred AI connection layer).
-  // OPENAI_BASE_URL is what enables it; the other two are optional.
+  // VPS OpenAI-compatible bridge gateway (provider #3, final fallback).
+  // Any of the base URL names enables it; the key is optional.
+  AI_GATEWAY_BASE_URL?: string;
+  AI_GATEWAY_URL?: string;
+  AI_GATEWAY_API_KEY?: string;
   OPENAI_BASE_URL?: string;
   OPENAI_API_KEY?: string;
   DEFAULT_AI_MODEL?: string;
@@ -164,18 +170,24 @@ export function validateEnvironment(): EnvValidationResult {
   }
 
   // ── AI provider ────────────────────────────────────────────────────────────
-  // The app can reach AI either through the VPS OpenAI-compatible gateway
-  // (OPENAI_BASE_URL, no key required) or directly via the Gemini API
-  // (GEMINI_API_KEY). Either satisfies the requirement; neither is mandatory
-  // on its own, so this is checked explicitly rather than as a fixed var.
-  const hasGateway = Boolean(env.OPENAI_BASE_URL?.trim());
+  // Provider order is local VPS model → Gemini → AI gateway. Any one of them
+  // is enough to serve AI features:
+  //   - OLLAMA_BASE_URL / AI_LOCAL_BASE_URL (local model)
+  //   - GEMINI_API_KEY (direct Gemini fallback)
+  //   - AI_GATEWAY_BASE_URL / AI_GATEWAY_URL / OPENAI_BASE_URL (final fallback)
+  const hasLocalModel = Boolean(env.OLLAMA_BASE_URL?.trim() || env.AI_LOCAL_BASE_URL?.trim());
   const hasGeminiKey = Boolean(env.GEMINI_API_KEY?.trim());
-  if (!hasGateway && !hasGeminiKey) {
-    result.missing.push('GEMINI_API_KEY or OPENAI_BASE_URL');
+  const hasGateway = Boolean(
+    env.AI_GATEWAY_BASE_URL?.trim() || env.AI_GATEWAY_URL?.trim() || env.OPENAI_BASE_URL?.trim()
+  );
+  if (!hasLocalModel && !hasGeminiKey && !hasGateway) {
+    result.missing.push('GEMINI_API_KEY or AI_GATEWAY_BASE_URL or OLLAMA_BASE_URL');
     result.isValid = false;
   }
-  if (isProduction && !hasGateway && !hasGeminiKey) {
-    result.errors.push('Production requires GEMINI_API_KEY or OPENAI_BASE_URL to be set');
+  if (isProduction && !hasLocalModel && !hasGeminiKey && !hasGateway) {
+    result.errors.push(
+      'Production requires at least one AI provider: GEMINI_API_KEY, AI_GATEWAY_BASE_URL or OLLAMA_BASE_URL'
+    );
   }
 
   // Additional production checks

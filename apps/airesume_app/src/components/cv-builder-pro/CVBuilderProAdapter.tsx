@@ -59,10 +59,20 @@ const CVBuilderProAdapter = forwardRef<CVCanvasBuilderRef, CVBuilderProAdapterPr
         if (key === 'location') {
           if (!newCvData.basics.location) newCvData.basics.location = {};
           if (typeof updatedBasics.location === 'string') {
+            // The canvas shows ONE location line (city, region, country) but the
+            // Unified schema stores three fields. The old reverse map put the
+            // whole line in `city` and blanked the other two, so "London, UK"
+            // became a city called "London, UK" and every consumer that reads
+            // countryCode/region lost the real values.
+            const parts = updatedBasics.location
+              .split(',')
+              .map((part: string) => part.trim())
+              .filter(Boolean);
             newCvData.basics.location = {
-              city: updatedBasics.location,
-              countryCode: '',
-              region: ''
+              ...newCvData.basics.location,
+              city: parts[0] || '',
+              region: parts.length > 2 ? parts[1] : '',
+              countryCode: parts.length > 1 ? parts[parts.length - 1] : '',
             };
           }
           return;
@@ -120,6 +130,13 @@ const CVBuilderProAdapter = forwardRef<CVCanvasBuilderRef, CVBuilderProAdapterPr
         url: cert.url || '',
         description: cert.description || '',
       }));
+      /* The canvas calls this collection `certifications` while the Unified
+       * schema calls it `certificates`. Writing only `certificates` left the
+       * old `certifications` array in place (the deep copy inherited it), and
+       * the canvas normalizer prefers `certifications` when it is non-empty —
+       * so edits to certifications looked saved but reappeared as the previous
+       * version on reload, and the JSON carried both keys forever. */
+      delete (newCvData as any).certifications;
     }
 
     if (Array.isArray(normalizedIncoming?.awards)) {
@@ -144,16 +161,31 @@ const CVBuilderProAdapter = forwardRef<CVCanvasBuilderRef, CVBuilderProAdapterPr
     }
 
     if (Array.isArray(normalizedIncoming?.references)) {
+      // The canvas edits `role` + `contact`; the Unified schema only defines
+      // `reference`. Writing just `reference` dropped the contact details (and
+      // the role) on the next reload, so both representations are kept.
+      const referenceText = (ref: any) => ref.reference || ref.role || '';
       newCvData.references = normalizedIncoming.references.map((ref: any) => ({
         ...ref,
         name: ref.name || '',
-        reference: ref.reference || ref.role || '',
+        reference: referenceText(ref),
+        role: ref.role || ref.reference || '',
+        contact: ref.contact || '',
       }));
     }
 
     if (normalizedIncoming?.stats) {
       newCvData.stats = normalizedIncoming.stats;
     }
+
+    /* Parser bookkeeping (`_parsed`, `_timestamp`, `_parseTime`, `_fileName`,
+     * `_validation`, …) used to be copied into `cvData` and therefore saved to
+     * the database and listed as if it were a CV section. It is response
+     * metadata, never CV content: drop it on the way back to the Unified
+     * document so the stored JSON contains only the schema's sections. */
+    Object.keys(newCvData).forEach((key) => {
+      if (key.startsWith('_')) delete (newCvData as any)[key];
+    });
 
     if (Array.isArray(normalizedIncoming?.projects)) {
       newCvData.projects = normalizedIncoming.projects.map((proj: any, index: number) => {
@@ -167,6 +199,14 @@ const CVBuilderProAdapter = forwardRef<CVCanvasBuilderRef, CVBuilderProAdapterPr
           parseDescriptionHtml(proj.description || ''),
           cvData.projects?.[index]?.descriptions
         );
+        // `tech` is the canvas' single-line technology field; `keywords` is the
+        // Unified schema's array. Keep them in lockstep so the ATS/exports see
+        // what the editor shows.
+        const techText = typeof proj.tech === 'string'
+          ? proj.tech
+          : Array.isArray(proj.keywords) ? proj.keywords.join(', ') : '';
+        record.tech = techText;
+        record.keywords = techText.split(',').map((item: string) => item.trim()).filter(Boolean);
         return record;
       });
     }
@@ -212,8 +252,15 @@ const CVBuilderProAdapter = forwardRef<CVCanvasBuilderRef, CVBuilderProAdapterPr
       newCvData.volunteer = normalizedIncoming.volunteer.map((vol: any, index: number) => {
         const record: any = {
           id: vol.id,
-          position: vol.role,
-          organization: vol.organization,
+          // The snippet writes `role`; the schema (and every consumer) reads
+          // `position`. The canvas value always carries `role` (the normalizer
+          // fills it from `position`), so use it even when it is an empty string
+          // — that is how the user clears the field. Only fall back when no
+          // role key exists at all.
+          position: typeof vol.role === 'string'
+            ? vol.role
+            : (vol.position || cvData.volunteer?.[index]?.position || ''),
+          organization: typeof vol.organization === 'string' ? vol.organization : '',
           startDate: vol.startDate || '',
           endDate: vol.endDate || '',
           url: vol.url || '',

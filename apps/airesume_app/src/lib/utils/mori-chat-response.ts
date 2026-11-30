@@ -6,23 +6,148 @@ import {
 } from '@/types/cv-edit-ops';
 import { normalizeCvData } from '@/types/cv-normalizer';
 import { materializeCvDescriptionViews } from '@/lib/utils/cv-description-blocks';
+import { parseJsonObjectLoose } from '@/lib/utils/json-extract';
+
+/**
+ * Local models frequently rename the edit fields (`updated_cv`, `cv_data`,
+ * `edit_operations`) even when the prompt shows the schema. Accept the common
+ * aliases before deciding a reply contains no edits — otherwise a perfectly
+ * good edit is discarded and the user is told nothing changed.
+ */
+function normalizeMoriEditFields(parsed: any): any {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+  const operations = Array.isArray(parsed.operations)
+    ? parsed.operations
+    : Array.isArray(parsed.edit_operations)
+      ? parsed.edit_operations
+      : Array.isArray(parsed.edits)
+        ? parsed.edits
+        : null;
+  const patch =
+    parsed.patch && typeof parsed.patch === 'object' && !Array.isArray(parsed.patch)
+      ? parsed.patch
+      : parsed.updates && typeof parsed.updates === 'object' && !Array.isArray(parsed.updates)
+        ? parsed.updates
+        : null;
+  const updatedCV =
+    parsed.updatedCV && typeof parsed.updatedCV === 'object'
+      ? parsed.updatedCV
+      : parsed.updated_cv && typeof parsed.updated_cv === 'object'
+        ? parsed.updated_cv
+        : parsed.cv_data && typeof parsed.cv_data === 'object'
+          ? parsed.cv_data
+          : parsed.cvData && typeof parsed.cvData === 'object'
+            ? parsed.cvData
+            : null;
+  return { ...parsed, operations, patch, updatedCV };
+}
 
 export function cleanAndParseJSON(content: string): any {
-  let cleaned = (content || '').trim();
-  const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (codeBlockMatch) {
-    cleaned = codeBlockMatch[1].trim();
-  }
-
-  const jsonStart = cleaned.indexOf('{');
-  const jsonEnd = cleaned.lastIndexOf('}');
-  if (jsonStart === -1 || jsonEnd === -1 || jsonEnd < jsonStart) {
+  const parsed = parseJsonObjectLoose(content);
+  if (parsed === null || parsed === undefined) {
     throw new Error('No JSON object found in response');
   }
+  return parsed;
+}
 
-  let jsonString = cleaned.substring(jsonStart, jsonEnd + 1);
-  jsonString = jsonString.replace(/,(\s*[}\]])/g, '$1');
-  return JSON.parse(jsonString);
+/**
+ * Does this chat turn contain a pasted job description?
+ *
+ * Users paste a JD into the chat instead of attaching one to the journey, so the
+ * route has to recognise it and treat it as the authoritative JD for the turn.
+ * A long message alone is not enough (it may be a long instruction); it needs
+ * either an explicit "job description/JD" label or two or more JD section
+ * markers.
+ */
+export function extractJobDescriptionFromMessage(text: string): string | null {
+  const raw = (text || '').trim();
+  if (raw.length < 280) return null;
+
+  const explicitLabel = /\b(job description|job posting|job ad|jd)\b/i.test(raw);
+  const markers = [
+    /\bresponsibilities\b/i,
+    /\brequirements\b/i,
+    /\bqualifications\b/i,
+    /\bwhat you'?ll do\b/i,
+    /\babout the role\b/i,
+    /\bwe(?:'re| are) looking for\b/i,
+    /\bpreferred (?:skills|qualifications)\b/i,
+    /\b(?:years of )?experience (?:with|in)\b/i,
+    /\bmust have\b/i,
+    /\bnice to have\b/i,
+  ];
+  const markerCount = markers.filter((re) => re.test(raw)).length;
+
+  if (!explicitLabel && markerCount < 2) return null;
+  return raw;
+}
+
+/**
+ * A request to change the document as a whole rather than one section.
+ * Used to tell the model to touch every relevant section and to stop the
+ * client's ambiguity prompt from blocking a broad instruction.
+ */
+export function isWholeCvRequest(text: string): boolean {
+  const raw = (text || '').trim();
+  if (!raw) return false;
+  return (
+    /\b(whole|entire|full|complete)\s+(cv|resume|document)\b/i.test(raw) ||
+    /\ball (?:of )?(?:the )?sections\b/i.test(raw) ||
+    /\bevery section\b/i.test(raw) ||
+    /\boptimize (?:my|the) cv\b/i.test(raw) ||
+    /\boptimise (?:my|the) cv\b/i.test(raw) ||
+    /\b(?:tailor|polish|rewrite|improve|optimize|optimise)\b[^.\n]{0,40}\b(?:my|the)\s+(?:cv|resume)\b/i.test(raw) ||
+    (/\b(?:cv|resume)\b/i.test(raw) && /\b(?:everything|overall|end to end|all of it)\b/i.test(raw))
+  );
+}
+
+/**
+ * Does this turn ask for an edit (as opposed to a question)?
+ * Used to decide whether a reply with no operations/no clarifying options is a
+ * failed answer that should be retried on the next provider.
+ */
+export function isCvEditRequest(text: string): boolean {
+  return /\b(update|change|rewrite|improve|enhance|optimize|optimise|tailor|polish|add|remove|delete|fix|shorten|expand|reword|strengthen|make)\b/i.test(
+    text || ''
+  );
+}
+
+/**
+ * Router validator for Mori replies.
+ *
+ * A weak local model commonly answers a structured request with a friendly
+ * sentence and no JSON, or with valid JSON and no edits. Either would look to
+ * the user like "the chat ignored my input". Returning a reason here makes
+ * `ai-router` continue on Gemini and then the gateway instead.
+ */
+export function validateMoriAiResponse(
+  content: string,
+  options: { expectsEdit: boolean }
+): true | string {
+  const rawParsed = parseJsonObjectLoose(content);
+  if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+    return 'reply was not a JSON object';
+  }
+  if (typeof (rawParsed as any).message !== 'string' || !(rawParsed as any).message.trim()) {
+    return 'reply has no message';
+  }
+  const parsed = normalizeMoriEditFields(rawParsed);
+
+  const operations = Array.isArray(parsed.operations) ? parsed.operations : [];
+  const patchKeys =
+    parsed.patch && typeof parsed.patch === 'object' ? Object.keys(parsed.patch) : [];
+  const updatedCV = parsed.updatedCV;
+  const optionsCount = Array.isArray(parsed.options) ? parsed.options.length : 0;
+  const hasChange =
+    operations.length > 0 ||
+    patchKeys.length > 0 ||
+    (!!updatedCV && typeof updatedCV === 'object' && Object.keys(updatedCV).length > 0);
+
+  if (options.expectsEdit && !hasChange && optionsCount === 0) {
+    return 'reply contains neither CV edits nor clarifying options';
+  }
+
+  return true;
 }
 
 function extractQuotedMessage(raw: string): string {
@@ -177,6 +302,16 @@ export function resolveMoriEditTarget(text: string, cvData: any): MoriTargetReso
   const tagged = taggedSectionPath(raw);
   if (tagged) return { status: 'resolved', selection: { path: tagged, text: raw } };
 
+  // An explicit whole-document request must never be turned into "which one
+  // entry?" — the server applies broad edits across sections.
+  const explicitWholeDocument =
+    /\b(whole|entire|full|complete)\s+(cv|resume|document)\b/i.test(raw) ||
+    /\ball (?:of )?(?:the )?sections\b/i.test(raw) ||
+    /\bevery section\b/i.test(raw) ||
+    /\boptimize (?:my|the) cv\b/i.test(raw) ||
+    /\boptimise (?:my|the) cv\b/i.test(raw);
+  if (explicitWholeDocument) return { status: 'resolved', selection: null };
+
   const lower = raw.toLowerCase().replace(/\(apply to whole cv\)/gi, '').trim();
   const hits = CV_SECTION_RULES.filter((rule) => rule.tests.some((test) => test.test(lower)));
 
@@ -284,6 +419,7 @@ export function parseMoriChatContent(raw: string): {
   }
 
   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    parsed = normalizeMoriEditFields(parsed);
     // Parse structured edit operations (new system)
     let operations: CVEditOperation[] | null = null;
     if (Array.isArray(parsed.operations) && parsed.operations.length > 0) {

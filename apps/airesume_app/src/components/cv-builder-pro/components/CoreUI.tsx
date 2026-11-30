@@ -1261,9 +1261,12 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
       </button>
       {!isHeader && (
         <button
-          onClick={() => removeSnippet(zoneId, index)}
+          // Removing a section now also deletes its entries (see
+          // CVCanvasEngine.removeSnippet), so this destructive action goes
+          // through the same two-click confirmation as the menu's delete.
+          onClick={handleRemoveSnippet}
           className={`${TOOLRAIL_BTN} text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 hover:scale-105 active:scale-95`}
-          title="Delete section"
+          title={confirmingRemove ? 'Click again to delete this section and all of its entries' : 'Delete section'}
         >
           <Trash2 size={13}/>
         </button>
@@ -1883,7 +1886,7 @@ export const StaticLayoutRenderer = ({ template, cvData, ReadOnlyWrapper, design
   // Priority: explicit design prop > saved canvas design in metadata > hardcoded defaults
   const savedDesign = cvData?.metadata?.canvasDesign || {};
   const defaultDesign = {
-    font: 'Inter', fontSize: 12, spacing: 1.0, accentColor: '#22c55e',
+    font: 'Inter', fontSize: 13.5, spacing: 1.0, accentColor: '#22c55e',
     pageMargin: 40, showContactIcons: true, showHeaderIcons: true,
     sidebarBgColor: '#f8fafc', sectionGap: 16,
     ...savedDesign,  // overlay with user's saved design (fixes dashboard card thumbnails)

@@ -7,6 +7,7 @@ import { useResumeEnhancer } from '@/contexts/ResumeEnhancerContext';
 import { TemplateLibraryGrid } from '@/components/cv-builder-pro/components/TemplateLibraryGrid';
 import { EditableField } from '@/components/cv-builder-pro/components/CoreUI';
 import { initialData } from '@/lib/templates/canvas-initial-data';
+import { DOCUMENT_TYPOGRAPHY_CSS } from '@/lib/templates/document-typography';
 
 interface Step2TemplateProps {
   onComplete: () => void;
@@ -161,7 +162,7 @@ export default function Step2Template({ onComplete }: Step2TemplateProps) {
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap');
         :root {
           --cv-font: 'Inter';
-          --cv-base-size: 12px;
+          --cv-base-size: 13.5px;
           --cv-spacing: 1.0;
           --cv-accent: #22c55e;
         }
@@ -179,6 +180,7 @@ export default function Step2Template({ onComplete }: Step2TemplateProps) {
         .cv-document p, .cv-document ul, .cv-document li { font-size: inherit !important; line-height: inherit !important; margin: 0; padding: 0; }
         .cv-prose p { margin-bottom: calc(0.3em * var(--cv-spacing)) !important; }
         .cv-prose ul { list-style-type: disc; padding-left: 1.2em; margin-top: calc(0.25em * var(--cv-spacing)) !important; margin-bottom: calc(0.25em * var(--cv-spacing)) !important; }
+        ${DOCUMENT_TYPOGRAPHY_CSS}
       `}} />
     </div>
   );

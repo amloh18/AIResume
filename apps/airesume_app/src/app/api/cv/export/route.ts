@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { stripHtmlTags } from '@/lib/utils/textFormatting';
+import { formatDateRange } from '@/lib/utils/date-range';
 
 export async function POST(request: NextRequest) {
   try {
@@ -320,7 +321,7 @@ function generateHTMLContent(cvData: any, template: any): string {
             <div class="work-item">
               <div class="item-title">${work.position || 'Position'}</div>
               <div class="item-subtitle">${work.name || 'Company'}</div>
-              <div class="item-date">${work.startDate || ''} - ${work.endDate || 'Present'}</div>
+              ${formatDateRange(work.startDate, work.endDate) ? `<div class="item-date">${formatDateRange(work.startDate, work.endDate)}</div>` : ''}
               ${work.summary ? `<p>${work.summary}</p>` : ''}
             </div>
           `).join('')}
@@ -334,7 +335,7 @@ function generateHTMLContent(cvData: any, template: any): string {
             <div class="education-item">
               <div class="item-title">${edu.studyType || 'Degree'} in ${edu.area || 'Field'}</div>
               <div class="item-subtitle">${edu.institution || 'Institution'}</div>
-              <div class="item-date">${edu.startDate || ''} - ${edu.endDate || ''}</div>
+              ${formatDateRange(edu.startDate, edu.endDate) ? `<div class="item-date">${formatDateRange(edu.startDate, edu.endDate)}</div>` : ''}
               ${edu.description ? `<p>${edu.description}</p>` : ''}
             </div>
           `).join('')}

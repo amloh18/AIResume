@@ -7,6 +7,7 @@
 import { UnifiedCVDataStructure } from '@/types/unified-cv-schema';
 import { ITemplate } from '@/types/template';
 import { stripHtmlTags } from '@/lib/utils/textFormatting';
+import { formatDateRange } from '@/lib/utils/date-range';
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, WidthType, Table, TableRow, TableCell, BorderStyle } from 'docx';
 import { BaseService } from './baseService';
 import { configService } from './configService';
@@ -349,7 +350,7 @@ export class DOCXService extends BaseService {
                 ...(secondaryColorHex ? { color: secondaryColorHex } : {})
               }),
               new TextRun({
-                text: ` | ${work.startDate || ''} - ${work.endDate || 'Present'}`,
+                text: ` | ${formatDateRange(work.startDate, work.endDate)}`.replace(/ \| $/, ''),
                 font: fontFamily,
                 size: 22,
                 ...(secondaryColorHex ? { color: secondaryColorHex } : {})
@@ -422,7 +423,7 @@ export class DOCXService extends BaseService {
                 ...(secondaryColorHex ? { color: secondaryColorHex } : {})
               }),
               new TextRun({
-                text: ` | ${edu.startDate || ''} - ${edu.endDate || 'Present'}`,
+                text: ` | ${formatDateRange(edu.startDate, edu.endDate)}`.replace(/ \| $/, ''),
                 font: fontFamily,
                 size: 22,
                 ...(secondaryColorHex ? { color: secondaryColorHex } : {})
@@ -668,7 +669,7 @@ export class DOCXService extends BaseService {
                 ...(secondaryColorHex ? { color: secondaryColorHex } : {})
               }),
               new TextRun({
-                text: ` | ${vol.startDate || ''} - ${vol.endDate || 'Present'}`,
+                text: ` | ${formatDateRange(vol.startDate, vol.endDate)}`.replace(/ \| $/, ''),
                 font: fontFamily,
                 size: 22,
                 ...(secondaryColorHex ? { color: secondaryColorHex } : {})
@@ -998,7 +999,7 @@ export class DOCXService extends BaseService {
       content.push(new Paragraph({ text: 'Experience', heading: HeadingLevel.HEADING_2 }));
       data.work.forEach((w: any) => {
         content.push(new Paragraph({ text: w.position, heading: HeadingLevel.HEADING_3, spacing: { after: 50 } }));
-        content.push(new Paragraph({ children: [new TextRun({ text: w.name, bold: true, font, size: 22 }), new TextRun({ text: ` | ${w.startDate} - ${w.endDate || 'Present'}`, font, size: 22 })], spacing: { after: 100 } }));
+        content.push(new Paragraph({ children: [new TextRun({ text: w.name, bold: true, font, size: 22 }), new TextRun({ text: ` | ${formatDateRange(w.startDate, w.endDate)}`.replace(/ \| $/, ''), font, size: 22 })], spacing: { after: 100 } }));
         if (w.summary) content.push(new Paragraph({ children: [new TextRun({ text: stripHtmlTags(w.summary), font, size: 22 })], spacing: { after: 100 } }));
         (w.highlights || []).forEach((h: string) => content.push(new Paragraph({ children: [new TextRun({ text: `• ${h}`, font, size: 22 })], indent: { left: 720 }, spacing: { after: 50 } })));
         content.push(new Paragraph({ text: '', spacing: { after: 150 } }));
@@ -1011,7 +1012,7 @@ export class DOCXService extends BaseService {
       content.push(new Paragraph({ text: 'Education', heading: HeadingLevel.HEADING_2 }));
       data.education.forEach((e: any) => {
         content.push(new Paragraph({ text: `${e.studyType} in ${e.area}`, heading: HeadingLevel.HEADING_3 }));
-        content.push(new Paragraph({ children: [new TextRun({ text: e.institution, bold: true, font, size: 22 }), new TextRun({ text: ` | ${e.startDate} - ${e.endDate || 'Present'}`, font, size: 22 })], spacing: { after: 100 } }));
+        content.push(new Paragraph({ children: [new TextRun({ text: e.institution, bold: true, font, size: 22 }), new TextRun({ text: ` | ${formatDateRange(e.startDate, e.endDate)}`.replace(/ \| $/, ''), font, size: 22 })], spacing: { after: 100 } }));
       });
     }
   }

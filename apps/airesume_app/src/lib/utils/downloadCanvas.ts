@@ -183,6 +183,9 @@ function buildVectorExportHtml(pages: HTMLElement[], paperSize: 'A4' | 'Letter')
 <html>
 <head>
   <meta charset="utf-8">
+  <!-- Resolve root-relative assets (self-hosted fonts, uploads) once the HTML is
+       printed by the server, where there is no page URL. -->
+  <base href="${escapeAttribute(document.baseURI)}">
   <title>CV</title>
   ${links}
   ${inlineStyles}
@@ -466,6 +469,7 @@ export function printCanvasAsVectorPDF(options: CanvasDownloadOptions = {}): voi
 <html>
 <head>
   <meta charset="utf-8">
+  <base href="${escapeAttribute(document.baseURI)}">
   <title>CV Print</title>
   ${styles}
   <style>
@@ -487,6 +491,10 @@ export function printCanvasAsVectorPDF(options: CanvasDownloadOptions = {}): voi
       document.body.removeChild(iframe);
     }, 1000);
   }, 250);
+}
+
+function escapeAttribute(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
 function downloadBlob(blob: Blob, filename: string): void {

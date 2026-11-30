@@ -4,9 +4,9 @@
  * Provides a single wrapper for API routes to call AI.
  *
  * Provider chain (see ai-router):
- *   1. VPS OpenAI-compatible gateway — active when OPENAI_BASE_URL is set
- *   2. Ollama (gemma3:4b) — when enabled in AI settings and reachable
- *   3. Gemini REST API — when a key is configured
+ *   1. Local VPS model (Ollama) — when enabled and reachable
+ *   2. Gemini REST API — when GEMINI_API_KEY is configured
+ *   3. VPS AI gateway — when AI_GATEWAY_BASE_URL/OPENAI_BASE_URL is configured
  *
  * Key resolution for the Gemini fallback (checked in priority order):
  *   1. gemini_api_key
@@ -22,10 +22,10 @@
 
 import { ActivityLogService } from '@/lib/services/activityLogService';
 import { randomUUID } from 'crypto';
-import { aiRoute } from '@/lib/utils/ai-router';
+import { aiRoute, type AIRouteValidator } from '@/lib/utils/ai-router';
 
 /**
- * Call AI API — gateway → Ollama → Gemini (see ai-router).
+ * Call AI API — local model → Gemini → gateway (see ai-router).
  * Accepts a string prompt or a messages array.
  */
 export async function callGeminiWithAllKeysFallback(
@@ -38,10 +38,15 @@ export async function callGeminiWithAllKeysFallback(
     action?: string;
     endpoint?: string;
     responseMimeType?: string;
+    systemPrompt?: string;
+    validate?: AIRouteValidator;
   }
 ): Promise<string> {
   // Build messages for the router
   const messages: { role: string; content: string }[] = [];
+  if (options?.systemPrompt) {
+    messages.push({ role: 'system', content: options.systemPrompt });
+  }
   if (typeof prompt === 'string') {
     messages.push({ role: 'user', content: prompt });
   } else if (Array.isArray(prompt)) {
@@ -56,9 +61,15 @@ export async function callGeminiWithAllKeysFallback(
   }
 
   try {
-    console.log(`🔑 Attempting AI call (gateway → Ollama → Gemini fallback)...`);
+    console.log(`🔑 Attempting AI call (local → Gemini → gateway fallback)...`);
     const callStart = Date.now();
-    const result = await aiRoute(messages, { model: options?.model });
+    const result = await aiRoute(messages, {
+      model: options?.model,
+      temperature: options?.temperature,
+      maxTokens: options?.maxTokens,
+      responseMimeType: options?.responseMimeType,
+      validate: options?.validate,
+    });
     const latencySeconds = (Date.now() - callStart) / 1000;
 
     if (result.content) {

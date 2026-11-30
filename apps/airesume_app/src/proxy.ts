@@ -200,6 +200,11 @@ export default async function proxy(req: NextRequest) {
 
   // API Routes Protection
   if (pathname.startsWith('/api/')) {
+    // TEMPORARY local verification route — remove after the mock PDF check.
+    if (process.env.NODE_ENV !== 'production' && pathname === '/api/dev-cv-mock') {
+      return pass();
+    }
+
     if (pathname.startsWith('/api/auth/')) {
       log.debug('Auth API route accessed', { pathname, method });
       return pass();

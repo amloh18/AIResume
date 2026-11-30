@@ -257,6 +257,23 @@ export function buildCvTailoringPrompt(params: {
 - If you cannot fit everything, shorten wording — never drop a section, an entry
   or a bullet.
 
+### TAILORING MANDATE (ALL SECTIONS — NON-NEGOTIABLE)
+- Returning the Master CV unchanged is a FAILED response. This document is
+  generated for one specific job; it must read differently from the Master CV.
+- Rewrite \`basics.summary\` so it names this role/domain and leads with the
+  strongest evidence for THIS job. Rewrite \`basics.label\` to the target family
+  when truthful.
+- Rewrite the wording of every retained work/volunteer entry's bullets around
+  this JD's problems, vocabulary and priorities. Reorder bullets so the most
+  relevant is first. Keep every number the Master CV has.
+- Rewrite relevant project descriptions the same way, and keep skills that the
+  JD asks for at the top of their group. Add an evidenced missing keyword to the
+  skills list; never add an unevidenced one.
+- Keep education/certification details complete, but re-order or re-emphasise
+  coursework and certifications that support this role.
+- A reader comparing the Master CV with this document must be able to point at
+  a rewritten summary, rewritten bullets and re-prioritised skills.
+
 ### ATS LOGIC (APPLY IN BOTH MODES)
 - Mirror the job description's exact tokens when the candidate already has that skill or a close synonym in the Master CV (e.g. "JS" → "JavaScript" if JD says JavaScript).
 - Put the target job title (or a truthful close variant) in the professional summary.

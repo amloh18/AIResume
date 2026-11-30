@@ -70,6 +70,44 @@ import { extractBodyFromContent } from '@/lib/utils/coverLetterUtils';
 import ZoomGuard from '@/components/editor/ZoomGuard';
 import OnScreenKeyboard from '@/components/editor/OnScreenKeyboard';
 
+/**
+ * Signature of the user-authored CV content (no `metadata`).
+ *
+ * The server re-defaults empty values and merges metadata when it saves, so a
+ * byte comparison of `cvData` cannot tell "the same edit" from "another
+ * session's edit". Both sides are normalised the same way here, which is what
+ * makes the 409 retry safe: adopt the server's token only when its content is
+ * ours, otherwise keep the conflict.
+ */
+const SAVE_CONTENT_KEYS = [
+  'basics', 'work', 'volunteer', 'education', 'awards', 'certificates',
+  'publications', 'skills', 'languages', 'interests', 'references', 'projects',
+] as const;
+
+const isEmptySaveValue = (value: any): boolean =>
+  value === undefined || value === null || value === '' ||
+  (Array.isArray(value) && value.length === 0) ||
+  (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0);
+
+const stripEmptySaveValues = (value: any): any => {
+  if (Array.isArray(value)) return value.map(stripEmptySaveValues).filter((item) => !isEmptySaveValue(item));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value)
+        .map(([key, entry]) => [key, stripEmptySaveValues(entry)])
+        .filter(([, entry]) => !isEmptySaveValue(entry))
+    );
+  }
+  return value;
+};
+
+const saveContentSignature = (cv: any): string => {
+  if (!cv || typeof cv !== 'object') return '';
+  return JSON.stringify(
+    stripEmptySaveValues(Object.fromEntries(SAVE_CONTENT_KEYS.map((key) => [key, cv[key]])))
+  );
+};
+
 interface ResumeEnhancerContainerProps {
   userId: string;
   mode?: 'create' | 'edit' | 'edit-master' | 'journey' | 'edit-cover-letter' | 'create-cover-letter';
@@ -160,6 +198,15 @@ export default function ResumeEnhancerContainer({
   const justSavedRef = useRef<boolean>(false);
   // Track the server's last updatedAt for conflict detection on next save
   const lastSavedAtRef = useRef<string | null>(null);
+  // Freshest reducer state. The save path must read this (not its render's
+  // closure) after flushing pending canvas writes, or the exit save would
+  // persist the document as it looked one render ago.
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+  // Serialises saves. Concurrent writes to the same document race on the
+  // optimistic `updatedAt` token, and the loser is dropped with a 409 — which is
+  // how an exit save could be discarded while an autosave was in flight.
+  const saveInFlightRef = useRef<Promise<void> | null>(null);
   // Skip the next step-transition auto-save if handleSmartSave was already called by the step-complete handler
   const skipNextStepTransitionRef = useRef<boolean>(false);
   // Track if we are navigating back to clean editor page (home button)
@@ -2726,7 +2773,18 @@ export default function ResumeEnhancerContainer({
   );
 
   const handleSmartSave = async (isManualClick = false) => {
-    if (saveStatus === 'saving') return;
+    // Wait for an in-flight save instead of returning early. The previous early
+    // return meant "Save & Exit" pressed during the 2s autosave window did
+    // nothing at all: the editor navigated away and the next open showed the
+    // previous, saved version.
+    if (saveInFlightRef.current) {
+      try {
+        await saveInFlightRef.current;
+      } catch {
+        // The failed save reports its own error; this save retries with the
+        // latest content anyway.
+      }
+    }
 
     // Check if auth prompt should be shown for guest users
     if (isManualClick && checkAndShowAuthPrompt('save', true)) {
@@ -2734,6 +2792,17 @@ export default function ResumeEnhancerContainer({
     }
 
     const executeSave = async () => {
+      /* Design, template and zone changes live in the canvas' local state and
+       * reach `cvData` through a 400ms debounce. A save started inside that
+       * window used to snapshot the old document, so the last design/layout
+       * edit was never persisted. Flush first, then read the freshest state. */
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('cv-flush-pending-writes'));
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+      // Shadow the render closure's state with the reducer's latest value.
+      const state = latestStateRef.current;
+
       // CRITICAL FIX: Clear any old offline backups at the start to prevent stale state
       // This ensures we don't show "Saved Offline" status due to residual localStorage data
       if (typeof window !== 'undefined' && !isGuestMode) {
@@ -2860,7 +2929,28 @@ export default function ResumeEnhancerContainer({
         throw new Error('NETWORK_OFFLINE');
       }
 
-      const result = await response.json().catch(() => ({}));
+      let result = await response.json().catch(() => ({}));
+
+      // A conflict on an UPDATE means another writer bumped `updatedAt` (the
+      // step-3 autosave, the score route, another tab). When the server's
+      // content is still ours, adopt its token and retry once; when it is not,
+      // keep the conflict so another session's work is never overwritten.
+      if (response.status === 409 && apiMethod === 'PUT') {
+        const conflictUpdatedAt =
+          result?.serverVersion?.updatedAt || result?.updatedAt || null;
+        const serverContent = result?.serverVersion?.cvData;
+        const sameContent = !!serverContent &&
+          saveContentSignature(serverContent) === saveContentSignature(payload.cvData);
+        if (conflictUpdatedAt && sameContent) {
+          lastSavedAtRef.current = conflictUpdatedAt;
+          response = await fetch(apiUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, updatedAt: conflictUpdatedAt })
+          });
+          result = await response.json().catch(() => ({}));
+        }
+      }
 
       // Handle 409 Conflict when Master CV already exists
       if (response.status === 409 && result.existingMasterCVId && apiMethod === 'POST') {
@@ -3105,7 +3195,13 @@ export default function ResumeEnhancerContainer({
     return;
   }
 
-  await executeSave();
+  const run = executeSave();
+  saveInFlightRef.current = run;
+  try {
+    await run;
+  } finally {
+    if (saveInFlightRef.current === run) saveInFlightRef.current = null;
+  }
 };
 
   const startEditingTitle = () => {

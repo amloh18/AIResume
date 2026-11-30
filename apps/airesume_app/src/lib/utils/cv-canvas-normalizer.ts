@@ -167,9 +167,18 @@ export function normalizeCvDataForCanvas(cvData: UnifiedCVDataStructure | null |
   }
 
   if (Array.isArray(cvData.volunteer)) {
+    /* The Unified schema stores the volunteer role as `position`, but the
+     * volunteer snippets edit `volunteer.N.role` (the canvas name, shared with
+     * experience). The old map only spread `...v`, so a saved `position` never
+     * reached the field the snippet renders — the Role/Designation slot stayed
+     * empty and looked like it was not saved. Both names are now present, with
+     * the Unified one winning when they disagree. */
     translated.volunteer = cvData.volunteer.map((v: any, index: number) => ({
       ...v,
       id: v.id || `vol-${index}`,
+      role: v.role || v.position || '',
+      position: v.position || v.role || '',
+      organization: v.organization || v.company || v.name || '',
       description: descriptionHtmlForRecord(v, 'volunteer'),
     }));
   }
@@ -250,6 +259,11 @@ export function normalizeCvDataForCanvas(cvData: UnifiedCVDataStructure | null |
       return {
         ...p,
         id: p.id || `proj-${index}`,
+        // One project snippet edits a `tech` string while the Unified schema
+        // stores `keywords[]`. Without this the slot rendered empty for a
+        // project that only had keywords, and edits to it never reached the
+        // array the ATS/exports read.
+        tech: p.tech || (Array.isArray(p.keywords) ? p.keywords.join(', ') : ''),
         description,
       };
     });

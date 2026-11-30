@@ -17,15 +17,18 @@
  * Configuration (all read at call time, never at module load, so tests and
  * container restarts pick up changes):
  *
- *   OPENAI_BASE_URL      e.g. http://<gateway-host>:8100/v1   (enables the gateway)
- *   OPENAI_API_KEY       any string; the gateway bypasses auth (default: dummy-token)
+ *   AI_GATEWAY_BASE_URL / AI_GATEWAY_URL / OPENAI_BASE_URL
+ *                        e.g. http://<gateway-host>:8100/v1   (enables the gateway)
+ *   AI_GATEWAY_API_KEY / OPENAI_API_KEY
+ *                        any string; the gateway bypasses auth (default: dummy-token)
  *   DEFAULT_AI_MODEL     default model id (default: gemini-3.8-flash-medium)
  *   AI_GATEWAY_TIMEOUT_MS per-request timeout (default: 120000 — CLI-backed
  *                        models are slower than a hosted API)
  *
- * The gateway is OPT-IN: with no OPENAI_BASE_URL the router keeps its previous
- * behaviour (Ollama → Gemini) and never pays a connection timeout to an
- * address that may not exist in this environment.
+ * The gateway is OPT-IN: with no base URL configured the router skips it and
+ * never pays a connection timeout to an address that may not exist in this
+ * deployment. The `AI_GATEWAY_*` names are the deployment's primary spelling;
+ * the OpenAI names remain for existing installs.
  *
  * Security: the API key is never logged. Error bodies are truncated before they
  * are surfaced, and the gateway is only ever called over the private Docker
@@ -88,7 +91,11 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 
 /** Base URL without the trailing slash (empty string when unset). */
 export function getGatewayBaseUrl(): string {
-  const raw = process.env.OPENAI_BASE_URL?.trim();
+  const raw =
+    process.env.AI_GATEWAY_BASE_URL?.trim() ||
+    process.env.AI_GATEWAY_URL?.trim() ||
+    process.env.OPENAI_BASE_URL?.trim() ||
+    '';
   if (!raw) return '';
   return raw.replace(/\/+$/, '');
 }
@@ -103,7 +110,11 @@ export function isGatewayConfigured(): boolean {
 
 /** Any non-empty string works; the gateway does not validate it. */
 export function getGatewayApiKey(): string {
-  return process.env.OPENAI_API_KEY?.trim() || 'dummy-token';
+  return (
+    process.env.AI_GATEWAY_API_KEY?.trim() ||
+    process.env.OPENAI_API_KEY?.trim() ||
+    'dummy-token'
+  );
 }
 
 export function getGatewayDefaultModel(): string {
@@ -214,7 +225,7 @@ async function readErrorBody(res: Response): Promise<string> {
  */
 export async function gatewayChat(options: GatewayChatOptions): Promise<GatewayChatResult> {
   const baseUrl = getGatewayBaseUrl();
-  if (!baseUrl) throw new Error('OPENAI_BASE_URL is not configured');
+  if (!baseUrl) throw new Error('AI gateway base URL is not configured');
 
   const model = resolveGatewayModel(options.model);
   const started = Date.now();
@@ -267,7 +278,7 @@ export async function gatewayChat(options: GatewayChatOptions): Promise<GatewayC
  */
 export async function* gatewayChatStream(options: GatewayChatOptions): AsyncGenerator<string, void, unknown> {
   const baseUrl = getGatewayBaseUrl();
-  if (!baseUrl) throw new Error('OPENAI_BASE_URL is not configured');
+  if (!baseUrl) throw new Error('AI gateway base URL is not configured');
 
   const model = resolveGatewayModel(options.model);
   const controller = new AbortController();

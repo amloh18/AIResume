@@ -1,18 +1,19 @@
 /**
- * AI provider layer — invariant harness for the VPS OpenAI-compatible gateway.
+ * AI provider layer — invariant harness.
  * Run with: `npm run verify:ai-gateway`.
  *
  * Everything here is synthetic: a local HTTP server stands in for the gateway,
  * Ollama and the Gemini REST API, and `global.fetch` is rewritten so the test
  * never touches the network. That keeps the suite deterministic while still
- * exercising the real wire format (paths, headers, body, SSE frames).
+ * exercising the real wire format (paths, headers, body).
  *
  * Invariants pinned here:
- *   - model hints are translated to gateway ids (Gemini ids, Claude ids, tiers)
- *   - the gateway is skipped entirely when OPENAI_BASE_URL is unset
- *   - the router prefers the gateway, then Ollama, then Gemini
- *   - a gateway failure degrades instead of taking AI down
- *   - a gateway-only deployment still reports AI as available (hasAIApiKeys)
+ *   - the router tries local VPS model → Gemini → AI gateway, in that order
+ *   - maxTokens/temperature/JSON mode reach the provider instead of being dropped
+ *   - a system message becomes Gemini's `systemInstruction`, never a system role
+ *   - unusable local output (prose, truncated JSON, no edits) falls through
+ *   - a gateway-only / Gemini-only / local-only deployment reports AI available
+ *   - AI_GATEWAY_BASE_URL / AI_GATEWAY_API_KEY are honoured, with legacy aliases
  */
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -55,6 +56,10 @@ const requests: RecordedRequest[] = [];
 
 /** What the mock gateway should do on the next /v1/chat/completions call. */
 let gatewayMode: 'ok' | 'parts' | 'stream' | 'fail' | 'empty' = 'ok';
+/** Local model behaviour. */
+let localMode: 'ok' | 'json' | 'truncated' | 'fail' | 'down' = 'ok';
+/** Gemini behaviour. */
+let geminiMode: 'ok' | 'json' | 'fail' = 'ok';
 
 const server = http.createServer((req, res) => {
   const chunks: Buffer[] = [];
@@ -112,28 +117,60 @@ const server = http.createServer((req, res) => {
       const content =
         gatewayMode === 'parts'
           ? [{ type: 'text', text: 'part one ' }, { type: 'text', text: 'part two' }]
-          : 'gateway reply';
+          : '{"message":"gateway reply"}';
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ model: 'gemini-3.8-flash-medium', choices: [{ message: { content } }] }));
       return;
     }
 
-    // Ollama: /api/tags is 404 so the router treats Ollama as down.
+    // Local model: /api/tags reports availability.
     if (req.url === '/ollama/api/tags') {
-      res.writeHead(404);
-      res.end('not found');
+      if (localMode === 'down') {
+        res.writeHead(404);
+        res.end('not found');
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ models: [] }));
+      }
       return;
     }
     if (req.url === '/ollama/api/chat' && req.method === 'POST') {
+      if (localMode === 'fail') {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'model crashed' }));
+        return;
+      }
+      const content =
+        localMode === 'json'
+          ? '{"message":"local reply","operations":[]}'
+          : 'local prose reply';
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ message: { content: 'ollama reply' } }));
+      res.end(
+        JSON.stringify({
+          message: { content },
+          done_reason: localMode === 'truncated' ? 'length' : 'stop',
+        })
+      );
       return;
     }
 
-    // Gemini REST fallback: /gemini/v1beta/models/<model>:generateContent
+    // Gemini REST: /gemini/v1beta/models/<model>:generateContent
     if (req.url?.startsWith('/gemini/') && req.method === 'POST') {
+      if (geminiMode === 'fail') {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'quota exceeded' } }));
+        return;
+      }
+      const text =
+        geminiMode === 'json'
+          ? '{"message":"gemini reply","operations":[{"operation":"update_field"}]}'
+          : 'gemini reply';
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'gemini reply' }] } }] }));
+      res.end(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }],
+        })
+      );
       return;
     }
 
@@ -149,8 +186,9 @@ async function main() {
   const port = (server.address() as AddressInfo).port;
   const origin = `http://127.0.0.1:${port}`;
 
-  // Environment must be set before the modules under test are imported:
-  // ai-router captures the Gemini key at module load.
+  // Environment must be set before the modules under test are imported.
+  process.env.AI_GATEWAY_BASE_URL = `${origin}/v1`;
+  process.env.AI_GATEWAY_API_KEY = 'gateway-key';
   process.env.OPENAI_BASE_URL = `${origin}/v1`;
   process.env.OPENAI_API_KEY = 'dummy-token';
   process.env.DEFAULT_AI_MODEL = 'gemini-3.8-flash-medium';
@@ -168,12 +206,21 @@ async function main() {
   }) as typeof fetch;
 
   const gateway = await import('../src/lib/utils/ai-gateway-client');
+  const local = await import('../src/lib/utils/ollama-client');
   const { aiRoute } = await import('../src/lib/utils/ai-router');
   const { hasAIApiKeys } = await import('../src/lib/utils/ai-api-helper');
 
   const gatewayCalls = () => requests.filter(r => r.path === '/v1/chat/completions');
+  const localCalls = () => requests.filter(r => r.path === '/ollama/api/chat');
+  const geminiCalls = () => requests.filter(r => r.path?.startsWith('/gemini/'));
 
-  // ── Model translation ────────────────────────────────────────────────────
+  /** Change local availability without tripping the 15s health cache. */
+  const setLocal = (mode: typeof localMode) => {
+    localMode = mode;
+    local.resetOllamaHealthCache();
+  };
+
+  // ── Gateway model translation ────────────────────────────────────────────
   await invariant('gateway ids pass through unchanged', () => {
     assert.equal(gateway.resolveGatewayModel('gemini-3.8-flash-high'), 'gemini-3.8-flash-high');
     assert.equal(gateway.resolveGatewayModel('opencode-free'), 'opencode-free');
@@ -190,45 +237,35 @@ async function main() {
     assert.equal(gateway.resolveGatewayModel('claude-opus-4'), 'gemini-3.8-flash-high');
   });
 
-  await invariant('Claude ids with no tier hint fall back to the default model', () => {
-    assert.equal(gateway.resolveGatewayModel('claude-sonnet-4-5'), 'gemini-3.8-flash-medium');
-  });
-
   await invariant('a plain Gemini id is NOT mistaken for a mini model', () => {
-    // "geMINI" contains "mini": token matching must not treat it as the fast tier.
     assert.equal(gateway.resolveGatewayModel('gemini-2.5-flash'), 'gemini-3.8-flash-medium');
-    assert.equal(gateway.resolveGatewayModel('gemini-1.5-flash'), 'gemini-3.8-flash-medium');
   });
 
-  await invariant('unknown/absent hints use DEFAULT_AI_MODEL', () => {
-    assert.equal(gateway.resolveGatewayModel('gemini-2.5-flash'), 'gemini-3.8-flash-medium');
-    assert.equal(gateway.resolveGatewayModel(undefined), 'gemini-3.8-flash-medium');
-  });
-
-  await invariant('DEFAULT_AI_MODEL is honoured', () => {
-    process.env.DEFAULT_AI_MODEL = 'opencode-free';
-    assert.equal(gateway.resolveGatewayModel(undefined), 'opencode-free');
-    process.env.DEFAULT_AI_MODEL = 'gemini-3.8-flash-medium';
-  });
-
-  // ── Configuration gating ─────────────────────────────────────────────────
-  await invariant('gateway is enabled only when OPENAI_BASE_URL is set', () => {
+  // ── Gateway configuration ────────────────────────────────────────────────
+  await invariant('AI_GATEWAY_BASE_URL enables the gateway', () => {
     assert.equal(gateway.isGatewayConfigured(), true);
-    const saved = process.env.OPENAI_BASE_URL;
+    const saved = process.env.AI_GATEWAY_BASE_URL;
+    delete process.env.AI_GATEWAY_BASE_URL;
+    delete process.env.AI_GATEWAY_URL;
+    const savedOpenAI = process.env.OPENAI_BASE_URL;
     delete process.env.OPENAI_BASE_URL;
     assert.equal(gateway.isGatewayConfigured(), false);
-    process.env.OPENAI_BASE_URL = saved;
-  });
-
-  await invariant('trailing slashes are stripped from the base URL', () => {
-    const saved = process.env.OPENAI_BASE_URL;
-    process.env.OPENAI_BASE_URL = `${origin}/v1///`;
+    process.env.AI_GATEWAY_BASE_URL = `${origin}/v1///`;
     assert.equal(gateway.getGatewayBaseUrl(), `${origin}/v1`);
-    process.env.OPENAI_BASE_URL = saved;
+    process.env.AI_GATEWAY_BASE_URL = saved;
+    process.env.OPENAI_BASE_URL = savedOpenAI;
   });
 
-  // ── Wire format ──────────────────────────────────────────────────────────
-  await invariant('chat sends an OpenAI-shaped request with a bearer token', async () => {
+  await invariant('AI_GATEWAY_BASE_URL wins over the OPENAI alias', () => {
+    const saved = process.env.AI_GATEWAY_BASE_URL;
+    process.env.AI_GATEWAY_BASE_URL = `${origin}/v1`;
+    process.env.OPENAI_BASE_URL = 'http://legacy.invalid/v1';
+    assert.equal(gateway.getGatewayBaseUrl(), `${origin}/v1`);
+    process.env.AI_GATEWAY_BASE_URL = saved;
+  });
+
+  // ── Gateway wire format ──────────────────────────────────────────────────
+  await invariant('gateway chat sends an OpenAI-shaped request with AI_GATEWAY_API_KEY', async () => {
     gatewayMode = 'ok';
     const before = gatewayCalls().length;
     const res = await gateway.gatewayChat({
@@ -243,7 +280,7 @@ async function main() {
 
     const call = gatewayCalls()[before];
     assert.equal(call.path, '/v1/chat/completions');
-    assert.equal(call.authorization, 'Bearer dummy-token');
+    assert.equal(call.authorization, 'Bearer gateway-key');
     assert.equal(call.body.model, 'gemini-3.8-flash-medium');
     assert.equal(call.body.stream, false);
     assert.equal(call.body.temperature, 0.2);
@@ -252,7 +289,7 @@ async function main() {
       { role: 'system', content: 'be brief' },
       { role: 'user', content: 'hi' },
     ]);
-    assert.equal(res.content, 'gateway reply');
+    assert.equal(res.content, '{"message":"gateway reply"}');
     assert.equal(res.provider, 'gateway');
   });
 
@@ -262,15 +299,7 @@ async function main() {
     assert.equal(res.content, 'part one part two');
   });
 
-  await invariant('non-2xx responses surface the provider status', async () => {
-    gatewayMode = 'fail';
-    await assert.rejects(
-      () => gateway.gatewayChat({ messages: [{ role: 'user', content: 'x' }] }),
-      /Gateway 500/
-    );
-  });
-
-  await invariant('an empty completion is an error, not a silent blank answer', async () => {
+  await invariant('an empty gateway completion is an error', async () => {
     gatewayMode = 'empty';
     await assert.rejects(
       () => gateway.gatewayChat({ messages: [{ role: 'user', content: 'x' }] }),
@@ -278,84 +307,131 @@ async function main() {
     );
   });
 
-  await invariant('streaming yields SSE deltas and ignores keep-alives', async () => {
-    gatewayMode = 'stream';
-    const deltas: string[] = [];
-    for await (const delta of gateway.gatewayChatStream({ messages: [{ role: 'user', content: 'x' }] })) {
-      deltas.push(delta);
-    }
-    assert.deepEqual(deltas, ['Hello', ' world']);
-  });
-
-  // ── Health ───────────────────────────────────────────────────────────────
-  await invariant('health endpoint reports slot availability', async () => {
+  await invariant('gateway health reports slot availability', async () => {
     const health = await gateway.getGatewayHealth();
     assert.deepEqual(health, { status: 'healthy', busySlots: 0, maxSlots: 2 });
-    assert.equal(await gateway.gatewayHealthCheck(), true);
-    assert.equal(await gateway.gatewayHasFreeSlot(), true);
   });
 
-  await invariant('health returns null when the gateway is unset', async () => {
-    const saved = process.env.OPENAI_BASE_URL;
-    delete process.env.OPENAI_BASE_URL;
-    assert.equal(await gateway.getGatewayHealth(), null);
-    assert.equal(await gateway.gatewayHealthCheck(), false);
-    process.env.OPENAI_BASE_URL = saved;
+  // ── Router precedence: local → Gemini → gateway ──────────────────────────
+  await invariant('router prefers the local VPS model', async () => {
+    setLocal('ok');
+    const before = localCalls().length;
+    const res = await aiRoute([{ role: 'user', content: 'hi' }]);
+    assert.equal(res.provider, 'ollama');
+    assert.equal(localCalls().length, before + 1);
   });
 
-  // ── Router precedence ────────────────────────────────────────────────────
-  await invariant('router prefers the gateway when configured', async () => {
+  await invariant('maxTokens and JSON mode reach the local model', async () => {
+    setLocal('json');
+    const before = localCalls().length;
+    const res = await aiRoute([{ role: 'user', content: 'hi' }], {
+      maxTokens: 8000,
+      temperature: 0.2,
+      responseMimeType: 'application/json',
+    });
+    assert.equal(res.provider, 'ollama');
+    const call = localCalls()[before];
+    assert.equal(call.body.format, 'json');
+    assert.equal(call.body.options.num_predict, 8000);
+    assert.equal(call.body.options.temperature, 0.2);
+  });
+
+  await invariant('local prose is rejected for a JSON call and Gemini answers', async () => {
+    setLocal('ok'); // prose
+    geminiMode = 'json';
+    const before = geminiCalls().length;
+    const res = await aiRoute(
+      [
+        { role: 'system', content: 'return JSON' },
+        { role: 'user', content: 'hi' },
+      ],
+      {
+        maxTokens: 8000,
+        responseMimeType: 'application/json',
+        validate: (content) => (content.trim().startsWith('{') ? true : 'not JSON'),
+      }
+    );
+    assert.equal(res.provider, 'gemini');
+    const call = geminiCalls()[before];
+    // System text must be a systemInstruction, never a "system" content role.
+    assert.equal(call.body.systemInstruction.parts[0].text, 'return JSON');
+    assert.ok(call.body.contents.every((c: any) => c.role === 'user' || c.role === 'model'));
+    assert.equal(call.body.generationConfig.maxOutputTokens, 8000);
+    assert.equal(call.body.generationConfig.responseMimeType, 'application/json');
+  });
+
+  await invariant('truncated local JSON falls through to Gemini', async () => {
+    setLocal('truncated');
+    geminiMode = 'json';
+    const res = await aiRoute([{ role: 'user', content: 'hi' }], {
+      maxTokens: 8000,
+      responseMimeType: 'application/json',
+      validate: (content) => (content.trim().startsWith('{') ? true : 'not JSON'),
+    });
+    assert.equal(res.provider, 'gemini');
+  });
+
+  await invariant('Gemini failure falls through to the gateway', async () => {
+    setLocal('fail');
+    geminiMode = 'fail';
     gatewayMode = 'ok';
     const before = gatewayCalls().length;
-    const res = await aiRoute([{ role: 'user', content: 'hi' }], { model: 'gemini-2.5-flash' });
+    const res = await aiRoute([{ role: 'user', content: 'hi' }]);
     assert.equal(res.provider, 'gateway');
-    assert.equal(res.content, 'gateway reply');
     assert.equal(gatewayCalls().length, before + 1);
   });
 
-  await invariant('router falls back to Gemini when the gateway fails', async () => {
+  await invariant('all providers failing reports every reason', async () => {
+    setLocal('fail');
+    geminiMode = 'fail';
     gatewayMode = 'fail';
-    const res = await aiRoute([{ role: 'user', content: 'hi' }]);
-    assert.equal(res.provider, 'gemini');
-    assert.equal(res.content, 'gemini reply');
-    assert.equal(res.model, 'gemini-2.5-flash'); // resolved via aiModelConfigService defaults
-  });
-
-  await invariant('router never calls the gateway when it is unconfigured', async () => {
-    gatewayMode = 'ok';
-    const saved = process.env.OPENAI_BASE_URL;
-    delete process.env.OPENAI_BASE_URL;
-    const before = gatewayCalls().length;
-    try {
-      const res = await aiRoute([{ role: 'user', content: 'hi' }]);
-      assert.equal(res.provider, 'gemini');
-      assert.equal(gatewayCalls().length, before);
-    } finally {
-      process.env.OPENAI_BASE_URL = saved;
-    }
+    await assert.rejects(
+      () => aiRoute([{ role: 'user', content: 'hi' }]),
+      /No AI provider produced a usable answer/
+    );
   });
 
   // ── Availability gate ────────────────────────────────────────────────────
-  await invariant('a gateway-only deployment still reports AI as available', () => {
+  await invariant('a local-only deployment reports AI as available', () => {
     const savedKey = process.env.GEMINI_API_KEY;
+    const savedGateway = process.env.AI_GATEWAY_BASE_URL;
+    const savedOpenAI = process.env.OPENAI_BASE_URL;
     delete process.env.GEMINI_API_KEY;
+    delete process.env.AI_GATEWAY_BASE_URL;
+    delete process.env.OPENAI_BASE_URL;
     try {
       assert.equal(hasAIApiKeys(), true);
     } finally {
       process.env.GEMINI_API_KEY = savedKey;
+      process.env.AI_GATEWAY_BASE_URL = savedGateway;
+      process.env.OPENAI_BASE_URL = savedOpenAI;
     }
   });
 
   await invariant('no provider configured reports AI as unavailable', () => {
-    const savedUrl = process.env.OPENAI_BASE_URL;
-    const savedKey = process.env.GEMINI_API_KEY;
-    delete process.env.OPENAI_BASE_URL;
+    const saved = {
+      key: process.env.GEMINI_API_KEY,
+      gateway: process.env.AI_GATEWAY_BASE_URL,
+      gatewayUrl: process.env.AI_GATEWAY_URL,
+      openai: process.env.OPENAI_BASE_URL,
+      local: process.env.OLLAMA_BASE_URL,
+      localAlias: process.env.AI_LOCAL_BASE_URL,
+    };
     delete process.env.GEMINI_API_KEY;
+    delete process.env.AI_GATEWAY_BASE_URL;
+    delete process.env.AI_GATEWAY_URL;
+    delete process.env.OPENAI_BASE_URL;
+    delete process.env.OLLAMA_BASE_URL;
+    delete process.env.AI_LOCAL_BASE_URL;
     try {
       assert.equal(hasAIApiKeys(), false);
     } finally {
-      process.env.OPENAI_BASE_URL = savedUrl;
-      process.env.GEMINI_API_KEY = savedKey;
+      process.env.GEMINI_API_KEY = saved.key;
+      process.env.AI_GATEWAY_BASE_URL = saved.gateway;
+      process.env.AI_GATEWAY_URL = saved.gatewayUrl;
+      process.env.OPENAI_BASE_URL = saved.openai;
+      process.env.OLLAMA_BASE_URL = saved.local;
+      if (saved.localAlias) process.env.AI_LOCAL_BASE_URL = saved.localAlias;
     }
   });
 

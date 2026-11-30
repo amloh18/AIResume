@@ -112,9 +112,9 @@ async function checkExternalServices(): Promise<Record<string, DependencyResult>
   const results: Record<string, DependencyResult> = {};
 
   const probes: Array<[string, () => Promise<void> | void, boolean]> = [
-    // ── VPS OpenAI-compatible bridge gateway (preferred AI layer) ────────────
+    // ── VPS OpenAI-compatible bridge gateway (final AI fallback) ─────────────
     // GET <origin>/health returns { status, busy_slots, max_slots }. Reported as
-    // `unknown` (not `unhealthy`) when OPENAI_BASE_URL was never set, and the
+    // `unknown` (not `unhealthy`) when no gateway base URL was set, and the
     // router simply skips it in that case.
     [
       'ai_gateway',
@@ -122,22 +122,25 @@ async function checkExternalServices(): Promise<Record<string, DependencyResult>
         const { gatewayHealthCheck } = await import('@/lib/utils/ai-gateway-client');
         if (!(await gatewayHealthCheck())) throw new Error('AI gateway health check failed');
       },
-      Boolean(process.env.OPENAI_BASE_URL),
+      Boolean(
+        process.env.AI_GATEWAY_BASE_URL || process.env.AI_GATEWAY_URL || process.env.OPENAI_BASE_URL
+      ),
     ],
 
-    // ── Ollama (legacy primary AI model) ────────────────────────────────────
-    // Absent OLLAMA_BASE_URL this probes 127.0.0.1:11434 inside the container, which refuses
-    // connections. Report `unknown` rather than `unhealthy` when it was never configured.
+    // ── Local VPS model (primary AI provider) ───────────────────────────────
+    // Absent OLLAMA_BASE_URL this probes the historical LAN default, which refuses
+    // connections inside the container. Report `unknown` rather than `unhealthy`
+    // when it was never configured.
     [
       'ollama',
       async () => {
         const { ollamaHealthCheck } = await import('@/lib/utils/ollama-client');
         if (!(await ollamaHealthCheck())) throw new Error('Ollama health check failed');
       },
-      Boolean(process.env.OLLAMA_BASE_URL),
+      Boolean(process.env.OLLAMA_BASE_URL || process.env.AI_LOCAL_BASE_URL),
     ],
 
-    // ── Gemini (fallback AI model) ──────────────────────────────────────────
+    // ── Gemini (first fallback AI model) ────────────────────────────────────
     [
       'gemini',
       async () => {

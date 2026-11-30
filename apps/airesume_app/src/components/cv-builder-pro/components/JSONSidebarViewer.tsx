@@ -46,6 +46,18 @@ const SECTION_ORDER = [
   'sectionTitles',
 ];
 
+/**
+ * Keys that are parser/transport bookkeeping, not CV sections.
+ *
+ * The parse API returns `_parsed`, `_timestamp`, `_parseTime`, `_fileName` and
+ * `_validation` next to the document, and older saves copied them into
+ * `cvData`. They then appeared in the section rail as if they were editable
+ * sections (and were persisted with the CV). They are hidden here, and the
+ * canvas reverse map drops them from the saved document.
+ */
+const isInternalDataKey = (key: string): boolean =>
+  key.startsWith('_') || ['timestamp', 'parseTime', 'fileName', 'validation', 'id', 'userId', 'title'].includes(key);
+
 const getKeyColor = (key: string, level: number): string => {
   if (key in SECTION_COLORS) return SECTION_COLORS[key];
   const depthColors = ['#22d3ee', '#38bdf8', '#60a5fa', '#818cf8', '#a78bfa', '#c084fc', '#f472b6', '#fb7185'];
@@ -107,6 +119,9 @@ const JSONNode = ({
     );
   }
 
+  // Nested keys are shown verbatim: only the document's TOP level is filtered
+  // (see the root render), because `title`, `id`, etc. are real fields inside
+  // basics/awards/publications and must not disappear from the tree.
   const entries: Array<[string, any]> = isArray
     ? (value as any[]).map((v: any, i: number) => [String(i), v])
     : Object.entries(value);
@@ -176,8 +191,12 @@ export const JSONSidebarViewer = ({ data, focusedPath, onChange, onCopyTemplate 
   const rawJson = useMemo(() => JSON.stringify(data ?? {}, null, 2), [data]);
 
   const sections = useMemo(() => {
-    const keys = Object.keys(data || {});
-    return SECTION_ORDER.filter((key) => keys.includes(key)).concat(keys.filter((key) => !SECTION_ORDER.includes(key) && key !== 'metadata'));
+    const keys = Object.keys(data || {}).filter((key) => !isInternalDataKey(key));
+    // Every real key still gets a chip (custom sections included); only the
+    // parser/transport bookkeeping above is filtered out.
+    return SECTION_ORDER.filter((key) => keys.includes(key)).concat(
+      keys.filter((key) => !SECTION_ORDER.includes(key) && key !== 'metadata')
+    );
   }, [data]);
 
   useEffect(() => {
@@ -330,19 +349,21 @@ export const JSONSidebarViewer = ({ data, focusedPath, onChange, onCopyTemplate 
       ) : (
         <div className="flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed custom-scrollbar">
           <span style={{ color: '#9ca3af' }}>{'{'}</span>
-          {Object.entries(data || {}).map(([key, value], index, arr) => (
-            <JSONNode
-              key={key}
-              keyName={key}
-              value={value}
-              path={key}
-              level={1}
-              isLast={index === arr.length - 1}
-              focusedPath={focusedPath}
-              expanded={expanded}
-              onToggle={handleToggle}
-            />
-          ))}
+          {Object.entries(data || {})
+            .filter(([key]) => !isInternalDataKey(key))
+            .map(([key, value], index, arr) => (
+              <JSONNode
+                key={key}
+                keyName={key}
+                value={value}
+                path={key}
+                level={1}
+                isLast={index === arr.length - 1}
+                focusedPath={focusedPath}
+                expanded={expanded}
+                onToggle={handleToggle}
+              />
+            ))}
           <span style={{ color: '#9ca3af' }}>{'}'}</span>
         </div>
       )}

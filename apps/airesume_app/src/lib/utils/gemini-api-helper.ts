@@ -2,13 +2,14 @@
  * Gemini API Helper Utility
  * Provides unified interface for AI API calls.
  *
- * Provider chain (see ai-router): VPS OpenAI-compatible gateway → Ollama → Gemini.
+ * Provider chain (see ai-router): local VPS model → Gemini → AI gateway.
  * The name `Gemini` is kept for backwards compatibility with existing importers.
  */
 
 import { ActivityLogService } from '@/lib/services/activityLogService';
-import { aiRoute } from '@/lib/utils/ai-router';
+import { aiRoute, type AIRouteValidator } from '@/lib/utils/ai-router';
 import { isGatewayConfigured } from '@/lib/utils/ai-gateway-client';
+import { isLocalModelConfigured } from '@/lib/utils/ollama-client';
 
 interface GeminiCallOptions {
   prompt: string;
@@ -20,6 +21,8 @@ interface GeminiCallOptions {
   action?: string;
   endpoint?: string;
   responseMimeType?: string;
+  responseSchema?: any;
+  validate?: AIRouteValidator;
 }
 
 interface GeminiResponse {
@@ -49,7 +52,7 @@ function estimateCost(provider: GeminiResponse['provider'], tokensUsed: number):
 }
 
 /**
- * Call AI API — gateway → Ollama → Gemini (see ai-router).
+ * Call AI API — local model → Gemini → gateway (see ai-router).
  */
 export async function callGeminiWithFallback(options: GeminiCallOptions): Promise<GeminiResponse> {
   // Build messages for the router
@@ -60,8 +63,15 @@ export async function callGeminiWithFallback(options: GeminiCallOptions): Promis
   messages.push({ role: 'user', content: options.prompt });
 
   try {
-    console.log(`🔑 Attempting AI call (gateway → Ollama → Gemini fallback)...`);
-    const result = await aiRoute(messages, { model: options.model });
+    console.log(`🔑 Attempting AI call (local → Gemini → gateway fallback)...`);
+    const result = await aiRoute(messages, {
+      model: options.model,
+      temperature: options.temperature,
+      maxTokens: options.maxTokens,
+      responseMimeType: options.responseMimeType,
+      responseSchema: options.responseSchema,
+      validate: options.validate,
+    });
     console.log(`✅ AI call successful via ${result.provider} (${result.model}, ${result.latencyMs}ms)`);
 
     // Log usage
@@ -104,7 +114,7 @@ export async function callGeminiWithFallback(options: GeminiCallOptions): Promis
  */
 export function hasGeminiApiKeys(): boolean {
   try {
-    return isGatewayConfigured() || Boolean(getGeminiApiKey());
+    return isLocalModelConfigured() || isGatewayConfigured() || Boolean(getGeminiApiKey());
   } catch {
     return false;
   }
@@ -116,8 +126,9 @@ export function hasGeminiApiKeys(): boolean {
 export function getAvailableGeminiKeys(): string[] {
   try {
     const keys: string[] = [];
-    if (isGatewayConfigured()) keys.push('ai_gateway');
+    if (isLocalModelConfigured()) keys.push('local_model');
     if (getGeminiApiKey()) keys.push('gemini_api_key');
+    if (isGatewayConfigured()) keys.push('ai_gateway');
     return keys.length ? keys : ['none'];
   } catch {
     return [];

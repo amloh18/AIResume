@@ -1,4 +1,5 @@
 import { callGeminiWithAllKeysFallback } from '@/lib/utils/gemini-api-fallback';
+import { parseJsonObjectLoose } from '@/lib/utils/json-extract';
 
 export interface ModularCoverLetterGenerationParams {
     cvData: any;
@@ -17,6 +18,8 @@ export interface ModularCoverLetterGenerationParams {
 
 export const aiCoverLetterService = {
     async generateModularCoverLetter(params: ModularCoverLetterGenerationParams): Promise<{ structuredContent: any; legacyBody: string }> {
+        // Validators below close over `params` (target company), so the AI call
+        // must stay inside this method.
         const prompt = createCoverLetterPrompt(params);
 
         console.log('🤖 aiCoverLetterService - Generating modular cover letter with params:', {
@@ -25,7 +28,36 @@ export const aiCoverLetterService = {
             creativity: params.creativity
         });
         
-        const generatedContent = await callGeminiWithAllKeysFallback(prompt);
+        const generatedContent = await callGeminiWithAllKeysFallback(prompt, {
+            // The body alone is 200-320 words plus JSON scaffolding. The previous
+            // un-optioned call inherited the local model's 2048-token default,
+            // which truncated the closing section.
+            maxTokens: 4096,
+            temperature: 0.5,
+            action: 'cover_letter_generation',
+            endpoint: '/api/ai/cover-letter',
+            validate: (content) => {
+                const parsed = parseJsonObjectLoose(content);
+                if (!parsed || typeof parsed !== 'object') return 'cover letter was not JSON';
+                const sections = (parsed as any).sections;
+                if (!sections || typeof sections !== 'object') return 'cover letter has no sections';
+                const keys = ['introduction', 'experience_bridge_1', 'experience_bridge_2', 'motivation', 'closing'];
+                const filled = keys.filter((key) => typeof sections[key]?.text === 'string' && sections[key].text.trim().length > 20);
+                if (filled.length < 3) return 'cover letter has too few written sections';
+                const body = keys.map((key) => sections[key]?.text || '').join(' ').trim();
+                // The prompt asks for a thorough letter (1000+ chars). A terse
+                // answer means the model gave up or was truncated, not that it
+                // tailored anything.
+                if (body.length < 600) return 'cover letter body is too short to be tailored';
+                // A letter that never names the target company did not use the
+                // JD; let the next provider try instead of shipping boilerplate.
+                const company = String(params.companyName || params.jobData?.company || '').trim();
+                if (company && company !== 'Target Company' && !body.toLowerCase().includes(company.toLowerCase())) {
+                    return 'cover letter never mentions the target company';
+                }
+                return true;
+            },
+        });
 
         if (!generatedContent) {
             throw new Error('No content generated from AI');
@@ -162,22 +194,7 @@ You must return only valid JSON matching this schema:
 }
 
 function extractJsonFromResponse(content: string): any {
-    try {
-        return JSON.parse(content);
-    } catch (e) {
-        const jsonMatch = content.match(/```json([\s\S]*?)```/);
-        if (jsonMatch && jsonMatch[1]) {
-            try {
-                return JSON.parse(jsonMatch[1].trim());
-            } catch (e2) { }
-        }
-        const cleanContent = content.replace(/```json/g, '').replace(/```/g, '').trim();
-        try {
-            return JSON.parse(cleanContent);
-        } catch (e3) {
-            return null;
-        }
-    }
+    return parseJsonObjectLoose(content);
 }
 
 function formatLegacyBody(structuredData: any): string {

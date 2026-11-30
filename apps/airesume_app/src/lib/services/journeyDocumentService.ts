@@ -24,6 +24,8 @@ import {
   type CvRefinementSeedInput,
 } from '@/lib/cv-tailoring/tailoringMode';
 import { repairTailoredCv } from '@/lib/cv-tailoring/tailoringRepair';
+import { parseJsonObjectLoose } from '@/lib/utils/json-extract';
+import { diffCVData } from '@/types/cv-edit-ops';
 import {
   buildGenerationContext,
   summarizeGenerationContext,
@@ -149,16 +151,35 @@ export async function createJourneyDocuments(
     // Check if documents already exist - refresh journey from DB to get latest state
     const freshJourney = await ApplicationJourney.findById(journey._id);
     if (freshJourney && freshJourney.cvId && freshJourney.coverLetterId) {
-      // Documents already created, update status to ready
-      freshJourney.status = 'ready';
-      freshJourney.metadata.updatedAt = new Date();
-      await freshJourney.save();
+      /*
+        Idempotency used to be unconditional: once a journey had a CV and a
+        letter, every later call returned those ids and nothing was ever
+        rewritten. A journey whose first generation fell back to a copy of the
+        Master CV was therefore stuck with it forever — the retry returned the
+        same untailored document and reported success. Only short-circuit when
+        the linked CV was actually tailored; otherwise fall through so the
+        repair pass below can tailor it in place (once — it is marked after).
+      */
+      const linkedCv = await CV.findById(freshJourney.cvId).lean();
+      const linkedCvDoc = Array.isArray(linkedCv) ? linkedCv[0] : linkedCv;
+      const linkedCvWasTailored = (linkedCvDoc?.metadata as any)?.generationMode === 'tailored';
 
-      return {
-        success: true,
-        cvId: freshJourney.cvId,
-        coverLetterId: freshJourney.coverLetterId
-      };
+      if (linkedCvWasTailored) {
+        freshJourney.status = 'ready';
+        freshJourney.metadata.updatedAt = new Date();
+        await freshJourney.save();
+
+        return {
+          success: true,
+          cvId: freshJourney.cvId,
+          coverLetterId: freshJourney.coverLetterId
+        };
+      }
+
+      log.info(
+        '🔧 Journey Document Service - Linked CV was never tailored; re-running tailoring for this journey',
+        { cvId: freshJourney.cvId }
+      );
     }
 
     // Update journey reference to use fresh data
@@ -225,6 +246,54 @@ export async function createJourneyDocuments(
     let usedFallbackContent = !shouldTailorDocuments;
     let cvWasTailored = false;
     let coverLetterWasTailored = false;
+
+    /*
+      Repair an existing, untailored journey CV in place. This is the other half
+      of the idempotency fix above: the fall-through arrives here with `cvId`
+      already set, so the creation branch below is skipped and the document
+      would otherwise stay a copy of the Master CV. It is gated on the same
+      `generationMode !== 'tailored'` marker, so a document the user has edited
+      after a successful tailoring is never overwritten.
+    */
+    if (cvId && shouldTailorDocuments) {
+      try {
+        const existingCv = await CV.findById(cvId);
+        const existingMetadata = (existingCv?.metadata as any) || {};
+
+        if (existingCv?.cvData && existingMetadata.generationMode !== 'tailored') {
+          log.info('🔧 Journey Document Service - Tailoring existing journey CV in place…', { cvId });
+          const repair = await tailorCVContent(
+            existingCv.cvData as unknown as UnifiedCVDataStructure,
+            job,
+            tailoringMode
+          );
+
+          if (repair) {
+            existingCv.cvData = repair.cvData as any;
+            existingCv.markModified('cvData');
+            existingCv.metadata = {
+              ...existingMetadata,
+              lastModified: new Date(),
+              generationMode: 'tailored',
+              generationReason: 'Re-tailored for this job after an earlier fallback copy',
+              pinnedKeywords: repair.pinnedKeywords,
+            } as any;
+            await existingCv.save();
+            cvWasTailored = true;
+            log.info('✅ Journey Document Service - Existing CV tailored in place', {
+              cvId,
+              pinnedKeywords: repair.pinnedKeywords.length,
+            });
+          } else {
+            usedFallbackContent = true;
+            log.warn('⚠️ Journey Document Service - In-place tailoring failed; keeping existing CV');
+          }
+        }
+      } catch (repairError) {
+        usedFallbackContent = true;
+        log.error('⚠️ Journey Document Service - In-place tailoring errored:', repairError as Error);
+      }
+    }
 
     // ─── JOB-LANDING INTELLIGENCE LAYER ──────────────────────────────
     // Build structured intelligence to guide document generation.
@@ -997,13 +1066,39 @@ async function tailorCVContent(
       // dropped trailing sections (education, certificates, projects) purely to
       // fit. The repair pass below now guarantees those come back, but a budget
       // that lets the model finish is the better first line of defence.
-      maxTokens: 8000
+      maxTokens: 8000,
+      responseMimeType: 'application/json',
+      /**
+       * Journey generation must not hand back the Master CV with a new
+       * timestamp. A local model that echoes the input produces valid JSON, so
+       * validity alone is not enough: this checks that real content changed in
+       * the sections a tailored CV is made of. A rejected answer makes
+       * `ai-router` continue on Gemini and then the gateway.
+       */
+      validate: (content) => {
+        const parsed = parseJsonObjectLoose(content);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return 'tailored CV was not a JSON object';
+        }
+        const candidate = parsed as any;
+        if (!candidate.basics && !Array.isArray(candidate.work) && !Array.isArray(candidate.experience)) {
+          return 'tailored CV has neither basics nor work experience';
+        }
+        const changed = diffCVData(cvData, candidate).filter(
+          (entry) => entry.path !== 'metadata' && !entry.path.endsWith('.id')
+        );
+        if (changed.length < 4) return 'model returned the Master CV unchanged';
+        const tailoredAreas = changed.filter((entry) =>
+          /^(basics\.(summary|label)|work|experience|projects|skills|volunteer)/.test(entry.path)
+        );
+        if (tailoredAreas.length < 2) return 'no section-level tailoring was applied';
+        return true;
+      }
     });
 
     // Parse the response
-    const jsonMatch = aiResponse.content.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      const parsed = JSON.parse(jsonMatch[0]);
+    const parsed = parseJsonObjectLoose(aiResponse.content);
+    if (parsed) {
       const passResult = applyDeterministicAtsPass(parsed, {
         mode,
         jobTitle,

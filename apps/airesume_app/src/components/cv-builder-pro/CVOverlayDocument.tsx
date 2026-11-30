@@ -230,7 +230,7 @@ export default function CVOverlayDocument({
           overflow: renderMode === 'pages' ? 'hidden' : 'visible',
           backgroundColor: '#ffffff',
           '--cv-font': getDocumentFontStack(design?.font || 'Inter'),
-          '--cv-base-size': `${design?.fontSize || 12}px`,
+          '--cv-base-size': `${Number(design?.fontSize) || 13.5}px`,
           '--cv-spacing': design?.spacing || 1.0,
           '--cv-accent': design?.accentColor || '#22c55e',
           '--cv-page-margin': `${design?.pageMargin || 40}px`,

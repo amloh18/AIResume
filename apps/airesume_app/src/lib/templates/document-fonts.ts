@@ -104,7 +104,10 @@ export const ALL_DOCUMENT_FONTS: DocumentFontOption[] = [
 ];
 
 export const DOCUMENT_GOOGLE_FONTS_URL =
-  'https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@300;400;600;700;800&family=Lato:ital,wght@0,300;0,400;0,700;1,400;1,700&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300;1,400&family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Roboto+Mono:wght@300;400;500;700&display=swap';
+  // Inter is intentionally absent: it is self-hosted as static faces in
+  // DOCUMENT_TYPOGRAPHY_CSS. The Google URL serves the variable font, which
+  // Chrome prints as Type 3 glyphs instead of an embedded TrueType subset.
+  'https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Lato:ital,wght@0,300;0,400;0,700;1,400;1,700&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300;1,400&family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Roboto+Mono:wght@300;400;500;700&display=swap';
 
 export function getDocumentFontStack(fontId?: string | null): string {
   if (!fontId) return "Calibri, 'Segoe UI', Candara, Arial, sans-serif";

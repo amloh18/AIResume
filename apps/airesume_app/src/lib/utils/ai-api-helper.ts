@@ -2,13 +2,14 @@
  * AI API Helper Utility
  * Provides unified interface for AI API calls.
  *
- * Provider chain (see ai-router): VPS OpenAI-compatible gateway → Ollama → Gemini.
+ * Provider chain (see ai-router): local VPS model → Gemini → AI gateway.
  * The exported names are kept for backwards compatibility with existing importers.
  */
 
 import { ActivityLogService } from '@/lib/services/activityLogService';
-import { aiRoute } from '@/lib/utils/ai-router';
+import { aiRoute, type AIRouteValidator } from '@/lib/utils/ai-router';
 import { isGatewayConfigured } from '@/lib/utils/ai-gateway-client';
+import { isLocalModelConfigured } from '@/lib/utils/ollama-client';
 
 export interface AICallOptions {
   prompt: string;
@@ -21,6 +22,11 @@ export interface AICallOptions {
   userId?: string;
   action?: string;
   endpoint?: string;
+  /**
+   * Reject an unusable answer (prose instead of JSON, no actual edits, …) so
+   * the router continues with the next provider instead of returning it.
+   */
+  validate?: AIRouteValidator;
 }
 
 export interface AIResponse {
@@ -48,7 +54,7 @@ function estimateCost(provider: AIResponse['provider'], tokensUsed: number): num
 }
 
 /**
- * Call AI API — gateway → Ollama → Gemini (see ai-router)
+ * Call AI API — local model → Gemini → gateway (see ai-router)
  */
 export async function callAIWithFallback(options: AICallOptions): Promise<AIResponse> {
   // Build messages for the router
@@ -59,8 +65,15 @@ export async function callAIWithFallback(options: AICallOptions): Promise<AIResp
   messages.push({ role: 'user', content: options.prompt });
 
   try {
-    console.log(`🔑 Attempting AI call (gateway → Ollama → Gemini fallback)...`);
-    const result = await aiRoute(messages, { model: options.model });
+    console.log(`🔑 Attempting AI call (local → Gemini → gateway fallback)...`);
+    const result = await aiRoute(messages, {
+      model: options.model,
+      temperature: options.temperature,
+      maxTokens: options.maxTokens,
+      responseMimeType: options.responseMimeType,
+      responseSchema: options.responseSchema,
+      validate: options.validate,
+    });
     console.log(`✅ AI call successful via ${result.provider} (${result.model}, ${result.latencyMs}ms)`);
 
     // Log usage
@@ -102,7 +115,7 @@ export async function callAIWithFallback(options: AICallOptions): Promise<AIResp
  * otherwise refuse to call the gateway at all.
  */
 export function hasAIApiKeys(): boolean {
-  return isGatewayConfigured() || hasGeminiApiKey();
+  return isLocalModelConfigured() || isGatewayConfigured() || hasGeminiApiKey();
 }
 
 /**
@@ -110,7 +123,8 @@ export function hasAIApiKeys(): boolean {
  */
 export function getAvailableAIKeys(): string[] {
   const keys: string[] = [];
-  if (isGatewayConfigured()) keys.push('ai_gateway');
+  if (isLocalModelConfigured()) keys.push('local_model');
   if (hasGeminiApiKey()) keys.push('gemini_api_key');
+  if (isGatewayConfigured()) keys.push('ai_gateway');
   return keys.length ? keys : ['none'];
 }

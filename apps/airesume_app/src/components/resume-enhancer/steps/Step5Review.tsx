@@ -3,7 +3,7 @@
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useResumeEnhancer } from '@/contexts/ResumeEnhancerContext';
-import { AlertCircle, Eye, Palette, X, FileText, Download, Target, Award, TrendingUp, AlertTriangle, CheckCircle2, Shield, Sparkles, BookOpen, ChevronRight, Zap, Briefcase, Edit2, LayoutTemplate, Calendar, PenTool, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertCircle, Eye, Palette, X, FileText, Download, Target, Award, TrendingUp, AlertTriangle, CheckCircle2, Shield, Sparkles, BookOpen, ChevronRight, Zap, Briefcase, Edit2, LayoutTemplate, Calendar, PenTool, ZoomIn, ZoomOut, Loader2 } from 'lucide-react';
 import CVPreviewDocument from '@/components/cv-preview/CVPreviewDocument';
 import { ITemplate } from '@/types/template';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -278,6 +278,9 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
   const [showTemplateModal, setShowTemplateModal] = useState(false);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  /** Which export is running, e.g. "cv-pdf", so only that tile shows a spinner. */
+  const [downloadAction, setDownloadAction] = useState<string | null>(null);
+  const [isFinishing, setIsFinishing] = useState(false);
   const [activeTab, setActiveTab] = useState<'resume' | 'cover' | 'jd'>('resume');
   const [isHeatmapActive, setIsHeatmapActive] = useState(false);
   const [isAtsViewActive, setIsAtsViewActive] = useState(false);
@@ -595,8 +598,10 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
       return;
     }
 
+    const actionKey = `${docType}-${format}`;
     const proceedDownload = async () => {
       setIsDownloading(true);
+      setDownloadAction(actionKey);
       try {
         if (onSave) {
           await onSave();
@@ -743,6 +748,7 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
         toast.error(error instanceof Error ? error.message : 'Failed to download document.', { id: 'package-download' });
       } finally {
         setIsDownloading(false);
+        setDownloadAction(null);
       }
     };
 
@@ -1270,11 +1276,14 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
                   <button
                     onClick={() => handleDownload('cv', 'pdf')}
                     disabled={isDownloading || (!state.selectedTemplate && !state.cvData?.metadata?.canvasTemplate)}
-                    className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-all font-bold text-xs text-gray-850 dark:text-gray-200 active:scale-95 disabled:opacity-50"
+                    className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-all font-bold text-xs text-gray-850 dark:text-gray-200 active:scale-95 disabled:opacity-50 disabled:cursor-wait"
                   >
                     <span className="flex items-center gap-1.5 font-bold">
-                      <span className="w-2 h-2 rounded-full bg-red-500" />
-                      PDF
+                      {downloadAction === 'cv-pdf' ? (
+                        <><Loader2 className="w-3 h-3 animate-spin text-red-500" /> Preparing…</>
+                      ) : (
+                        <><span className="w-2 h-2 rounded-full bg-red-500" /> PDF</>
+                      )}
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
                   </button>
@@ -1282,11 +1291,14 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
                   <button
                     onClick={() => handleDownload('cv', 'docx')}
                     disabled={isDownloading}
-                    className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-all font-bold text-xs text-gray-855 dark:text-gray-200 active:scale-95 disabled:opacity-50"
+                    className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-all font-bold text-xs text-gray-855 dark:text-gray-200 active:scale-95 disabled:opacity-50 disabled:cursor-wait"
                   >
                     <span className="flex items-center gap-1.5 font-bold">
-                      <span className="w-2 h-2 rounded-full bg-blue-500" />
-                      DOCX
+                      {downloadAction === 'cv-docx' ? (
+                        <><Loader2 className="w-3 h-3 animate-spin text-blue-500" /> Preparing…</>
+                      ) : (
+                        <><span className="w-2 h-2 rounded-full bg-blue-500" /> DOCX</>
+                      )}
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
                   </button>
@@ -1301,11 +1313,14 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
                     <button
                       onClick={() => handleDownload('coverLetter', 'pdf')}
                       disabled={isDownloading}
-                      className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-all font-bold text-xs text-gray-850 dark:text-gray-200 active:scale-95 disabled:opacity-50"
+                      className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-all font-bold text-xs text-gray-850 dark:text-gray-200 active:scale-95 disabled:opacity-50 disabled:cursor-wait"
                     >
                       <span className="flex items-center gap-1.5 font-bold">
-                        <span className="w-2 h-2 rounded-full bg-red-500" />
-                        PDF
+                        {downloadAction === 'coverLetter-pdf' ? (
+                          <><Loader2 className="w-3 h-3 animate-spin text-red-500" /> Preparing…</>
+                        ) : (
+                          <><span className="w-2 h-2 rounded-full bg-red-500" /> PDF</>
+                        )}
                       </span>
                       <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
                     </button>
@@ -1313,11 +1328,14 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
                     <button
                       onClick={() => handleDownload('coverLetter', 'docx')}
                       disabled={isDownloading}
-                      className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-all font-bold text-xs text-gray-850 dark:text-gray-200 active:scale-95 disabled:opacity-50"
+                      className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 transition-all font-bold text-xs text-gray-850 dark:text-gray-200 active:scale-95 disabled:opacity-50 disabled:cursor-wait"
                     >
                       <span className="flex items-center gap-1.5 font-bold">
-                        <span className="w-2 h-2 rounded-full bg-blue-500" />
-                        DOCX
+                        {downloadAction === 'coverLetter-docx' ? (
+                          <><Loader2 className="w-3 h-3 animate-spin text-blue-500" /> Preparing…</>
+                        ) : (
+                          <><span className="w-2 h-2 rounded-full bg-blue-500" /> DOCX</>
+                        )}
                       </span>
                       <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
                     </button>
@@ -1329,12 +1347,21 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
               <button
                 onClick={() => handleDownload('all', 'pdf')}
                 disabled={isDownloading}
-                className="w-full mt-2 py-3 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-xl font-black text-center shadow-md shadow-orange-500/10 hover:shadow-lg active:scale-95 transition-all text-xs flex items-center justify-center gap-2 select-none disabled:opacity-50"
+                className="w-full mt-2 py-3 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-xl font-black text-center shadow-md shadow-orange-500/10 hover:shadow-lg active:scale-95 transition-all text-xs flex items-center justify-center gap-2 select-none disabled:opacity-50 disabled:cursor-wait"
               >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                </svg>
-                <span>Download Complete Package</span>
+                {downloadAction === 'all-pdf' ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Preparing documents… (this can take a few seconds)</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                    </svg>
+                    <span>Download Complete Package</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
@@ -1372,7 +1399,7 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
                 return;
               }
 
-              setIsDownloading(true);
+              setIsFinishing(true);
               try {
                 if (onSave) {
                   await onSave();
@@ -1421,14 +1448,23 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
                 console.error('Failed to save CV:', err);
                 toast.error('Failed to save CV. Please try again.');
               } finally {
-                setIsDownloading(false);
+                setIsFinishing(false);
               }
             }}
-            disabled={isDownloading}
+            disabled={isDownloading || isFinishing}
             className="w-full py-4 bg-[#013f2e] hover:bg-[#02523c] text-white rounded-2xl font-black text-center shadow-md shadow-lime-500/10 hover:shadow-lg active:scale-95 transition-all disabled:opacity-50 mt-2 flex items-center justify-center gap-2 select-none"
           >
-            <CheckCircle2 className="w-5 h-5 text-white" />
-            <span>Finish &amp; Exit</span>
+            {isFinishing ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin text-white" />
+                <span>Saving…</span>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-5 h-5 text-white" />
+                <span>Finish &amp; Exit</span>
+              </>
+            )}
           </button>
         </div>
       </div>

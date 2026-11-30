@@ -207,7 +207,7 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
 
   const handleSend = async (overrideInput?: string, overrideSelection?: { path: string; text: string } | null) => {
     const textToSend = (overrideInput || input).trim();
-    if (!textToSend || isLoading) return;
+    if (!textToSend || isLoading || limitExhausted) return;
 
     if (textToSend === 'Cancel') {
       setInput('');
@@ -801,7 +801,7 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
                   <MoriSuggestionChips
                     suggestions={SUGGESTIONS}
                     onSelect={(prompt) => handleSend(prompt)}
-                    disabled={isLoading}
+                    disabled={isLoading || limitExhausted}
                   />
                 )}
                 {/* AI-provided options are rendered inside MoriMessageBubble */}
@@ -810,7 +810,7 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
                   <MoriSuggestionChips
                     suggestions={followUpChips}
                     onSelect={(prompt) => handleSend(prompt)}
-                    disabled={isLoading}
+                    disabled={isLoading || limitExhausted}
                   />
                 )}
               </div>

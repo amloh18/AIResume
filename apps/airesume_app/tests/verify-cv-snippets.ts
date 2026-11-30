@@ -12,6 +12,9 @@
  *     publications), never one that is already on the canvas.
  *  3. A "blank" CV must arrive with starter content in every section (so the
  *     canvas is not a wall of empty headings), while never overwriting real data.
+ *  4. A volunteer entry's Unified `position` must reach the canvas `role` field
+ *     the volunteer snippets edit. The normalizer used to spread the record
+ *     untouched, so the saved Role/Designation rendered as an empty slot.
  */
 import assert from 'node:assert/strict';
 import { normalizeCvDataForCanvas } from '../src/lib/utils/cv-canvas-normalizer';
@@ -137,6 +140,23 @@ const ok = (label: string) => {
   assert.equal(merged.basics.summary, 'Real summary');
   assert.ok(merged.education.length > 0);
   ok('starter content never overwrites real data');
+}
+
+// ---------------------------------------------------------------------------
+// 4. Volunteer role mapping (Unified `position` → canvas `role`)
+// ---------------------------------------------------------------------------
+{
+  const canvas = normalizeCvDataForCanvas({
+    basics: {},
+    volunteer: [
+      { organization: 'Paytm Mall', position: 'Community Lead', startDate: '2024', endDate: '2025' },
+      { organization: 'BVM', role: 'Volunteer Coordinator' },
+    ],
+  } as any);
+  assert.equal(canvas?.volunteer?.[0]?.role, 'Community Lead');
+  assert.equal(canvas?.volunteer?.[0]?.organization, 'Paytm Mall');
+  assert.equal(canvas?.volunteer?.[1]?.role, 'Volunteer Coordinator');
+  ok('a volunteer position reaches the role field the snippet edits');
 }
 
 console.log(`\n${checks} checks passed`);

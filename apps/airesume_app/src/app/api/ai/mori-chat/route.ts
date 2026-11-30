@@ -10,7 +10,17 @@ import { isFreeTierPlan } from '@/lib/utils/subscription-helpers';
 import crypto from 'crypto';
 import { ANALYSIS_AGENT_PROMPT, CV_TAILOR_AGENT_PROMPT } from '@/lib/prompts/promptTemplates';
 import { ActivityLogService } from '@/lib/services/activityLogService';
-import { cleanAndParseJSON, inferCvSectionFromPrompt, mergeMoriCvIntoCanvas, parseMoriChatContent } from '@/lib/utils/mori-chat-response';
+import {
+  cleanAndParseJSON,
+  extractJobDescriptionFromMessage,
+  inferCvSectionFromPrompt,
+  isCvEditRequest,
+  isWholeCvRequest,
+  mergeMoriCvIntoCanvas,
+  parseMoriChatContent,
+  validateMoriAiResponse,
+} from '@/lib/utils/mori-chat-response';
+import { parseJsonObjectLoose } from '@/lib/utils/json-extract';
 import { materializeCvDescriptionViews } from '@/lib/utils/cv-description-blocks';
 import { mixedIdFilter } from '@/lib/utils/mixed-id';
 import { normalizeCvData } from '@/types/cv-normalizer';
@@ -56,7 +66,17 @@ export async function POST(req: NextRequest) {
       timestamp: incomingLatest.timestamp || Date.now(),
       selection: incomingLatest.selection
     };
-    const resolvedSelection = selection || latestMessage.selection || inferCvSectionFromPrompt(latestMessage.content);
+    /* Scope is decided from the user's own words. A whole-document request must
+     * not be narrowed to "the section this sounds like" — that is what turned
+     * "polish my CV" into a one-field edit. Pasting a JD and asking to optimise
+     * is whole-document tailoring even when the sentence says "it". */
+    const chatJobDescription = extractJobDescriptionFromMessage(latestMessage.content);
+    const jdFromChat = Boolean(chatJobDescription);
+    const expectsCvEdit = isCvEditRequest(latestMessage.content);
+    const wholeCvRequest =
+      isWholeCvRequest(latestMessage.content) || (jdFromChat && expectsCvEdit);
+    const inferredSelection = wholeCvRequest ? null : inferCvSectionFromPrompt(latestMessage.content);
+    const resolvedSelection = selection || latestMessage.selection || inferredSelection;
     // Connect to database and check plan and usage limits
     await getConnection();
 
@@ -127,6 +147,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    /* A JD pasted into the chat is the newest, most specific context the user
+     * has given. It must beat the stored journey JD for this turn — otherwise
+     * "optimise this JD" silently optimises the old one. */
+    if (chatJobDescription) jdText = chatJobDescription;
+
     // Intercept "Optimize my CV" suggestion chip trigger
     if (latestMessage && latestMessage.content && latestMessage.content.toLowerCase().trim() === 'optimize my cv') {
       console.log('⚡ Intercepted "Optimize my CV" command. Executing chained AI flow...');
@@ -146,7 +171,15 @@ export async function POST(req: NextRequest) {
         systemPrompt: 'You are a JSON-only recruiter analysis API. Return ONLY valid JSON.',
         temperature: 0.2,
         maxTokens: 8000,
-        action: 'analyze_cv'
+        responseMimeType: 'application/json',
+        action: 'analyze_cv',
+        validate: (content) => {
+          const parsed = parseJsonObjectLoose(content);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return 'analysis was not a JSON object';
+          }
+          return true;
+        }
       });
 
       let scoreReport: any;
@@ -176,7 +209,19 @@ export async function POST(req: NextRequest) {
         systemPrompt: 'You are a JSON-only CV rewrite engine. Return ONLY valid JSON matching the return shape.',
         temperature: 0.3,
         maxTokens: 8000,
-        action: 'tailor_cv'
+        responseMimeType: 'application/json',
+        action: 'tailor_cv',
+        validate: (content) => {
+          const parsed = parseJsonObjectLoose(content);
+          const optimised = parsed?.optimised_cv;
+          if (!optimised || typeof optimised !== 'object') {
+            return 'rewrite has no optimised_cv';
+          }
+          const filled = ['professional_summary', 'work_experience', 'skills', 'projects', 'education']
+            .filter((key) => optimised[key] && JSON.stringify(optimised[key]).length > 20);
+          if (filled.length < 2) return 'rewrite did not optimise enough sections';
+          return true;
+        }
       });
 
       let tailorResultObj: any;
@@ -258,10 +303,38 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      if (Array.isArray(optimised_cv.certifications)) {
+        mappedCV.certificates = optimised_cv.certifications.map((cert: any) => ({
+          name: cert.name || '',
+          issuer: cert.issuer || cert.organization || '',
+          date: cert.date || cert.issue_date || '',
+          url: cert.url || '',
+        }));
+      }
+
+      if (Array.isArray(optimised_cv.languages)) {
+        mappedCV.languages = optimised_cv.languages.map((lang: any) => (
+          typeof lang === 'string'
+            ? { language: lang, fluency: '', level: 3 }
+            : { language: lang.language || lang.name || '', fluency: lang.fluency || lang.proficiency || '', level: lang.level || 3 }
+        ));
+      }
+
       // The tailor agent returns bullets only; derive the ordered `descriptions`
       // blocks from them so the canvas, Mori and ATS all read ONE combined
       // description model instead of drifting summary/highlights views.
       materializeCvDescriptionViews(mappedCV);
+
+      /* A valid JSON reply that maps back to the same document is still a
+       * failure: the user asked for an optimised CV and would be shown their
+       * old one with a success message. Report it instead of pretending. */
+      const changedPaths = diffCVData(cvData, mappedCV).filter((entry) => entry.path !== 'metadata');
+      if (changedPaths.length === 0) {
+        return NextResponse.json(
+          { error: 'The AI did not return a tailored CV. Please try again.' },
+          { status: 502 }
+        );
+      }
 
       // Save analysis report to database cache to prevent redundant re-generation when editor loads
       if (cvId) {
@@ -388,12 +461,31 @@ IMPORTANT: Every record in this CV has a stable "id" field. Every description bl
 3. <job_description>
 ${jdText || 'No job description provided.'}
 </job_description>
+${jdText
+  ? (jdFromChat
+      ? 'SOURCE: the user pasted this JD into the chat. It is the authoritative JD for this turn and supersedes any stored one.'
+      : 'SOURCE: the stored job description for this document.')
+  : 'SOURCE: none. Do NOT invent requirements or a company. If the user asks to tailor to a JD, ask for the JD in one short message with the options array.'}
 
 Target Role: ${targetRole || 'Not specified'}
 Seniority: ${seniorityLevel || 'Not specified'}
 
+REQUEST SCOPE: ${wholeCvRequest
+  ? 'WHOLE CV — the user asked to change the document as a whole. Apply edits across the summary, work experience, projects and skills in this response; do not ask which section.'
+  : 'SECTION/UNSPECIFIED — resolve the intended section from the request. Apply the edit, or ask one grouped clarifying question with options.'}
+
+JOB-DESCRIPTION HANDLING:
+- If the chat contains a JD (pasted by the user) and they ask to tailor/optimise, use IT — never ask for a JD that is already in the conversation.
+- Align the summary, the most relevant work bullets, projects and the skills list to that JD's exact vocabulary, using only facts already in the CV or Master CV.
+- If the user pasted a JD but no JD is needed for the request, ignore it.
+- Never fabricate a requirement, employer, tool or metric to match a JD.
+
 User Selection Context:
-${resolvedSelection ? `Path: ${resolvedSelection.path}\nContent: "${resolvedSelection.text}"\nThe user named or implied this section. Apply the edit to this section even if they did not click it on the canvas.` : 'No specific section selected. Infer the section from the user request (for example languages, skills, experience). If it is still unclear, ask a short clarifying question.'}
+${wholeCvRequest
+  ? `The user asked to change the WHOLE CV${resolvedSelection ? ` (canvas focus: ${resolvedSelection.path})` : ''}. Do not limit the response to a single field: update the summary plus every section the request applies to.`
+  : resolvedSelection
+    ? `Path: ${resolvedSelection.path}\nContent: "${resolvedSelection.text}"\nThe user named or implied this section. Apply the edit to this section even if they did not click it on the canvas.`
+    : 'No specific section selected. Infer the section from the user request (for example languages, skills, experience). If it is still unclear, ask a short clarifying question.'}
 (Note: The selection context shows what the user currently has selected/focused on the screen. However, they are NOT restricted to editing only this selection. If the user asks for changes across other sections or the entire CV, you MUST apply updates to all appropriate sections.)
 
 YOUR TASK:
@@ -582,7 +674,10 @@ RESPONSE FORMAT:
       temperature: 0.3,
       maxTokens: 8000,
       responseMimeType: 'application/json',
-      action: 'mori_chat'
+      action: 'mori_chat',
+      // Reject a prose answer or a valid no-op reply, so the router tries the
+      // next provider instead of returning "nothing changed" to the user.
+      validate: (content) => validateMoriAiResponse(content, { expectsEdit: expectsCvEdit })
     });
 
     const parsed = parseMoriChatContent(result.content);
@@ -606,6 +701,21 @@ RESPONSE FORMAT:
 
     if (finalCvData) {
       finalCvData = injectItemIds(finalCvData);
+    }
+
+    /* An edit was requested, the model claimed to have made it, but nothing in
+     * the document changed. Saying "done" here is the bug the user reported:
+     * the chat looks like it worked and the CV is untouched. Fail loudly and
+     * keep the chat turn so the user can rephrase. A clarifying question with
+     * options is a legitimate outcome and is allowed through. */
+    if (!finalCvData && expectsCvEdit && (parsed.options?.length ?? 0) === 0) {
+      return NextResponse.json(
+        {
+          error:
+            'Mori could not map that request onto your CV. Name the section (summary, experience, skills…) or rephrase the instruction.',
+        },
+        { status: 422 }
+      );
     }
 
     const assistantMessage = {
@@ -666,7 +776,7 @@ RESPONSE FORMAT:
 
     // Check if the limit is now exhausted (meaning we have completed 5 turns)
     let limitExhausted = false;
-    if (user && user.currentPlanKey === 'starter_monthly') {
+    if (user && isFreeTierPlan(user.currentPlanKey || 'free')) {
       const lastResetDate = user.credits?.lastResetDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
       
       const userChats = await MoriChat.find({

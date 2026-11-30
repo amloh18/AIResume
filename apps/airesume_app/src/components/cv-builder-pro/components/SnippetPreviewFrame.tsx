@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { DOCUMENT_MIN_BASE_FONT_SIZE, DOCUMENT_TYPOGRAPHY_CSS } from '@/lib/templates/document-typography';
 
 export const SnippetPreviewFrame = ({
   children,
@@ -46,6 +47,7 @@ export const SnippetPreviewFrame = ({
 
   return (
     <div className="relative w-full overflow-hidden bg-[#f8fafc]" style={{ height }}>
+      <style dangerouslySetInnerHTML={{ __html: DOCUMENT_TYPOGRAPHY_CSS }} />
       <div
         ref={innerRef}
         className="absolute top-0 left-0 origin-top-left pointer-events-none text-gray-900 p-3 cv-document"
@@ -54,9 +56,9 @@ export const SnippetPreviewFrame = ({
           transform: `scale(${scale})`,
           transformOrigin: 'top left',
           fontFamily: `${design?.font || 'Inter'}, sans-serif`,
-          fontSize: `${design?.fontSize || 12}px`,
+          fontSize: `${design?.fontSize || DOCUMENT_MIN_BASE_FONT_SIZE}px`,
           ['--cv-font']: design?.font || 'Inter',
-          ['--cv-base-size']: `${design?.fontSize || 12}px`,
+          ['--cv-base-size']: `${design?.fontSize || DOCUMENT_MIN_BASE_FONT_SIZE}px`,
           ['--cv-spacing']: String(design?.spacing ?? 1),
           ['--cv-accent']: design?.accentColor || '#22c55e',
           // `??`, not `||`: 0 is a legal gap (the Design panel's sliders go down

@@ -26,6 +26,7 @@ import { computeCanvasLayoutMetrics, workspacePaddingYFor } from './layout-utils
 import { buildHybridBands, legacyHybridOrders, moveToEndOfHybridFlow, nextHybridOrder, type HybridBand } from './hybrid-flow';
 import { selectionAfterSnippetRemoval } from './canvas-selection';
 import { getPageDimensions } from '@/lib/templates/page-dimensions';
+import { DOCUMENT_MIN_BASE_FONT_SIZE, DOCUMENT_TYPOGRAPHY_CSS } from '@/lib/templates/document-typography';
 import { LayoutDebugOverlay, type DebugBlock, type LayoutDebugInfo } from './LayoutDebugOverlay';
 import { DEFAULT_UNIFIED_CV_DATA } from '@/types/unified-cv-schema';
 import { getCanvasSnippetPreviewData } from '@/lib/templates/canvas-initial-data';
@@ -525,7 +526,7 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
   const [templateAnimKey, setTemplateAnimKey] = useState(0);
   const [design, setDesign] = useState(cvData?.metadata?.canvasDesign || { 
     font: 'Inter', 
-    fontSize: 12, 
+    fontSize: DOCUMENT_MIN_BASE_FONT_SIZE, 
     spacing: 1.0, 
     accentColor: '#22c55e', 
     pageMargin: 40, 
@@ -894,10 +895,10 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
-    const commit = () => {
+    const commit = (force = false) => {
       if (cancelled) return;
-      if (isInternalLayoutChange.current) {
-        timer = setTimeout(commit, 200);
+      if (isInternalLayoutChange.current && !force) {
+        timer = setTimeout(() => commit(), 200);
         return;
       }
 
@@ -937,11 +938,23 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
       pendingDesignWriteRef.current = null;
     }
 
-    timer = setTimeout(commit, 400);
+    /* A save can start while a design/layout change is still inside the 400ms
+     * debounce window (the user tweaks a font, then immediately presses Save or
+     * exits). The save read `cvData` before this write landed, so the change was
+     * persisted nowhere. The editor shell dispatches this event before it builds
+     * a save payload, which commits the pending metadata synchronously. */
+    const flushPendingWrite = () => {
+      if (timer) clearTimeout(timer);
+      commit(true);
+    };
+    window.addEventListener('cv-flush-pending-writes', flushPendingWrite);
+
+    timer = setTimeout(() => commit(), 400);
 
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      window.removeEventListener('cv-flush-pending-writes', flushPendingWrite);
     };
   }, [design, activeTemplate, zones, readOnly]);
 
@@ -970,6 +983,22 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
         canvasZones: latestZones,
       },
     });
+  }, []);
+
+  /* Undo/redo replaces `cvData.metadata` with a history snapshot.
+   *
+   * The metadata sync above deliberately ignores an incoming design that equals
+   * the value we just superseded, so a stale content emit cannot revert a fresh
+   * design change. Without this hook that same guard swallowed a legitimate
+   * undo of a design/layout edit made inside the 400ms write window: the canvas
+   * kept the new design and the pending timer wrote it back. Dropping the guard
+   * lets the sync adopt the restored snapshot (and cancels the pending write). */
+  useEffect(() => {
+    const handleHistoryRestored = () => {
+      pendingDesignWriteRef.current = null;
+    };
+    window.addEventListener('cv-history-restored', handleHistoryRestored);
+    return () => window.removeEventListener('cv-history-restored', handleHistoryRestored);
   }, []);
 
   useEffect(() => {
@@ -1902,6 +1931,9 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
 
   const removeSnippet = (zoneId: string, index: number) => {
     const destZone = bareCanvasZoneId(zoneId);
+    /* Which section is going away is needed BEFORE the splice: the block carries
+     * the snippet type, and that is what says which records belong to it. */
+    const removedBlock = (zones[destZone] || [])[index];
     /* A deleted section never comes back, so the selection must not outlive it.
      *
      * `selectedBlockId` drives the spotlight (`.cv-has-selection` blurs and dims
@@ -1919,14 +1951,32 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
       index,
       selectedBlockId: selectedBlockIdRef.current,
     });
-    setZones(prev => {
-      const newZones = cloneZoneMap(prev);
-      if (!newZones[destZone]) return prev;
-      const list = [...newZones[destZone]];
-      list.splice(index, 1);
-      newZones[destZone] = list;
-      return newZones;
-    });
+    const nextZones = cloneZoneMap(zones);
+    if (!nextZones[destZone]) return;
+    const nextList = [...nextZones[destZone]];
+    if (!nextList[index]) return;
+    nextList.splice(index, 1);
+    nextZones[destZone] = nextList;
+
+    /* Deleting a SECTION must delete its records, not merely stop rendering it.
+     *
+     * The old code removed the block from the layout and left the collection
+     * untouched, so the entries stayed in `cvData` (and in the database)
+     * forever: re-adding the section, exporting, or opening the raw JSON all
+     * brought the "deleted" entries back. The records and the block are now
+     * cleared in ONE write, so the editor's undo restores both together. */
+    const removedCategory = removedBlock?.type ? SNIPPETS[removedBlock.type]?.category : undefined;
+    const extraData: Record<string, any> = {};
+    if (removedCategory && SEEDABLE_LIST_CATEGORIES.includes(removedCategory)) {
+      const collection = getCollectionNameForCategory(removedCategory);
+      const dataKey = collection === 'certifications' &&
+        !Array.isArray(cvData.certifications) &&
+        Array.isArray((cvData as any).certificates)
+        ? 'certificates'
+        : collection;
+      extraData[dataKey] = [];
+    }
+    persistLayout(nextZones, extraData);
     if (!clearSelection) return;
 
     // Un-focus the section, and drop the caret's stale DOM reference with it —
@@ -3308,7 +3358,10 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
               {/* Undo / Redo History Controls */}
               <div className={`px-2 h-9 rounded-2xl border shadow-2xl backdrop-blur-md flex items-center gap-1.5 ${bgNav} ${textPrimary} opacity-90 hover:opacity-100 transition-opacity pointer-events-auto`}>
                 <button
-                  onClick={() => enhancerDispatch({ type: 'UNDO' })}
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('cv-history-restored'));
+                    enhancerDispatch({ type: 'UNDO' });
+                  }}
                   disabled={enhancerState.undoStack.length === 0}
                   className={`p-1.5 transition-all flex items-center justify-center hover:scale-105 active:scale-95 rounded-lg ${
                     enhancerState.undoStack.length === 0 
@@ -3320,7 +3373,10 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                   <Undo size={14} />
                 </button>
                 <button
-                  onClick={() => enhancerDispatch({ type: 'REDO' })}
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('cv-history-restored'));
+                    enhancerDispatch({ type: 'REDO' });
+                  }}
                   disabled={enhancerState.redoStack.length === 0}
                   className={`p-1.5 transition-all flex items-center justify-center hover:scale-105 active:scale-95 rounded-lg ${
                     enhancerState.redoStack.length === 0 
@@ -3954,16 +4010,16 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
           box-sizing: border-box;
           overflow: visible;
         }
-        .cv-document .text-gray-900 { color: #111827; }
-        .cv-document .text-gray-800 { color: #1f2937; }
-        .cv-document .text-gray-700 { color: #374151; }
-        .cv-document .text-gray-600 { color: #4b5563; }
-        .cv-document .text-gray-500 { color: #6b7280; }
         .cv-document .text-gray-400 { color: #9ca3af; }
         .cv-document .text-gray-300 { color: #d1d5db; }
         .cv-document .text-gray-200 { color: #e5e7eb; }
         .cv-document .text-gray-100 { color: #f3f4f6; }
         .cv-document .text-white { color: #ffffff; }
+
+        /* Shared paper ink/weight baseline (also travels into the PDF export).
+           Injected BEFORE the dark-sidebar override below, whose !important
+           white rule is more specific and must keep winning. */
+        ${DOCUMENT_TYPOGRAPHY_CSS}
         
         /* Dark Sidebar Override Rules */
         .cv-document .cv-dark-sidebar,

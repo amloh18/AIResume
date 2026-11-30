@@ -6,6 +6,7 @@ import { CANVAS_TEMPLATES } from '@/components/cv-builder-pro/registry';
 import { initialData } from '@/lib/templates/canvas-initial-data';
 import { normalizeCvDataForCanvas } from '@/lib/utils/cv-canvas-normalizer';
 import { DOCUMENT_GOOGLE_FONTS_URL, getDocumentFontStack } from '@/lib/templates/document-fonts';
+import { DOCUMENT_MIN_BASE_FONT_SIZE, DOCUMENT_TYPOGRAPHY_CSS } from '@/lib/templates/document-typography';
 
 export const CV_SNAPSHOT_A4_WIDTH = 794;
 export const CV_SNAPSHOT_A4_HEIGHT = 1123;
@@ -43,11 +44,7 @@ export const SNAPSHOT_STYLES = `
   .cv-snapshot-wrapper .cv-document * {
     font-family: inherit;
   }
-  .cv-snapshot-wrapper .cv-document .text-gray-900 { color: #111827 !important; }
-  .cv-snapshot-wrapper .cv-document .text-gray-800 { color: #1f2937 !important; }
-  .cv-snapshot-wrapper .cv-document .text-gray-700 { color: #374151 !important; }
-  .cv-snapshot-wrapper .cv-document .text-gray-600 { color: #4b5563 !important; }
-  .cv-snapshot-wrapper .cv-document .text-gray-500 { color: #6b7280 !important; }
+  ${DOCUMENT_TYPOGRAPHY_CSS}
   .cv-snapshot-wrapper .cv-document .text-gray-400 { color: #9ca3af !important; }
   .cv-snapshot-wrapper .cv-document .text-gray-300 { color: #d1d5db !important; }
   .cv-snapshot-wrapper .cv-document .text-gray-200 { color: #e5e7eb !important; }
@@ -208,7 +205,7 @@ export default function CVSnapshotDocument({
           height: `${CV_SNAPSHOT_A4_HEIGHT}px`,
           pointerEvents: 'none',
           '--cv-font': getDocumentFontStack(design?.font || 'Inter'),
-          '--cv-base-size': `${design?.fontSize || 12}px`,
+          '--cv-base-size': `${design?.fontSize || DOCUMENT_MIN_BASE_FONT_SIZE}px`,
           '--cv-spacing': design?.spacing || 1.0,
           '--cv-accent': design?.accentColor || '#22c55e',
           '--cv-page-margin': `${design?.pageMargin || 40}px`,

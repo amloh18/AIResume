@@ -10,6 +10,7 @@ import { configService } from './configService';
 import { metricsService } from './metricsService';
 import { logger } from '@/lib/structured-logger';
 import { getPageDimensions, PaperSize } from '@/lib/templates/page-dimensions';
+import { formatDateRange } from '@/lib/utils/date-range';
 
 export interface PDFGenerationOptions {
   paperSize?: 'A4' | 'Letter';
@@ -375,7 +376,7 @@ export class PDFService extends BaseService {
 
         const roleTitle = String(exp.position || exp.title || exp.role || 'Position');
         const companyName = String(exp.name || exp.company || 'Company');
-        const dateRange = `${exp.startDate || ''} - ${exp.endDate || 'Present'}`;
+        const dateRange = formatDateRange(exp.startDate, exp.endDate);
 
         doc.setFontSize(14);
         doc.setTextColor(50, 50, 50);
@@ -384,7 +385,7 @@ export class PDFService extends BaseService {
 
         doc.setFontSize(12);
         doc.setTextColor(100, 100, 100);
-        doc.text(`${companyName} | ${dateRange}`, 20, yPos);
+        doc.text([companyName, dateRange].filter(Boolean).join(' | '), 20, yPos);
         yPos += 7;
 
         const summaryText = exp.summary || (Array.isArray(exp.highlights) ? exp.highlights.join(' ') : '');
@@ -425,7 +426,7 @@ export class PDFService extends BaseService {
 
         doc.setFontSize(12);
         doc.setTextColor(100, 100, 100);
-        const instStr = `${edu.institution || edu.school || 'University'} | ${edu.startDate || ''} - ${edu.endDate || 'Present'}`;
+        const instStr = [edu.institution || edu.school || 'University', formatDateRange(edu.startDate, edu.endDate)].filter(Boolean).join(' | ');
         doc.text(String(instStr), 20, yPos);
         yPos += 10;
       });
