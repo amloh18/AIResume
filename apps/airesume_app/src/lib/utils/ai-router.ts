@@ -211,6 +211,9 @@ export async function aiRoute(
       if (typeof options?.maxTokens === 'number') generationConfig.maxOutputTokens = options.maxTokens;
       if (options?.responseMimeType) generationConfig.responseMimeType = options.responseMimeType;
       if (options?.responseSchema) generationConfig.responseSchema = options.responseSchema;
+      if (/hydrogen/i.test(model)) {
+        generationConfig.thinkingConfig = { thinkingLevel: 'medium' };
+      }
 
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,

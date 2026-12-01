@@ -21,7 +21,7 @@
  *                        e.g. http://<gateway-host>:8100/v1   (enables the gateway)
  *   AI_GATEWAY_API_KEY / OPENAI_API_KEY
  *                        any string; the gateway bypasses auth (default: dummy-token)
- *   DEFAULT_AI_MODEL     default model id (default: gemini-3.8-flash-medium)
+ *   DEFAULT_AI_MODEL     default model id (default: gemini-4-hydrogen-medium)
  *   AI_GATEWAY_TIMEOUT_MS per-request timeout (default: 120000 — CLI-backed
  *                        models are slower than a hosted API)
  *
@@ -42,11 +42,11 @@
  * unconfigured deployment pay a connection timeout to an address that may not
  * exist. See getGatewayBaseUrl().
  */
-export const DEFAULT_GATEWAY_MODEL = 'gemini-3.8-flash-medium';
+export const DEFAULT_GATEWAY_MODEL = 'gemini-4-hydrogen-medium';
 /** Fast tier — short edits, real-time completions. */
-export const GATEWAY_FAST_MODEL = 'gemini-3.8-flash-low';
+export const GATEWAY_FAST_MODEL = 'gemini-4-hydrogen-low';
 /** Deepest reasoning tier. */
-export const GATEWAY_HIGH_MODEL = 'gemini-3.8-flash-high';
+export const GATEWAY_HIGH_MODEL = 'gemini-4-hydrogen-high';
 /** Free fallback tier (OpenCode CLI → OpenRouter free models). */
 export const GATEWAY_FREE_MODEL = 'opencode-free';
 
@@ -238,6 +238,7 @@ export async function gatewayChat(options: GatewayChatOptions): Promise<GatewayC
       messages: options.messages,
       stream: false,
     };
+    if (/^gemini-4-hydrogen$/i.test(model)) body.reasoning_effort = 'medium';
     if (typeof options.temperature === 'number') body.temperature = options.temperature;
     if (typeof options.maxTokens === 'number') body.max_tokens = options.maxTokens;
 
@@ -290,6 +291,7 @@ export async function* gatewayChatStream(options: GatewayChatOptions): AsyncGene
       messages: options.messages,
       stream: true,
     };
+    if (/^gemini-4-hydrogen$/i.test(model)) body.reasoning_effort = 'medium';
     if (typeof options.temperature === 'number') body.temperature = options.temperature;
     if (typeof options.maxTokens === 'number') body.max_tokens = options.maxTokens;
 

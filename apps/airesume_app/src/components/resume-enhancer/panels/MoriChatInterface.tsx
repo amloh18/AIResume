@@ -928,15 +928,17 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
               </div>
             )}
             <button
+              type="button"
               onClick={() => {
                 dock?.onRequestExpand?.();
                 handleSend();
               }}
               disabled={!input.trim() || isLoading}
-              className={`absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-xl transition-all ${
+              aria-label="Send message"
+              className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 p-2 rounded-xl transition-all cursor-pointer ${
                 input.trim() && !isLoading 
                   ? 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-md shadow-emerald-500/20 scale-100' 
-                  : 'bg-slate-100 dark:bg-white/5 text-slate-400 dark:text-slate-500 scale-95'
+                  : 'bg-slate-100 dark:bg-white/5 text-slate-400 dark:text-slate-500 scale-95 cursor-not-allowed'
               }`}
             >
               <Send className="w-4 h-4" />

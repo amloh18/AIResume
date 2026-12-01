@@ -89,7 +89,7 @@ const server = http.createServer((req, res) => {
     // Gateway: models
     if (req.url === '/v1/models') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ data: [{ id: 'gemini-3.8-flash-medium' }] }));
+      res.end(JSON.stringify({ data: [{ id: 'gemini-4-hydrogen-medium' }] }));
       return;
     }
 
@@ -119,7 +119,7 @@ const server = http.createServer((req, res) => {
           ? [{ type: 'text', text: 'part one ' }, { type: 'text', text: 'part two' }]
           : '{"message":"gateway reply"}';
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ model: 'gemini-3.8-flash-medium', choices: [{ message: { content } }] }));
+      res.end(JSON.stringify({ model: 'gemini-4-hydrogen-medium', choices: [{ message: { content } }] }));
       return;
     }
 
@@ -191,7 +191,7 @@ async function main() {
   process.env.AI_GATEWAY_API_KEY = 'gateway-key';
   process.env.OPENAI_BASE_URL = `${origin}/v1`;
   process.env.OPENAI_API_KEY = 'dummy-token';
-  process.env.DEFAULT_AI_MODEL = 'gemini-3.8-flash-medium';
+  process.env.DEFAULT_AI_MODEL = 'gemini-4-hydrogen-medium';
   process.env.OLLAMA_BASE_URL = `${origin}/ollama`;
   process.env.GEMINI_API_KEY = 'test-gemini-key'; // secret-scan:allow test fixture
   // Keeps aiModelConfigService off Mongo (same guard it uses at build time).
@@ -222,23 +222,23 @@ async function main() {
 
   // ── Gateway model translation ────────────────────────────────────────────
   await invariant('gateway ids pass through unchanged', () => {
-    assert.equal(gateway.resolveGatewayModel('gemini-3.8-flash-high'), 'gemini-3.8-flash-high');
+    assert.equal(gateway.resolveGatewayModel('gemini-4-hydrogen-high'), 'gemini-4-hydrogen-high');
     assert.equal(gateway.resolveGatewayModel('opencode-free'), 'opencode-free');
   });
 
   await invariant('lite/fast hints map to the fast tier', () => {
     for (const hint of ['gemini-2.5-flash-lite', 'gemini-1.5-flash-lite', 'gpt-4o-mini', 'claude-haiku']) {
-      assert.equal(gateway.resolveGatewayModel(hint), 'gemini-3.8-flash-low', hint);
+      assert.equal(gateway.resolveGatewayModel(hint), 'gemini-4-hydrogen-low', hint);
     }
   });
 
   await invariant('deep-reasoning hints map to the high tier', () => {
-    assert.equal(gateway.resolveGatewayModel('gemini-2.5-pro'), 'gemini-3.8-flash-high');
-    assert.equal(gateway.resolveGatewayModel('claude-opus-4'), 'gemini-3.8-flash-high');
+    assert.equal(gateway.resolveGatewayModel('gemini-2.5-pro'), 'gemini-4-hydrogen-high');
+    assert.equal(gateway.resolveGatewayModel('claude-opus-4'), 'gemini-4-hydrogen-high');
   });
 
   await invariant('a plain Gemini id is NOT mistaken for a mini model', () => {
-    assert.equal(gateway.resolveGatewayModel('gemini-2.5-flash'), 'gemini-3.8-flash-medium');
+    assert.equal(gateway.resolveGatewayModel('gemini-2.5-flash'), 'gemini-4-hydrogen-medium');
   });
 
   // ── Gateway configuration ────────────────────────────────────────────────
@@ -281,7 +281,7 @@ async function main() {
     const call = gatewayCalls()[before];
     assert.equal(call.path, '/v1/chat/completions');
     assert.equal(call.authorization, 'Bearer gateway-key');
-    assert.equal(call.body.model, 'gemini-3.8-flash-medium');
+    assert.equal(call.body.model, 'gemini-4-hydrogen-medium');
     assert.equal(call.body.stream, false);
     assert.equal(call.body.temperature, 0.2);
     assert.equal(call.body.max_tokens, 64);
