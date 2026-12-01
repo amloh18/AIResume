@@ -914,7 +914,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 
   const getPlanColor = (planKey: string) => {
     const key = planKey.toLowerCase();
-    if (key.includes('focused')) return 'text-lime-500 bg-lime-500/10';
+    if (key.includes('focused')) return 'text-teal-500 bg-teal-500/10';
     
     switch (key) {
       case 'free': return 'text-gray-600 bg-gray-100 dark:text-gray-300 dark:bg-gray-800';
@@ -943,8 +943,8 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
       title: 'ATS Scoring & Editing',
       description: 'Real-time feedback on how well your CV parses for specific job descriptions.',
       icon: CheckCircle,
-      color: 'from-lime-400 to-lime-500',
-      bgColor: 'from-lime-400/10 to-lime-500/10',
+      color: 'from-teal-400 to-teal-500',
+      bgColor: 'from-teal-400/10 to-teal-500/10',
     },
     {
       id: 'advanced-structuring',
@@ -1030,7 +1030,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.98 }}
               transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-              className="relative flex flex-col tablet:flex-row bg-[var(--bg-primary)] text-[var(--text-primary)] w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-[1040px] sm:rounded-[28px] border border-[var(--border-primary)] shadow-2xl overflow-hidden"
+              className="relative flex flex-col tablet:flex-row bg-[var(--bg-primary)] text-[var(--text-primary)] w-full h-full sm:h-[min(680px,90vh)] sm:max-w-[1040px] sm:rounded-[28px] border border-[var(--border-primary)] shadow-2xl overflow-hidden overscroll-contain"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Close Button */}
@@ -1045,21 +1045,19 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 
               {/* Left Side — Animated Feature Mockup (1:1 quarter-window peek) */}
               <div className="w-full tablet:w-[42%] shrink-0 hidden tablet:flex flex-col p-4 pr-0">
-                <div className="h-full rounded-2xl bg-gradient-to-br from-[#013f2e] via-[#04281d] to-[#08100c] text-white p-5 flex flex-col justify-between overflow-y-auto overscroll-contain border border-white/10 shadow-inner">
+                <div className="h-full rounded-2xl bg-[#151711] text-white p-5 flex flex-col justify-between overflow-y-auto overscroll-contain border border-white/10">
                   {/* Brand + Pitch */}
                   <div>
-                    <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/10 px-2.5 py-1">
-                      <span className="inline-flex items-center justify-center rounded-md bg-white px-1.5 py-0.5">
-                        <Logo size="sm" />
-                      </span>
-                      <span className="text-[11px] font-semibold tracking-wide text-white/90">
-                        Premium Suite
+                    <div className="inline-flex items-center gap-2">
+                      <Logo size="xs" />
+                      <span className="text-sm font-bold tracking-tight text-white">
+                        AIResume
                       </span>
                     </div>
 
                     <h1 className="mt-3.5 text-[22px] font-extrabold leading-[1.15] tracking-tight">
                       Everything you need to land the{' '}
-                      <span className="text-lime-300">interview.</span>
+                      <span className="text-teal-400">interview.</span>
                     </h1>
                   </div>
 
@@ -1080,39 +1078,18 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                         />
                       </motion.div>
                     </AnimatePresence>
-
-                    {/* Clickable Feature Switcher Pills */}
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {paywallShowcaseFeatures.map((item, idx) => {
-                        const isActive = idx === activeShowcaseIdx;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => setActiveShowcaseIdx(idx)}
-                            className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-all ${
-                              isActive
-                                ? 'bg-lime-400 text-[#013f2e] font-bold shadow-sm'
-                                : 'bg-white/10 text-white/70 hover:bg-white/15 hover:text-white'
-                            }`}
-                          >
-                            {item.badge}
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
 
                   {/* Trust row */}
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/10 pt-3 text-[10px] font-mono tracking-wider uppercase text-white/55">
                     <span className="inline-flex items-center gap-1.5">
-                      <Shield className="w-3.5 h-3.5 text-lime-300" /> Secure checkout
+                      <Shield className="w-3.5 h-3.5 text-teal-400" /> Secure checkout
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <CheckCircle className="w-3.5 h-3.5 text-lime-300" /> Cancel anytime
+                      <CheckCircle className="w-3.5 h-3.5 text-teal-400" /> Cancel anytime
                     </span>
                     <span className="inline-flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-lime-300" /> Instant access
+                      <Zap className="w-3.5 h-3.5 text-teal-400" /> Instant access
                     </span>
                   </div>
                 </div>
@@ -1211,13 +1188,13 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                       onClick={() => setBillingCycle(cycle)}
                                       className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all duration-200 ${
                                         active
-                                          ? 'bg-[var(--accent-primary)] text-white shadow-sm dark:bg-lime-400 dark:text-[#013f2e]'
+                                          ? 'bg-teal-600 text-white shadow-sm dark:bg-teal-400 dark:text-slate-950'
                                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                                       }`}
                                     >
                                       <span>{cycle === 'monthly' ? 'Monthly' : 'Yearly'}</span>
                                       {cycle === 'yearly' && (
-                                        <span className="rounded-full bg-lime-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#013f2e] dark:bg-[#013f2e] dark:text-lime-300">
+                                        <span className="rounded-full bg-teal-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-slate-950 dark:bg-teal-950 dark:text-teal-300">
                                           10% OFF
                                         </span>
                                       )}
@@ -1283,9 +1260,9 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                         isCurrent
                                           ? 'border-[var(--border-primary)] bg-[var(--bg-secondary)]'
                                           : isFocused
-                                            ? 'border-2 border-emerald-600/60 dark:border-lime-400/50 bg-gradient-to-br from-emerald-50/60 via-[var(--bg-primary)] to-lime-50/40 dark:from-[#013f2e]/35 dark:via-[var(--bg-primary)] dark:to-lime-500/[0.06] cursor-pointer shadow-sm'
+                                            ? 'border border-teal-600/40 dark:border-teal-400/35 bg-gradient-to-br from-teal-50/60 via-[var(--bg-primary)] to-teal-50/30 dark:from-teal-950/30 dark:via-[var(--bg-primary)] dark:to-teal-500/[0.05] cursor-pointer shadow-sm'
                                             : isSelected
-                                              ? 'border-emerald-600/50 bg-[var(--bg-secondary)] ring-1 ring-emerald-600/20 cursor-pointer'
+                                              ? 'border-teal-600/50 bg-[var(--bg-secondary)] ring-1 ring-teal-600/20 cursor-pointer'
                                               : 'border-[var(--border-primary)] bg-[var(--bg-primary)] hover:border-[var(--border-secondary)] cursor-pointer'
                                       }`}
                                     >
@@ -1296,7 +1273,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                               {planName}
                                             </h3>
                                             {isFocused && !isCurrent && (
-                                              <span className="rounded-md bg-lime-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#013f2e]">
+                                              <span className="rounded-md bg-teal-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950">
                                                 Best offer
                                               </span>
                                             )}
@@ -1341,7 +1318,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                             isCurrent
                                               ? 'cursor-default bg-[var(--bg-tertiary)] text-[var(--text-secondary)]'
                                               : isFocused
-                                                ? 'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white dark:bg-lime-400 dark:hover:bg-lime-300 dark:text-[#013f2e] shadow-sm active:scale-[0.99]'
+                                                ? 'bg-teal-600 hover:bg-teal-700 text-white dark:bg-teal-400 dark:hover:bg-teal-300 dark:text-slate-950 shadow-sm active:scale-[0.99]'
                                                 : 'bg-[var(--bg-tertiary)] hover:bg-[var(--border-primary)] text-[var(--text-primary)] active:scale-[0.99]'
                                           }`}
                                         >
@@ -1355,7 +1332,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                             <CheckCircle
                                               className={`mt-[2px] h-3.5 w-3.5 shrink-0 ${
                                                 isFocused
-                                                  ? 'text-emerald-600 dark:text-lime-400'
+                                                  ? 'text-teal-600 dark:text-teal-400'
                                                   : 'text-[var(--text-tertiary)]'
                                               }`}
                                             />
@@ -1408,7 +1385,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                           <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">
                             Complete Your Order
                           </h2>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 mb-6">
+                          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
                             Please review your subscription details below
                           </p>
 
@@ -1425,7 +1402,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                           */}
                           <div className="w-full max-w-md mx-auto rounded-3xl border border-gray-200/70 dark:border-white/10 bg-white dark:bg-white/[0.03] shadow-sm overflow-hidden text-left">
                           {/* Plan header: name + what it costs, side by side */}
-                          <div className="flex items-start justify-between gap-4 p-5 border-b border-gray-200/60 dark:border-white/10">
+                          <div className="flex items-start justify-between gap-4 p-4 border-b border-gray-200/60 dark:border-white/10">
                             <div className="min-w-0">
                               <span className="block text-[10px] font-mono uppercase tracking-widest text-gray-400 dark:text-gray-500">
                                 Selected plan
@@ -1508,16 +1485,16 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                               const extensionDays = targetPrice > 0 ? Math.round(prorationCredit / (targetPrice / daysInPeriod)) : 0;
                               
                               return (
-                                <div className="m-3 p-4 rounded-2xl bg-lime-50/70 dark:bg-lime-950/10 border border-lime-200 dark:border-lime-500/30 text-left shadow-sm">
+                                <div className="m-3 p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-500/30 text-left">
                                   <div className="flex gap-2">
-                                    <Sparkles className="w-5 h-5 text-lime-600 dark:text-lime-400 flex-shrink-0 mt-0.5" />
+                                    <Sparkles className="w-5 h-5 text-teal-600 dark:text-teal-400 flex-shrink-0 mt-0.5" />
                                     <div>
-                                      <p className="text-xs font-bold text-lime-800 dark:text-lime-300 uppercase tracking-wider">Immediate Plan Switch</p>
+                                      <p className="text-xs font-bold text-teal-800 dark:text-teal-300 uppercase tracking-wider">Immediate Plan Switch</p>
                                       <p className="text-[11px] text-gray-600 dark:text-gray-400 mt-1 leading-normal">
                                         {transitionInfo.message}
                                       </p>
                                       {prorationCredit > 0 && extensionDays > 0 && (
-                                        <p className="text-[11px] text-lime-700 dark:text-lime-400 font-extrabold mt-1.5 leading-snug">
+                                        <p className="text-[11px] text-teal-700 dark:text-teal-400 font-extrabold mt-1.5 leading-snug">
                                           ★ Proration credit of {getCurrencySymbol()}{prorationCredit.toFixed(2)} will extend your new plan by {extensionDays} additional days!
                                         </p>
                                       )}
@@ -1529,15 +1506,15 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                           })()}
 
                           {/* What's included — a section of the receipt, not another card */}
-                          <div className="p-5 border-b border-gray-200/60 dark:border-white/10">
-                            <h4 className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase mb-3">
+                          <div className="p-4 border-b border-gray-200/60 dark:border-white/10">
+                            <h4 className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase mb-2.5">
                               What&apos;s included
                             </h4>
-                            <div className="grid gap-2.5 sm:grid-cols-2">
+                            <div className="grid gap-2 sm:grid-cols-2">
                               {selectedPlan.features.slice(0, 6).map((feature, i) => (
                                 <div key={i} className="flex items-start gap-2">
-                                  <div className="w-4 h-4 rounded-full bg-lime-500/10 dark:bg-lime-500/20 flex items-center justify-center mt-0.5 flex-shrink-0">
-                                    <Check className="w-2.5 h-2.5 text-lime-600 dark:text-lime-400" />
+                                  <div className="w-4 h-4 rounded-full bg-teal-500/10 dark:bg-teal-500/20 flex items-center justify-center mt-0.5 flex-shrink-0">
+                                    <Check className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400" />
                                   </div>
                                   <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 leading-snug">
                                     {feature.split(':')[0]}
@@ -1558,7 +1535,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                           */}
 
                           {/* Order summary — the receipt rows of the same card */}
-                          <div className="p-5 space-y-3">
+                          <div className="p-4 space-y-2.5">
                             <h4 className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase">
                               Order summary
                             </h4>
@@ -1578,7 +1555,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 
                             <div className="flex justify-between text-gray-600 dark:text-gray-400 text-xs">
                               <span>Discount</span>
-                              <span className={appliedDiscount ? 'text-green-600 dark:text-lime-400 font-bold' : 'text-gray-500'}>
+                              <span className={appliedDiscount ? 'text-teal-600 dark:text-teal-400 font-bold' : 'text-gray-500'}>
                                 {appliedDiscount ? (
                                   <>
                                     {(() => {
@@ -1614,7 +1591,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                               const prorationCredit = getSimulatedProrationCredit();
                               if (prorationCredit <= 0) return null;
                               return (
-                                <div className="flex justify-between text-green-600 dark:text-lime-400 text-xs">
+                                <div className="flex justify-between text-teal-600 dark:text-teal-400 text-xs">
                                   <span>Proration Credit Applied</span>
                                   <span className="font-bold">
                                     -{getCurrencySymbol()}{prorationCredit.toFixed(2)}
@@ -1639,7 +1616,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                     </div>
                                     <div className="flex justify-between text-gray-900 dark:text-white font-black text-base pt-1">
                                       <span>Next Renewal Rate</span>
-                                      <span className="text-lime-600 dark:text-lime-400">
+                                      <span className="text-teal-600 dark:text-teal-400">
                                         {currencySymbol}{getFinalPrice().toFixed(2)}
                                       </span>
                                     </div>
@@ -1658,7 +1635,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                 return (
                                   <div className="flex justify-between text-gray-900 dark:text-white font-black text-base pt-2 border-t border-gray-200/50 dark:border-white/10">
                                     <span>Total Amount</span>
-                                    <span className="text-lime-600 dark:text-lime-400">
+                                    <span className="text-teal-600 dark:text-teal-400">
                                       {(() => {
                                         const regionalPrice = selectedPlan ? (selectedPlan as any).regionalPricing : null;
                                         const price = getFinalPrice().toFixed(2);
@@ -1702,12 +1679,12 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                             )
                           )}
 
-                          <div className="px-5 pb-5 pt-1">
+                          <div className="px-4 pb-4 pt-1">
                           {/* Proceed to Payment Button */}
                           <button
                             onClick={handlePayment}
                             disabled={loading}
-                            className="w-full py-4 bg-[#013f2e] hover:bg-[#02523c] text-white rounded-2xl font-black disabled:bg-gray-200 dark:disabled:bg-gray-800 disabled:text-gray-400 dark:disabled:text-gray-600 disabled:cursor-not-allowed transition-all shadow-xl shadow-lime-500/20 active:scale-95 text-base flex items-center justify-center gap-3"
+                            className="w-full py-3.5 bg-[#013f2e] hover:bg-[#02523c] text-white rounded-2xl font-black disabled:bg-gray-200 dark:disabled:bg-gray-800 disabled:text-gray-400 dark:disabled:text-gray-600 disabled:cursor-not-allowed transition-all active:scale-95 text-base flex items-center justify-center gap-3"
                           >
                             {loading ? (
                               <>
@@ -1732,10 +1709,10 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                           <div className="mt-3 text-center">
                             <p className="text-[10px] text-gray-500 dark:text-white/40 leading-relaxed">
                               By proceeding, you agree to our{' '}
-                              <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-lime-600 dark:text-[rgb(129,255,0)] hover:underline">
+                              <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-teal-600 dark:text-teal-400 hover:underline">
                                 Terms of Service
                               </a>{' '}and{' '}
-                              <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-lime-600 dark:text-[rgb(129,255,0)] hover:underline">
+                              <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-teal-600 dark:text-teal-400 hover:underline">
                                 Privacy Policy
                               </a>
                             </p>

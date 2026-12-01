@@ -11,6 +11,7 @@ import { ApplicationJourney } from '@/models/ApplicationJourney';
 import JobApplication from '@/models/JobApplication';
 import { getAuthenticatedUser } from '@/lib/auth-helpers';
 import { mixedIdFilter } from '@/lib/utils/mixed-id';
+import { isMasterCV } from '@/lib/cv/master-cv';
 
 /**
  * Sanitize and validate CV data to ensure correct structure
@@ -252,7 +253,7 @@ export async function GET(
       ...cv,
       id: cv._id || cvDoc._id.toString(), // Ensure id field is present
       journeyId: cvDoc.journeyId ? (typeof cvDoc.journeyId === 'string' ? cvDoc.journeyId : cvDoc.journeyId.toString()) : undefined,
-      cvType: cvDoc.cvType || (cvDoc.metadata?.isMaster ? 'master' : cvDoc.journeyId ? 'journey' : 'standalone'),
+      cvType: isMasterCV(cvDoc as any) ? 'master' : (cvDoc.cvType || (cvDoc.journeyId ? 'journey' : 'standalone')),
       jobData: jobData
     };
 
@@ -583,60 +584,46 @@ export async function PUT(
       }
     }
 
+    const isCurrentlyMasterCV = isMasterCV(cv as any);
+
     // ENFORCE CV TYPE CONSISTENCY
-    // If explicitly setting cvType to 'journey', ensure isMaster is false
-    if (updateData.cvType === 'journey') {
+    // Never allow updating a Profile CV to 'standalone' (custom). Demotion only happens via /api/cvs/set-master.
+    if (isCurrentlyMasterCV && updateData.cvType !== 'journey') {
+      updateData.cvType = 'master';
+      updateData.journeyId = null;
+      if (!updateData.metadata) {
+        updateData.metadata = { ...cv.metadata };
+      }
+      updateData.metadata.isMaster = true;
+      updateData.isMaster = true;
+    } else if (updateData.cvType === 'journey') {
       console.log('🔄 CV UPDATE API - Converting to Journey CV, removing Master status');
       if (!updateData.metadata) {
         updateData.metadata = { ...cv.metadata };
       }
       updateData.metadata.isMaster = false;
       updateData.isMaster = false; // Legacy root field
-    }
-    // If explicitly setting cvType to 'master', ensure journeyId is removed
-    else if (updateData.cvType === 'master' || updateData.metadata?.isMaster === true) {
+    } else if (updateData.cvType === 'master' || updateData.metadata?.isMaster === true || body.isMaster === true) {
       console.log('🔄 CV UPDATE API - Enforcing Profile CV, removing Journey link');
+      updateData.cvType = 'master';
       updateData.journeyId = null; // Unset journeyId
       if (!updateData.metadata) {
         updateData.metadata = { ...cv.metadata };
       }
       updateData.metadata.isMaster = true;
-    }
-    const isCurrentlyMasterCV = cv.metadata?.isMaster === true ||
-      cv.metadata?.isMaster === 'true' ||
-      cv.isMaster === true ||
-      cv.isMaster === 'true';
-
-    // Handle metadata updates properly
-    if (body.isMaster !== undefined) {
-      // If isMaster is provided at root level, update metadata
-      if (!updateData.metadata) {
-        updateData.metadata = { ...cv.metadata };
-      }
-      updateData.metadata.isMaster = body.isMaster;
-    } else if (body.metadata?.isMaster !== undefined) {
-      // If isMaster is provided in metadata object, use that
-      if (!updateData.metadata) {
-        updateData.metadata = { ...cv.metadata };
-      }
-      updateData.metadata.isMaster = body.metadata.isMaster;
+      updateData.isMaster = true;
     } else {
-      // CRITICAL FIX: Preserve profile CV status if not being changed
-      // If CV is currently a profile CV and no isMaster flag is provided, preserve it
-      if (isCurrentlyMasterCV) {
+      // Handle metadata updates for non-master CVs
+      if (body.isMaster !== undefined) {
         if (!updateData.metadata) {
           updateData.metadata = { ...cv.metadata };
         }
-        // Ensure isMaster is preserved - check both merged metadata and existing metadata
-        const mergedIsMaster = updateData.metadata.isMaster;
-        const existingIsMaster = cv.metadata?.isMaster;
-        if (mergedIsMaster === undefined && existingIsMaster === undefined) {
-          // If somehow both are undefined but CV is master, set it explicitly
-          updateData.metadata.isMaster = true;
-        } else if (mergedIsMaster === undefined && (existingIsMaster === true || existingIsMaster === 'true')) {
-          // If merged doesn't have it but existing does, preserve it
-          updateData.metadata.isMaster = true;
+        updateData.metadata.isMaster = body.isMaster;
+      } else if (body.metadata?.isMaster !== undefined) {
+        if (!updateData.metadata) {
+          updateData.metadata = { ...cv.metadata };
         }
+        updateData.metadata.isMaster = body.metadata.isMaster;
       }
     }
 

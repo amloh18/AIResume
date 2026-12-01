@@ -1467,11 +1467,18 @@ export default function ResumeEnhancerContainer({
              }
           }
 
-          // Resolve CV type: 
-          // 1. If mode is 'journey', force journey type
-          // 2. Otherwise, prioritize cvType field, then infer from metadata/journeyId
-          const resolvedCvType: 'master' | 'journey' | 'standalone' =
-            cv.cvType || (cv.metadata?.isMaster ? 'master' : cv.journeyId ? 'journey' : 'standalone');
+          // Resolve CV type:
+          // 1. Master/Profile status always wins (even if cvType was stale 'standalone' or mode is 'edit-master')
+          // 2. Otherwise prioritize cvType field, then infer from journeyId
+          const isMasterFlag =
+            cv.cvType === 'master' ||
+            cv.metadata?.isMaster === true ||
+            (cv.metadata?.isMaster as any) === 'true' ||
+            cv.isMaster === true ||
+            mode === 'edit-master';
+          const resolvedCvType: 'master' | 'journey' | 'standalone' = isMasterFlag
+            ? 'master'
+            : (cv.cvType || (cv.journeyId ? 'journey' : 'standalone'));
 
           // For journey CVs: ensure we have jobData to show journey-based interface
           if ((resolvedCvType === 'journey' || cv.journeyId || journeyId || effectiveJourneyId) && !isMasterCV && !isFromOnboarding) {
@@ -2669,14 +2676,15 @@ export default function ResumeEnhancerContainer({
 
     try {
       const completionPercentage = calculateCompletionPercentage();
+      const effectiveCvType = (mode === 'edit-master' || state.cvType === 'master') ? 'master' : (state.cvType || 'standalone');
       const payload = {
         title: state.cvTitle || 'My CV',
         cvData: state.cvData,
         templateId: state.selectedTemplate?.id || (state.selectedTemplate as any)?._id,
-        cvType: state.cvType || 'standalone',
+        cvType: effectiveCvType,
         status: 'draft',
         metadata: {
-          isMaster: state.cvType === 'master',
+          isMaster: effectiveCvType === 'master',
           completionPercentage,
           createdVia: 'resume-enhancer'
         }
@@ -2872,15 +2880,16 @@ export default function ResumeEnhancerContainer({
     // as their "ATS score" could be an LLM's subjective verdict rather than a
     // keyword/format measurement. Score fields are now rejected by the CV update
     // endpoint; the only writer is POST /api/ats/calculate-score.
+    const effectiveSaveCvType = (mode === 'edit-master' || state.cvType === 'master') ? 'master' : (state.cvType || 'standalone');
     const payload = {
       title: state.cvTitle,
       cvData: state.cvData,
       templateId: state.selectedTemplate?.id || (state.selectedTemplate as any)?._id,
-      cvType: state.cvType,
+      cvType: effectiveSaveCvType,
       status: isFinishing ? 'published' : 'draft',
-      journeyId: state.journeyId,
+      journeyId: effectiveSaveCvType === 'master' ? undefined : state.journeyId,
       metadata: {
-        isMaster: state.cvType === 'master',
+        isMaster: effectiveSaveCvType === 'master',
         completionPercentage,
         createdVia: 'resume-enhancer',
       },

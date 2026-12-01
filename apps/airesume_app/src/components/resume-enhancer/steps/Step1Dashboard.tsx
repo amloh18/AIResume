@@ -674,6 +674,10 @@ export default function Step1Dashboard({
   const [isCreatingBlank, setIsCreatingBlank] = useState(false);
   const [viewLayout, setViewLayout] = useState<'grid' | 'list' | 'compact'>('grid');
   const [cvJourneysMap, setCvJourneysMap] = useState<Map<string, any>>(new Map());
+  const [showSelectMasterModal, setShowSelectMasterModal] = useState(false);
+  const [selectedMasterCandidateId, setSelectedMasterCandidateId] = useState<string>('');
+  const [isSettingMaster, setIsSettingMaster] = useState(false);
+  const hasDismissedMasterPromptRef = React.useRef(false);
 
   // The documents layout is a per-user preference, persisted server-side on
   // UserSettings.preferences.dashboard.layout.
@@ -1328,6 +1332,62 @@ export default function Step1Dashboard({
       dispatch({ type: 'SET_HAS_MASTER_CV', payload: hasMaster });
     }
   }, [dispatch, existingCVs, state.hasMasterCV, isLoadingCVs, cvListLoaded]);
+
+  // Prompt user to designate a Profile CV if they have CVs but none is marked as Profile CV
+  const masterCandidateCVs = React.useMemo(() => {
+    const owned = existingCVs.filter((cv) => cv.status !== 'archived' && !isJourneyCv(cv));
+    return owned.length > 0 ? owned : existingCVs.filter((cv) => cv.status !== 'archived');
+  }, [existingCVs]);
+
+  useEffect(() => {
+    if (!cvListLoaded || isLoadingCVs || isGuestMode || hasDismissedMasterPromptRef.current) return;
+    const hasMaster = existingCVs.some(
+      (cv) => cv.cvType === 'master' || (cv.metadata as any)?.isMaster === true
+    );
+    if (!hasMaster && masterCandidateCVs.length > 0) {
+      setSelectedMasterCandidateId((prev) => prev || String(masterCandidateCVs[0].id || masterCandidateCVs[0]._id || ''));
+      setShowSelectMasterModal(true);
+    }
+  }, [cvListLoaded, isLoadingCVs, isGuestMode, existingCVs, masterCandidateCVs]);
+
+  const handleConfirmSetMaster = async () => {
+    if (!selectedMasterCandidateId || isSettingMaster) return;
+    setIsSettingMaster(true);
+    try {
+      const response = await fetch('/api/cvs/set-master', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cvId: selectedMasterCandidateId }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || result.error || 'Failed to set Profile CV');
+      }
+      setExistingCVs((prev) =>
+        prev.map((cv) => {
+          const id = String(cv.id || cv._id || '');
+          const isTarget = id === selectedMasterCandidateId;
+          return {
+            ...cv,
+            cvType: isTarget ? 'master' : (cv.cvType === 'master' ? 'standalone' : cv.cvType),
+            metadata: {
+              ...(cv.metadata || {}),
+              isMaster: isTarget,
+            },
+          };
+        })
+      );
+      invalidateStep1Cache();
+      dispatch({ type: 'SET_HAS_MASTER_CV', payload: true });
+      setShowSelectMasterModal(false);
+      toast.success('Profile CV selected! Job applications and tailoring are now ready.');
+    } catch (error: any) {
+      console.error('Failed to set Profile CV:', error);
+      toast.error(error.message || 'Failed to set Profile CV');
+    } finally {
+      setIsSettingMaster(false);
+    }
+  };
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const target = e.target as HTMLDivElement;
@@ -3152,6 +3212,119 @@ export default function Step1Dashboard({
                 </button>
               </div>
             </form>
+          </motion.div>
+        </div>
+      )}
+
+      {/* Select Profile CV Modal (when no master/profile CV exists in docs) */}
+      {showSelectMasterModal && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={() => {
+            hasDismissedMasterPromptRef.current = true;
+            setShowSelectMasterModal(false);
+          }}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="select-master-cv-title"
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            className="w-full max-w-md bg-white dark:bg-[#141714] border border-gray-200 dark:border-white/10 rounded-2xl p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center shrink-0 mt-0.5">
+                  <Award className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                </div>
+                <div>
+                  <h3 id="select-master-cv-title" className="text-base font-bold text-gray-900 dark:text-white">
+                    Select Your Profile CV
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                    No Profile CV is currently set. Choose one of your CVs below to use as your Profile CV for job matching and applications.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  hasDismissedMasterPromptRef.current = true;
+                  setShowSelectMasterModal(false);
+                }}
+                aria-label="Close"
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="max-h-64 overflow-y-auto space-y-2 pr-1 mb-5">
+              {masterCandidateCVs.map((cv) => {
+                const id = String(cv.id || cv._id || '');
+                const isSelected = selectedMasterCandidateId === id;
+                const roleLabel = (cv as any).targetRole || cv.cvData?.basics?.label || cv.cvData?.work?.[0]?.position;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setSelectedMasterCandidateId(id)}
+                    className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                      isSelected
+                        ? 'border-teal-600 dark:border-teal-400 bg-teal-50/70 dark:bg-teal-500/10'
+                        : 'border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-white/[0.02] hover:border-gray-300 dark:hover:border-white/20'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+                        {cv.title || 'Untitled CV'}
+                      </div>
+                      {roleLabel && (
+                        <div className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">
+                          {roleLabel}
+                        </div>
+                      )}
+                    </div>
+                    <div
+                      className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        isSelected
+                          ? 'border-teal-600 dark:border-teal-400'
+                          : 'border-gray-300 dark:border-white/30'
+                      }`}
+                    >
+                      {isSelected && (
+                        <div className="w-2 h-2 rounded-full bg-teal-600 dark:bg-teal-400" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  hasDismissedMasterPromptRef.current = true;
+                  setShowSelectMasterModal(false);
+                }}
+                className="px-4 py-2 text-xs font-bold text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 rounded-xl transition-colors"
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmSetMaster}
+                disabled={isSettingMaster || !selectedMasterCandidateId}
+                className="px-5 py-2 text-xs font-bold bg-[#013f2e] dark:bg-teal-500 text-white dark:text-slate-950 rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {isSettingMaster && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isSettingMaster ? 'Saving...' : 'Set as Profile CV'}</span>
+              </button>
+            </div>
           </motion.div>
         </div>
       )}

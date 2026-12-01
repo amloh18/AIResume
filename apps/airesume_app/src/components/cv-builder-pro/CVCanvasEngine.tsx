@@ -1600,14 +1600,20 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
     onDataChange(updated);
   };
 
-  // Dynamically sync user avatar from settings if basics.avatar is empty
+  // Dynamically sync user avatar from settings only if not explicitly removed or disabled
   useEffect(() => {
-    if (!readOnly && userData?.avatar && !cvData?.basics?.avatar) {
+    if (
+      !readOnly &&
+      userData?.avatar &&
+      !cvData?.basics?.avatar &&
+      cvData?.basics?.avatarRemoved !== true &&
+      cvData?.basics?.showAvatar !== false
+    ) {
       let updated = setNestedValue(cvData, 'basics.avatar', userData.avatar);
       updated = setNestedValue(updated, 'basics.showAvatar', true);
       onDataChange(updated);
     }
-  }, [userData?.avatar, cvData?.basics?.avatar, onDataChange, readOnly, cvData]);
+  }, [userData?.avatar, cvData?.basics?.avatar, cvData?.basics?.avatarRemoved, cvData?.basics?.showAvatar, onDataChange, readOnly, cvData]);
 
   useEffect(() => {
     if (readOnly) return;
@@ -2753,6 +2759,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
         const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
         handleDataChange('basics.avatar', croppedDataUrl);
+        handleDataChange('basics.avatarRemoved', false);
         handleDataChange('basics.showAvatar', true);
 
         // Update settings database in real-time
