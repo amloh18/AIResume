@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
       currentStep: draft.currentStep
     });
 
-    // Check if user already has CVs (first CV = master CV)
+    // Check if user already has CVs (first CV = profile CV)
     const cvCount = await CV.countDocuments({
       userId: new mongoose.Types.ObjectId(userId)
     });
@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
     let cvType = 'standalone';
     if (isFirstCV) {
       cvType = 'master';
-      console.log('✅ First CV detected, setting as Master CV');
+      console.log('✅ First CV detected, setting as Profile CV');
     }
 
     // Get template from draft or use default

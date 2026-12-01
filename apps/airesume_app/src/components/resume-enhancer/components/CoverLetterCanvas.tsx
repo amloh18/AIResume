@@ -514,7 +514,7 @@ const CoverLetterCanvas: React.FC<CoverLetterCanvasProps> = ({
 
 /**
  * A neutral scaffold — headings and prompts only, never claims about the
- * candidate. The user (or the AI, from the Master CV) fills the substance in.
+ * candidate. The user (or the AI, from the Profile CV) fills the substance in.
  */
 function buildStarterBody(header: { name: string; recipientName: string; companyName: string }) {
   return [

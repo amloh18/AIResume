@@ -30,7 +30,9 @@ export async function GET(request: NextRequest) {
       departments: sp.get('departments')?.split(',').filter(Boolean),
       remoteOnly: sp.get('remoteOnly') === 'true',
       minSalary: sp.get('minSalary') ? parseInt(sp.get('minSalary')!) : undefined,
-      sortBy: (sp.get('sortBy') as any) || 'postedAt',
+      // "Recommended" means best match for a signed-in user. Recency stays the default for
+      // anonymous browsing, which has no profile to rank against.
+      sortBy: (sp.get('sortBy') as any) || (auth?.userId ? 'matchScore' : 'postedAt'),
       sortOrder: (sp.get('sortOrder') as any) || 'desc',
     });
 

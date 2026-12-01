@@ -154,6 +154,11 @@ async function enqueueAutoApply(request: NextRequest) {
     });
 
     if (todayCount >= sourceDailyLimit) {
+      // The slot reserved above is only a hold — nothing was generated, so give it back.
+      await AutoApplyQuotaService.releaseReservation(
+        reservation.reservationId!,
+        'source_daily_limit_reached'
+      );
       return NextResponse.json(
         {
           error: `Daily limit for ${sourceName} reached (${sourceDailyLimit}/${sourceDailyLimit}). Try again tomorrow.`,
@@ -187,6 +192,12 @@ async function enqueueAutoApply(request: NextRequest) {
     });
 
     if (decision.mode === 'skip') {
+      // No documents will be tailored for a skipped application, so the hold must not survive.
+      // Charging here was the old behaviour and it burned a slot per skipped job.
+      await AutoApplyQuotaService.releaseReservation(
+        reservation.reservationId!,
+        `decision_skip: ${decision.reason || 'not automatable'}`
+      );
       return NextResponse.json({
         success: false,
         status: 'skipped',
@@ -276,6 +287,37 @@ async function enqueueAutoApply(request: NextRequest) {
       });
     }
 
+    /*
+      One submission per job.
+
+      Nothing here stopped a re-apply: a row that had already been submitted was looked up,
+      its URL/ATS repaired, and enqueued again — so the same job could be sent to the same
+      employer repeatedly, each run spending tailoring work. The queue dedupe below only
+      covers items that are still in flight.
+    */
+    const alreadySubmitted =
+      jobApp.status === 'applied' ||
+      jobApp.internalStatus === 'applied' ||
+      jobApp.currentStage === 'applied' ||
+      jobApp.currentStage === 'interview' ||
+      jobApp.status === 'interview';
+
+    if (alreadySubmitted) {
+      await AutoApplyQuotaService.releaseReservation(
+        reservation.reservationId!,
+        'already_applied'
+      );
+
+      return NextResponse.json({
+        success: true,
+        status: 'already_applied',
+        applicationId: jobApp._id.toString(),
+        mode: decision.mode,
+        matchScore: decision.matchScore,
+        message: 'You have already applied to this job. Open the tracker to see its status.',
+      }, { status: 200 });
+    }
+
     // ── Enqueue into ApplicationQueue ────────────────────────────────
     const ApplicationQueue = (await import('@/models/ApplicationQueue')).default;
 
@@ -300,6 +342,11 @@ async function enqueueAutoApply(request: NextRequest) {
     }).select('_id status');
 
     if (activeQueueItem) {
+      // The job is already queued (and holds its own slot) — this request's hold is a duplicate.
+      await AutoApplyQuotaService.releaseReservation(
+        reservation.reservationId!,
+        'already_queued'
+      );
       return NextResponse.json({
         success: true,
         status: 'already_queued',
@@ -344,8 +391,10 @@ async function enqueueAutoApply(request: NextRequest) {
       */
       await JobApplication.findByIdAndUpdate(jobApp._id, { internalStatus: 'queued' });
 
-      // Link reservation to queue item
-      await AutoApplyQuotaService.consumeReservation(reservation.reservationId!, {
+      // Link the hold to what it pays for; the worker consumes it once the tailored
+      // documents exist. Consuming here charged users for applications that were queued
+      // but never produced anything (skipped, failed, or still waiting).
+      await AutoApplyQuotaService.linkReservation(reservation.reservationId!, {
         applicationId: jobApp._id.toString(),
         queueItemId: queueItem._id.toString(),
       });
@@ -353,6 +402,10 @@ async function enqueueAutoApply(request: NextRequest) {
       // Duplicate key ⇒ a concurrent request won the race and already
       // enqueued this application. That is the desired outcome, not an error.
       if (queueErr?.code === 11000) {
+        await AutoApplyQuotaService.releaseReservation(
+          reservation.reservationId!,
+          'duplicate_queue_item'
+        );
         const existing = await ApplicationQueue.findOne({ idempotencyKey }).select('_id');
         return NextResponse.json({
           success: true,
@@ -365,6 +418,10 @@ async function enqueueAutoApply(request: NextRequest) {
           warnings: decision.warnings,
         }, { status: 200 });
       }
+      await AutoApplyQuotaService.releaseReservation(
+        reservation.reservationId!,
+        `queue_create_failed: ${queueErr?.message || 'unknown error'}`
+      );
       throw queueErr;
     }
 
@@ -379,6 +436,10 @@ async function enqueueAutoApply(request: NextRequest) {
       matchScore: decision.matchScore,
       riskLevel: decision.risk?.riskLevel,
       message: `Application queued for ${decision.mode} processing`,
+      // The slot is held now and charged when the tailored documents are generated,
+      // not on this request — say so, so the UI copy can match the real rule.
+      quotaCharged: false,
+      quotaChargedOn: 'documents_created',
       warnings: decision.warnings,
       usage: reservation.usage,
     }, { status: 200 });

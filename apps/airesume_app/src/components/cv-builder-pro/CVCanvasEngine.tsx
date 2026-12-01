@@ -29,7 +29,7 @@ import { getPageDimensions } from '@/lib/templates/page-dimensions';
 import { DOCUMENT_MIN_BASE_FONT_SIZE, DOCUMENT_TYPOGRAPHY_CSS } from '@/lib/templates/document-typography';
 import { LayoutDebugOverlay, type DebugBlock, type LayoutDebugInfo } from './LayoutDebugOverlay';
 import { DEFAULT_UNIFIED_CV_DATA } from '@/types/unified-cv-schema';
-import { getCanvasSnippetPreviewData } from '@/lib/templates/canvas-initial-data';
+import { getSnippetStylePreviewData } from '@/lib/templates/canvas-initial-data';
 import { useUserData } from '@/lib/hooks/useUserData';
 import { useCanvasFit, ZOOM_STEP, ZOOM_WHEEL_SENSITIVITY } from '@/hooks/useCanvasFit';
 import { useCanvasPinchZoom } from '@/hooks/useCanvasPinchZoom';
@@ -3764,7 +3764,17 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
 
         const currentZone = replacingSnippet?.zoneId || pickAddTargetZone(zonesRef.current || {}, activeTemplate?.type);
         const snippetContext = replacingSnippet || { zoneId: currentZone, isAdd: true };
-        const previewData = getCanvasSnippetPreviewData(cvData);
+        /*
+          Section-STYLE previews, not a miniature of the whole CV.
+
+          The old preview used the real data wholesale, so each card's height was decided by
+          how much the candidate happened to have in that section (forty skills, a six-line
+          summary) and the two columns never lined up. `getSnippetStylePreviewData` keeps the
+          candidate's identity but caps every list and clips long prose, so every card shows
+          the same amount of section — which is what makes the styles comparable.
+        */
+        const previewData = getSnippetStylePreviewData(cvData);
+        const SNIPPET_PREVIEW_HEIGHT = 172;
         const currentCategories = Object.values(zonesRef.current || zones).flat().map((z: any) => SNIPPETS[z.type]?.category).filter(Boolean);
 
         // Calculate Recommended Family
@@ -3853,7 +3863,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
               </div>
             )}
             <div className="p-3.5 overflow-y-auto flex-1 custom-scrollbar bg-[#f3f2ee] dark:bg-[#1a1a1a]">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 auto-rows-fr">
               {sortedSnippets.map(snippet => {
                 const targetZoneId = snippetContext.zoneId;
                 const isSidebar = ['sidebar', 'left', 'right'].includes(targetZoneId);
@@ -3872,8 +3882,11 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                  * the choice came down to guessing from the name. At ~70% the text
                  * is legible and the layout is still recognisable, and because the
                  * frame scales the whole snippet uniformly the design itself is
-                 * not distorted: the same proportions, just larger. */
-                const scale = isHeader ? 0.66 : 0.72;
+                 * not distorted: the same proportions, just larger.
+                 *
+                 * One scale for every card: a header previewed smaller than a section
+                 * preview made the two columns read as different documents. */
+                const scale = 0.72;
 
                 return (
                   <div
@@ -3885,7 +3898,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                       setActiveSidebar(null);
                       window.dispatchEvent(new CustomEvent('close-utility-panel'));
                     }}
-                    className={`group relative rounded-xl cursor-pointer transition-all overflow-hidden flex flex-col hover:shadow-lg min-w-0 bg-white dark:bg-[#202020] ${
+                    className={`group relative rounded-xl cursor-pointer transition-all overflow-hidden flex flex-col h-full hover:shadow-lg min-w-0 bg-white dark:bg-[#202020] ${
                       isCurrent
                         ? 'border border-emerald-500 ring-2 ring-emerald-500/20 shadow-xs'
                         : isRecommended
@@ -3920,7 +3933,12 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                     </div>
                     
                     <CanvasContext.Provider value={previewContext}>
-                      <SnippetPreviewFrame scale={scale} design={design}>
+                      <SnippetPreviewFrame
+                        scale={scale}
+                        design={design}
+                        height={SNIPPET_PREVIEW_HEIGHT}
+                        align={isHeader ? 'center' : 'top'}
+                      >
                         <snippet.render
                           data={previewData}
                           Editable={SnippetPreviewReadOnly}
@@ -4080,6 +4098,9 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
         .cv-prose p { margin-bottom: calc(0.3em * var(--cv-spacing)) !important; }
         .cv-prose ul { list-style-type: disc !important; padding-left: 1.25rem !important; margin-top: calc(0.25em * var(--cv-spacing)) !important; margin-bottom: calc(0.25em * var(--cv-spacing)) !important; }
         .cv-prose li { display: list-item !important; margin-bottom: calc(0.15em * var(--cv-spacing)) !important; }
+        /* A wrapped bullet used to strand its last word on a line of its own, which reads
+           as a blank line in the exported PDF. text-wrap: pretty moves the break earlier. */
+        .cv-document li { text-wrap: pretty; }
         [contenteditable]:empty:before { content: attr(placeholder); color: #9ca3af; pointer-events: none; display: block; }
         /* Read-only previews: hide edit affordances and empty-field placeholders */
         .cv-readonly .entry-controls { display: none !important; }

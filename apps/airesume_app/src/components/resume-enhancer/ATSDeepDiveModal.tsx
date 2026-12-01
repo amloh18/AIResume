@@ -26,6 +26,7 @@ import { useAIStore } from '@/lib/stores/aiStore';
 import { useATS } from '@/contexts/ATSContext';
 import { usePaymentModal } from '@/contexts/PaymentModalContext';
 import { useUserData } from '@/lib/hooks/useUserData';
+import { toUserFacingAiError } from '@/lib/utils/ai-user-error';
 
 // ScorecardPanel - Shows ATS score breakdown and knockout factors
 const ScorecardPanel = ({ atsResult, isLoading }: { atsResult: any; isLoading: boolean }) => {
@@ -394,7 +395,7 @@ function ATSDeepDiveContent({ isOpen, onClose, userId }: ATSDeepDiveModalProps) 
       await refreshATSScore(cvId, jobId, userId);
     } catch (error) {
       console.error('❌ ATS Deep Dive - Error running ATS analysis:', error);
-      setApiError(error instanceof Error ? error.message : 'Failed to calculate ATS score. Please try again.');
+      setApiError(toUserFacingAiError(error, 'Could not calculate the ATS score. Please try again.'));
     } finally {
       isAnalyzingRef.current = false;
       setIsLoading(false);

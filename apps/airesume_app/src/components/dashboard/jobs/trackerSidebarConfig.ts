@@ -208,7 +208,7 @@ function getDraftStageBullets(preview: TrackerCreatedStagePreview | null) {
   return [
     valueStatement,
     limitMessage,
-    'You can continue with fallback documents from your Master CV or preview the free-plan output first.',
+    'You can continue with fallback documents from your Profile CV or preview the free-plan output first.',
   ];
 }
 

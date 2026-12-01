@@ -138,7 +138,7 @@ function classifyRequirement(
       priority: requirement.priority,
       status: 'missing',
       gapDescription: `Required but not found in candidate evidence: ${requirement.text}`,
-      recommendation: `This is a mandatory requirement. If the candidate has this experience, ensure it's documented in the Master CV.`,
+      recommendation: `This is a mandatory requirement. If the candidate has this experience, ensure it's documented in the Profile CV.`,
     };
   }
 
@@ -148,7 +148,7 @@ function classifyRequirement(
     priority: requirement.priority,
     status: 'uncertain',
     gapDescription: `Not verified in candidate evidence: ${requirement.text}`,
-    recommendation: `If the candidate has this skill, add evidence to the Master CV before generating documents.`,
+    recommendation: `If the candidate has this skill, add evidence to the Profile CV before generating documents.`,
   };
 }
 

@@ -59,7 +59,7 @@ export interface ICV extends Document {
     knockOutFactors?: any;
     /** ATS safety class of the template used, at generation time. */
     templateAtsSafety?: 'safe' | 'caution' | 'risky';
-    /** Set when generation overrode the Master CV template for ATS safety. */
+    /** Set when generation overrode the Profile CV template for ATS safety. */
     templatePinnedFrom?: string;
     thumbnailUrl?: string; // URL to PNG snapshot for card preview
     thumbnailGeneratedAt?: Date; // When the thumbnail was last generated
@@ -81,7 +81,7 @@ export interface ICV extends Document {
     // Resume Enhancer Career Ecosystem fields
     atsScoreCap?: number; // Max ATS score based on template (null = 100, creative = 70)
     parentMasterId?: mongoose.Types.ObjectId; // For Standalone CVs forked from Master
-    isUserMaster?: boolean; // Definitive flag for THE Master CV (single per user)
+    isUserMaster?: boolean; // Definitive flag for THE Profile CV (single per user)
     fresherMode?: boolean; // Education/Projects first layout (no work experience)
     // Analysis Snapshot for Onboarding & Dashboard
     analysisSnapshot?: {
@@ -248,7 +248,7 @@ const cvSchema = new Schema<ICV>({
     // must be excludable from real score aggregates.
     seededData: { type: Boolean, default: false },
     seededAtsScore: { type: Number },
-    parentMasterId: { type: Schema.Types.ObjectId, ref: 'CV' }, // Source Master CV for forks
+    parentMasterId: { type: Schema.Types.ObjectId, ref: 'CV' }, // Source Profile CV for forks
     isUserMaster: { type: Boolean, default: false }, // Definitive single Master flag
     fresherMode: { type: Boolean, default: false }, // Education/Projects first layout
     // Analysis Snapshot for Onboarding & Dashboard
@@ -290,7 +290,7 @@ const cvSchema = new Schema<ICV>({
 // CRITICAL: Simple userId index for fast lookups (most common query pattern)
 cvSchema.index({ userId: 1 }); // Primary index for user queries - should reduce query time from 1400ms to <100ms
 cvSchema.index({ userId: 1, createdAt: -1 }); // User's CVs by date
-cvSchema.index({ userId: 1, 'metadata.isMaster': 1 }); // Index for master CV queries
+cvSchema.index({ userId: 1, 'metadata.isMaster': 1 }); // Index for profile CV queries
 cvSchema.index({ userId: 1, cvType: 1 }); // NEW: Index for CV type queries (Resume Enhancer)
 cvSchema.index({ userId: 1, cvType: 1, documentState: 1 }); // Journey CV limit counting (excludes frozen)
 cvSchema.index({ journeyId: 1, userId: 1 }); // Unique CV per journey (prevents duplicates)
@@ -298,11 +298,11 @@ cvSchema.index({ templateId: 1 }); // Index for template-based queries
 cvSchema.index({ 'metadata.tags': 1 }); // Tag-based searches
 cvSchema.index({ 'metadata.isPublic': 1, 'metadata.lastModified': -1 }); // Public CVs
 
-// Update lastModified on save and ensure only one master CV per user
+// Update lastModified on save and ensure only one profile CV per user
 cvSchema.pre('save', async function (next) {
   this.metadata.lastModified = new Date();
 
-  // If this CV is being set as master, unset any existing master CV for this user
+  // If this CV is being set as master, unset any existing profile CV for this user
   if (this.metadata.isMaster && (this.isModified('metadata.isMaster') || this.isNew)) {
     const CVModel = this.constructor as any;
     await CVModel.updateMany(

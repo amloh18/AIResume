@@ -10,7 +10,7 @@ import type { CVJourney } from '@/types/cv';
  *   JobSidebar      `journey.cvId || job.cvId || fallbackMasterCvId`
  *   JobsDashboard   `journey.cvId || journey.coverLetterId` (per jobId, OR-ed)
  *
- * The sidebar rule was the loosest — it counted the user's **Master CV** as a
+ * The sidebar rule was the loosest — it counted the user's **Profile CV** as a
  * tailored document, so a job with no journey at all could read
  * "Tailored CV ✓ Tailored & Ready". The kanban rule was the strictest and read
  * "Partially generated" for a job whose journey existed but had not reached the

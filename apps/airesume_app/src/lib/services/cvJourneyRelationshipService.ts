@@ -7,7 +7,7 @@
  * Key principles:
  * - CV Journey acts as a central linking hub for each job application
  * - CV Journey holds links to Job, CV, and Cover Letter (not the documents themselves)
- * - Master CV is the single source of truth for all tailored CVs
+ * - Profile CV is the single source of truth for all tailored CVs
  * - Canvas queries all CVs and Cover Letters regardless of CV Journey
  */
 
@@ -15,6 +15,7 @@ import { ApplicationJourney } from '@/models';
 import JobApplication from '@/models/JobApplication';
 import CV from '@/models/CV';
 import CoverLetter from '@/models/CoverLetter';
+import { masterCVFilter } from '@/lib/cv/master-cv';
 
 export interface ApplicationJourneyRelationship {
   journeyId: string;
@@ -373,27 +374,29 @@ export class ApplicationJourneyRelationshipService {
   }
 
   /**
-   * Get Master CV for a user
+   * Get Profile CV for a user
    */
   static async getMasterCV(userId: string): Promise<any> {
     try {
-      const masterCV = await CV.findOne({ userId, isMaster: true });
+      // `isMaster` is the legacy root field; current profiles carry
+      // `metadata.isMaster` and/or `cvType: 'master'` (see lib/cv/master-cv).
+      const masterCV = await CV.findOne(masterCVFilter({ userId }));
       return masterCV;
     } catch (error) {
-      console.error('Error getting master CV:', error);
+      console.error('Error getting profile CV:', error);
       return null;
     }
   }
 
   /**
-   * Create a tailored CV from Master CV
+   * Create a tailored CV from Profile CV
    */
   static async createTailoredCVFromMaster(masterCVId: string, jobId: string, userId: string, title: string): Promise<string | null> {
     try {
       const masterCV = await CV.findById(masterCVId);
       if (!masterCV) return null;
 
-      // Create new CV with Master CV data
+      // Create new CV with Profile CV data
       // Determine cvType: if journeyId exists, it's a journey CV, otherwise standalone
       const tailoredCV = new CV({
         userId,

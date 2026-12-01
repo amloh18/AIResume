@@ -219,10 +219,23 @@ export default function ExploreJobsClient() {
       <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-28 sm:pt-32 pb-10">
         {/* ── Hero ─────────────────────────────────────────────────────── */}
         <div className="max-w-3xl">
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-            Explore jobs — no account needed
+          <div className="mb-5 flex justify-start">
+            <svg width="48" height="24" viewBox="0 0 48 24" fill="none" className="text-[#36D39B]">
+              <path
+                d="M2 12C8 4 12 20 18 12C24 4 28 20 34 12C40 4 46 12 46 12"
+                stroke="currentColor"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+          <h1 className="tablet:!text-[2.5rem] desktop:!text-[3rem] font-extrabold text-gray-900 dark:text-[#F5F7F7] tracking-tighter text-4xl! tracking-normal!">
+            Explore{' '}
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#36D39B] via-[#4DDCB0] to-[#86E8D1]">
+              jobs.
+            </span>
           </h1>
-          <p className="mt-3 text-sm sm:text-base text-gray-600 dark:text-gray-400">
+          <p className="mt-4 text-base sm:text-lg text-gray-600 dark:text-gray-300 font-normal max-w-3xl leading-relaxed">
             Search thousands of live roles across AIResume&apos;s job network. Browse and read full
             listings freely. When you&apos;re ready to prepare an application, create an account and
             AIResume tailors your CV and cover letter for that exact role.

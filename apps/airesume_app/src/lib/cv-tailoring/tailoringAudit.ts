@@ -24,7 +24,7 @@ export interface TailoringAuditReport {
 }
 
 /**
- * Deterministically analyzes the Master CV (or provided profile) against the Job Description.
+ * Deterministically analyzes the Profile CV (or provided profile) against the Job Description.
  * Finds issues that ordinary ATS keyword matching misses:
  * 1. Missing companies, job titles, dates, locations, or degree info
  * 2. Roles without bullet points / achievements
@@ -53,8 +53,8 @@ export function auditCvForJob(cvData: any, job: any): TailoringAuditReport {
       category: 'source_cv',
       severity: 'blocking',
       title: 'Missing candidate name',
-      description: 'Your Master CV has no candidate name listed in personal details.',
-      recommendation: 'Add your full name in Master CV profile basics.',
+      description: 'Your Profile CV has no candidate name listed in personal details.',
+      recommendation: 'Add your full name in Profile CV profile basics.',
       actionLabel: 'Edit Profile',
     });
   }
@@ -177,7 +177,7 @@ export function auditCvForJob(cvData: any, job: any): TailoringAuditReport {
         severity: topMissing.length > 2 ? 'attention' : 'optional',
         title: `${missingSkills.length} key requirement${missingSkills.length > 1 ? 's' : ''} not explicitly highlighted`,
         description: `Employer specifically asks for: ${topMissing.join(', ')}${missingSkills.length > 4 ? ` and ${missingSkills.length - 4} more` : ''}.`,
-        recommendation: 'Incorporate verified experience with these skills or add them to your Master CV if authentic.',
+        recommendation: 'Incorporate verified experience with these skills or add them to your Profile CV if authentic.',
         actionLabel: 'Review Skills',
       });
     }

@@ -268,12 +268,13 @@ export default function ResumeEnhancerContainer({
       state.atsScoreCap
     );
   }, [state.cvData, state.keywordGapAnalysis, state.atsScoreCap]);
-  // Check if this is a master CV - check mode, state, or sessionStorage flag
+  // Check if this is a profile CV - check mode, state, or sessionStorage flag
   const isFromOnboarding = useMemo(() => {
     if (typeof window !== 'undefined') {
       const fromOnboardingSession = sessionStorage.getItem('fromOnboarding') === 'true';
       const fromOnboardingQuery = searchParams.get('fromOnboarding') === 'true';
-      return fromOnboardingSession || fromOnboardingQuery;
+      const hasOnboardingReturnUrl = Boolean(sessionStorage.getItem('onboardingReturnUrl'));
+      return fromOnboardingSession || fromOnboardingQuery || hasOnboardingReturnUrl;
     }
     return false;
   }, [searchParams]);
@@ -282,7 +283,7 @@ export default function ResumeEnhancerContainer({
     if (mode === 'edit-master' || state.cvType === 'master') {
       return true;
     }
-    // Check if user came from onboarding/master CV creation flow
+    // Check if user came from onboarding/profile CV creation flow
     if (typeof window !== 'undefined' && mode === 'create') {
       const fromOnboarding = sessionStorage.getItem('fromOnboarding') === 'true';
       const isMasterIntent = searchParams.get('master') === 'true';
@@ -1000,7 +1001,9 @@ export default function ResumeEnhancerContainer({
 
           if (result.success && result.cvId) {
             // Reload page to switch to authenticated mode
-            window.location.href = `/editor?cvId=${result.cvId}&mode=edit&step=${result.step || 3}`;
+            const onboardingSuffix = isFromOnboarding ? '&fromOnboarding=true' : '';
+            const targetMode = isMasterCV ? 'edit-master' : 'edit';
+            window.location.href = `/editor?cvId=${result.cvId}&mode=${targetMode}&step=${result.step || 3}${onboardingSuffix}`;
           } else {
             // Check for specific error indicating draft not found or already transferred
             if (result.error?.includes('Draft not found') || result.error?.includes('already transferred')) {
@@ -1362,7 +1365,7 @@ export default function ResumeEnhancerContainer({
             }
           }
 
-          // Fallback 4: Resolve Master CV if edit-master
+          // Fallback 4: Resolve Profile CV if edit-master
           if (!actualCvId && mode === 'edit-master') {
             try {
               const masterResponse = await fetch('/api/cvs/master');
@@ -1376,7 +1379,7 @@ export default function ResumeEnhancerContainer({
                 }
               }
             } catch (mErr) {
-              console.warn('Failed to fetch master CV:', mErr);
+              console.warn('Failed to fetch profile CV:', mErr);
             }
           }
 
@@ -1504,10 +1507,10 @@ export default function ResumeEnhancerContainer({
             }
           }
 
-          // Edge case: Master CV with JD - don't treat as journey
+          // Edge case: Profile CV with JD - don't treat as journey
           const loadedReport = cv.metadata?.surgeonAnalysis?.scoreReport || cv.scoreReport || null;
           if (resolvedCvType === 'master' && cv.jobData) {
-            // Don't set jobData for master CVs
+            // Don't set jobData for profile CVs
             loadCV({
               cvId: cv.id,
               cvType: 'master',
@@ -1597,7 +1600,7 @@ export default function ResumeEnhancerContainer({
           }
 
           // Update URL to include mode parameter
-          // For master CVs, use 'edit-master' mode in URL
+          // For profile CVs, use 'edit-master' mode in URL
           const urlMode = mode === 'edit-cover-letter' && resolvedCvType !== 'master'
             ? 'edit-cover-letter'
             : (resolvedCvType === 'master' ? 'edit-master' : 'edit');
@@ -1842,7 +1845,7 @@ export default function ResumeEnhancerContainer({
             }
           })();
         } else {
-          // Check if creating master CV from onboarding
+          // Check if creating profile CV from onboarding
           if (typeof window !== 'undefined') {
             const fromOnboarding = sessionStorage.getItem('fromOnboarding') === 'true';
             const isMasterIntent = searchParams.get('master') === 'true';
@@ -1992,15 +1995,15 @@ export default function ResumeEnhancerContainer({
 
     if (isEditingExistingCV) {
       // In edit mode, preserve the existing CV type
-      // Don't allow changing master CVs to standalone/journey via role modal
+      // Don't allow changing profile CVs to standalone/journey via role modal
       // No cvType change - just update role context
       // Proceed directly to step 3, bypassing step 2 template selector
       goToStep(3);
     } else {
       // Create mode logic (existing behavior)
-      // Guest mode: First CV = Master CV (no JD allowed)
+      // Guest mode: First CV = Profile CV (no JD allowed)
       if (isGuestMode) {
-        // Guest users creating first CV - it will be master CV
+        // Guest users creating first CV - it will be profile CV
         dispatch({ type: 'SET_CV_TYPE', payload: 'master' });
       } else if (data.hasJD && data.jobDescription) {
         // If JD provided, create journey (only for authenticated users)
@@ -2430,6 +2433,11 @@ export default function ResumeEnhancerContainer({
 
 
   const handleStep3Complete = async () => {
+    if (isFromOnboarding) {
+      await handleOnboardingExit();
+      return;
+    }
+
     setCompletedSteps([...completedSteps, 3]);
 
     // "Next" walks the session the way the breadcrumb reads:
@@ -2682,9 +2690,9 @@ export default function ResumeEnhancerContainer({
 
       const result = await response.json().catch(() => ({}));
 
-      // Handle 409 Conflict when Master CV already exists
+      // Handle 409 Conflict when Profile CV already exists
       if (response.status === 409 && result.existingMasterCVId) {
-        console.log('🔄 Layer 1 Defense: Master CV already exists, retrying as PUT with ID:', result.existingMasterCVId);
+        console.log('🔄 Layer 1 Defense: Profile CV already exists, retrying as PUT with ID:', result.existingMasterCVId);
         
         // Update state with the found ID
         dispatch({ type: 'SET_CV_ID', payload: result.existingMasterCVId });
@@ -2881,23 +2889,23 @@ export default function ResumeEnhancerContainer({
     };
 
     try {
-      // For Master CV or any edit mode, ensure we use PUT (update) if cvId exists
-      // This prevents trying to create a duplicate Master CV
+      // For Profile CV or any edit mode, ensure we use PUT (update) if cvId exists
+      // This prevents trying to create a duplicate Profile CV
       const isMasterCV = state.cvType === 'master' || mode === 'edit-master';
       const isEditMode = mode === 'edit' || mode === 'edit-master' || mode === 'journey';
 
       // Use cvId from state, or fallback to prop, or use the one from URL params
       const effectiveCvId = (state.cvId && state.cvId !== 'guest-draft') ? state.cvId : (cvId && cvId !== 'guest-draft' ? cvId : undefined);
 
-      // LAYER 1: UPSERT PATTERN - If Master CV has no ID, create instead of erroring
+      // LAYER 1: UPSERT PATTERN - If Profile CV has no ID, create instead of erroring
       // This fixes the "CV ID missing" error by automatically switching to CREATE mode
       let shouldUpdate: string | boolean | undefined = isEditMode || effectiveCvId;
       let apiUrl = shouldUpdate && effectiveCvId ? `/api/cvs/${effectiveCvId}` : '/api/cvs';
       let apiMethod = shouldUpdate && effectiveCvId ? 'PUT' : 'POST';
 
-      // If Master CV has no ID, switch to CREATE mode (upsert pattern)
+      // If Profile CV has no ID, switch to CREATE mode (upsert pattern)
       if (isMasterCV && !effectiveCvId) {
-        console.log('🔄 Layer 1 Defense: Master CV missing ID, switching to CREATE mode');
+        console.log('🔄 Layer 1 Defense: Profile CV missing ID, switching to CREATE mode');
         shouldUpdate = false;
         apiUrl = '/api/cvs';
         apiMethod = 'POST';
@@ -2952,9 +2960,9 @@ export default function ResumeEnhancerContainer({
         }
       }
 
-      // Handle 409 Conflict when Master CV already exists
+      // Handle 409 Conflict when Profile CV already exists
       if (response.status === 409 && result.existingMasterCVId && apiMethod === 'POST') {
-        console.log('🔄 Layer 1 Defense: Master CV already exists, retrying as PUT with ID:', result.existingMasterCVId);
+        console.log('🔄 Layer 1 Defense: Profile CV already exists, retrying as PUT with ID:', result.existingMasterCVId);
         
         // Update state with the found ID
         dispatch({ type: 'SET_CV_ID', payload: result.existingMasterCVId });
@@ -3164,7 +3172,7 @@ export default function ResumeEnhancerContainer({
     }
   };
 
-  // Intercept manual save for authenticated users on free plan trying to save their master CV.
+  // Intercept manual save for authenticated users on free plan trying to save their profile CV.
   //
   // NOT during onboarding. A manual click inside the onboarding editor is
   // "Save & Continue", and the user has not yet seen the product — showing the
@@ -3390,7 +3398,7 @@ export default function ResumeEnhancerContainer({
     // 2. The Cover Letter crumb is not a step any more: it selects the cover
     //    letter document inside step 3. It mirrors what the canvas tabs offer,
     //    so the two can never disagree — available on every CV that can carry a
-    //    letter (everything except the Profile/master CV).
+    //    letter (everything except the Profile/profile CV).
     const showCoverStep = state.cvType !== 'master';
 
     if (showLayoutStep) {

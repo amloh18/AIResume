@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
         // Build job context
         const jobContext = `${job.jobTitle} at ${job.company}. ${job.jobDescription?.substring(0, 500) || ''}`;
 
-        // Fetch user Master CV for context
+        // Fetch user Profile CV for context
         let cvContext = '';
         try {
             const masterCV = await CV.findOne({

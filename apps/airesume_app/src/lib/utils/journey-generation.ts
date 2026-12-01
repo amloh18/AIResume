@@ -119,7 +119,7 @@ function getFallbackMessaging(reasonCode: JourneyGenerationEntitlement['reasonCo
     return {
       queued: {
         title: 'Fallback documents queued',
-        summary: 'A non-tailored CV and cover letter are queued from your Master CV because your tailored generation allowance is exhausted right now.',
+        summary: 'A non-tailored CV and cover letter are queued from your Profile CV because your tailored generation allowance is exhausted right now.',
         supportMessage: 'Review the drafts when they are ready, then wait for AI credits to reset or upgrade to restore tailored generation.'
       },
       inProgress: {
@@ -138,7 +138,7 @@ function getFallbackMessaging(reasonCode: JourneyGenerationEntitlement['reasonCo
   return {
     queued: {
       title: 'Fallback documents queued',
-      summary: 'A non-tailored CV and cover letter are queued from your Master CV because tailored generation is not included in your current access.',
+      summary: 'A non-tailored CV and cover letter are queued from your Profile CV because tailored generation is not included in your current access.',
       supportMessage: 'Review the drafts when they are ready, then upgrade your access to restore tailored generation for this journey.'
     },
     inProgress: {
@@ -208,7 +208,7 @@ export function createQueuedGenerationState(entitlement: JourneyGenerationEntitl
       status: 'queued',
       reasonCode: 'queued',
       title: 'Tailored documents queued',
-      summary: 'A tailored CV and cover letter are queued from your Master CV and this job description.',
+      summary: 'A tailored CV and cover letter are queued from your Profile CV and this job description.',
       supportMessage: 'You can keep using the tracker while we prepare recruiter-ready drafts.',
       nextAction: 'wait',
       nextActionLabel: 'Generating'
@@ -233,7 +233,7 @@ export function createInProgressGenerationState(entitlement: JourneyGenerationEn
     return buildState(entitlement, {
       status: 'in_progress',
       title: 'Generating tailored documents',
-      summary: 'We are generating a tailored CV and tailored cover letter from your Master CV and this job description.',
+      summary: 'We are generating a tailored CV and tailored cover letter from your Profile CV and this job description.',
       supportMessage: 'Stay on this journey to review the drafts as soon as generation finishes.',
       nextAction: 'wait',
       nextActionLabel: 'Generating'

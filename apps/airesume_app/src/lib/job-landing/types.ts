@@ -2,10 +2,10 @@
  * Job-Landing Document Engine — Core Types
  *
  * These types define the structured intelligence layer between
- * Master CV (source of truth) and generated documents (derived artifacts).
+ * Profile CV (source of truth) and generated documents (derived artifacts).
  *
  * Flow:
- *   Master CV + Job Description
+ *   Profile CV + Job Description
  *       ↓
  *   JobTargetProfile (what the job needs)
  *   EvidenceProfile (what the candidate has)
@@ -166,7 +166,7 @@ export interface EvidenceSource {
   section: string; // e.g., 'work', 'skills', 'projects'
   index?: number; // Index within the section
   field?: string; // Specific field (e.g., 'highlights[0]')
-  originalText: string; // The original text from Master CV
+  originalText: string; // The original text from Profile CV
 }
 
 // ─── Gap Analysis ─────────────────────────────────────────────────────
@@ -215,7 +215,7 @@ export interface GapItem {
  * still gets its own tailored CV. The seed contributes *targets* — which JD
  * keywords a sibling document already managed to evidence — so the new CV can
  * reach the same keyword coverage. It deliberately carries no free text: the
- * seed may contain user hand-edits that are not backed by the Master CV, and
+ * seed may contain user hand-edits that are not backed by the Profile CV, and
  * copying its sentences would leak unverified claims into a new document.
  */
 export interface CVRefinementSeed {
@@ -225,7 +225,7 @@ export interface CVRefinementSeed {
   confidence: number;
   /** JD keywords the seed CV already evidences in its own text. */
   alreadyEvidencedKeywords: string[];
-  /** JD keywords neither the Master CV nor the seed CV currently evidences. */
+  /** JD keywords neither the Profile CV nor the seed CV currently evidences. */
   stillMissingKeywords: string[];
   /** Seed CV's own ATS score, for reference only. */
   seedAtsScore?: number;
@@ -258,7 +258,7 @@ export interface CVReuseEvaluation {
 
 /**
  * The complete context passed to AI for document generation.
- * This replaces the current pattern of sending raw Master CV JSON.
+ * This replaces the current pattern of sending raw Profile CV JSON.
  */
 export interface GenerationContext {
   mode: 'standard' | 'standout';

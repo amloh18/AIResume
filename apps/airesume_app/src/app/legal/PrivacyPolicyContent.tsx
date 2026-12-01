@@ -151,7 +151,7 @@ export default function PrivacyPolicyContent() {
               <CheckCircle2 className="w-3.5 h-3.5 text-lime-400" /> Resume Building & ATS Tailoring
             </h5>
             <p className="text-xs text-white/70">
-              Structuring your Master CV, generating tailored resume variants for specific job postings, computing ATS keyword match scores, and formatting exportable PDFs.
+              Structuring your Profile CV, generating tailored resume variants for specific job postings, computing ATS keyword match scores, and formatting exportable PDFs.
             </p>
           </div>
           <div className="bg-white/[0.02] border border-white/5 rounded-xl p-4 space-y-2">
@@ -298,7 +298,7 @@ export default function PrivacyPolicyContent() {
             <strong>Zero-Data-Retention Enterprise APIs:</strong> AI inference is conducted strictly via enterprise API agreements featuring zero-data-retention compliance policies, meaning models do not retain your data after fulfilling the request.
           </li>
           <li>
-            <strong>Candidate Factual Evidence Integrity:</strong> AI tailoring operates as an editor and summarizer of your factual Master CV. It is configured never to fabricate qualifications, employment history, or work authorizations.
+            <strong>Candidate Factual Evidence Integrity:</strong> AI tailoring operates as an editor and summarizer of your factual Profile CV. It is configured never to fabricate qualifications, employment history, or work authorizations.
           </li>
           <li>
             <strong>Full User Ownership:</strong> You retain complete intellectual property ownership and editorial control over all resume content generated, edited, or exported through the Service.

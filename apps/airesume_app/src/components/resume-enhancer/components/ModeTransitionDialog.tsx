@@ -48,14 +48,14 @@ export default function ModeTransitionDialog({
                 return {
                     title: 'Adding Job Description',
                     description: cvType === 'master'
-                        ? 'Master CVs cannot use job descriptions. Would you like to convert this to a Tailored Resume?'
+                        ? 'Profile CVs cannot use job descriptions. Would you like to convert this to a Tailored Resume?'
                         : 'Adding a job description will enable ATS-optimized analysis.',
                     icon: Zap,
                     iconColor: 'text-blue-400',
                     bgColor: 'bg-blue-500/10',
                     borderColor: 'border-blue-500/30',
                     impacts: cvType === 'master'
-                        ? ['CV type will change from Master to Tailored', 'Analysis will focus on job description instead of role', 'ATS score will be calculated']
+                        ? ['CV type will change from Profile CV to Tailored', 'Analysis will focus on job description instead of role', 'ATS score will be calculated']
                         : ['Analysis mode will switch to JD-based', 'ATS keywords will be extracted', 'Cached scores will be recalculated']
                 };
 

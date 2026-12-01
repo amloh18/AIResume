@@ -411,7 +411,7 @@ export async function PUT(
             projects: Array.isArray(updateData[field]?.projects)
           });
         } else if (field === 'metadata') {
-          // CRITICAL: Merge metadata instead of replacing it to preserve master CV status
+          // CRITICAL: Merge metadata instead of replacing it to preserve profile CV status
           const incomingMetadata =
             body[field] && typeof body[field] === 'object' ? removeUndefinedKeys(body[field]) : {};
 
@@ -595,7 +595,7 @@ export async function PUT(
     }
     // If explicitly setting cvType to 'master', ensure journeyId is removed
     else if (updateData.cvType === 'master' || updateData.metadata?.isMaster === true) {
-      console.log('🔄 CV UPDATE API - Enforcing Master CV, removing Journey link');
+      console.log('🔄 CV UPDATE API - Enforcing Profile CV, removing Journey link');
       updateData.journeyId = null; // Unset journeyId
       if (!updateData.metadata) {
         updateData.metadata = { ...cv.metadata };
@@ -621,8 +621,8 @@ export async function PUT(
       }
       updateData.metadata.isMaster = body.metadata.isMaster;
     } else {
-      // CRITICAL FIX: Preserve master CV status if not being changed
-      // If CV is currently a master CV and no isMaster flag is provided, preserve it
+      // CRITICAL FIX: Preserve profile CV status if not being changed
+      // If CV is currently a profile CV and no isMaster flag is provided, preserve it
       if (isCurrentlyMasterCV) {
         if (!updateData.metadata) {
           updateData.metadata = { ...cv.metadata };
@@ -666,7 +666,7 @@ export async function PUT(
       }
     }
 
-    // Final safety check: if CV was a master CV, ensure it stays that way unless explicitly changed
+    // Final safety check: if CV was a profile CV, ensure it stays that way unless explicitly changed
     if (isCurrentlyMasterCV && updateData.metadata.isMaster !== false && updateData.metadata.isMaster !== 'false') {
       updateData.metadata.isMaster = true;
     }
@@ -763,7 +763,7 @@ export async function PUT(
 
     // Enforce the single-master invariant that the CV pre('save') hook normally
     // guarantees: CV.updateOne bypasses that hook, so explicitly demote any other
-    // master CV for this user when this update promotes a new one.
+    // profile CV for this user when this update promotes a new one.
     if (mongoUpdate.$set['metadata.isMaster'] === true || mongoUpdate.$set['metadata.isMaster'] === 'true') {
       await CV.updateMany(
         {
@@ -950,7 +950,7 @@ export async function DELETE(
     await CV.deleteOne({ _id: cvId });
     console.log('✅ CV DELETE API - CV deleted successfully');
 
-    // If the profile (Master CV) was deleted, the user's saved primary CV
+    // If the profile (Profile CV) was deleted, the user's saved primary CV
     // pointer becomes a dangling reference. Onboarding/dashboard surfaces read
     // it back and would keep reporting a profile that no longer exists — the
     // reason a deleted profile appeared to survive a sign-out/sign-in. Clear it

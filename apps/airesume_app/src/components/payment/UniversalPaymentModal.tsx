@@ -9,6 +9,7 @@ import { X, Check, CreditCard, Zap, Star, Shield, Crown, Gift, Brain, Users, Glo
 import { PricingPlan } from '@/types/pricing';
 import { usePricingPlans, DatabasePricingPlan } from '@/lib/hooks/usePricingPlans';
 import toast from '@/lib/hot-toast';
+import AnimatedAppShowcase, { type ShowcaseSceneId } from '@/components/shared/AnimatedAppShowcase';
 
 interface UniversalPaymentModalProps {
   isOpen: boolean;
@@ -66,13 +67,9 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 }) => {
   const session = null; // Session handling - using unified auth system
   const [step, setStep] = useState(1);
-  /*
-    `billingCycle` previously drove a Monthly/Yearly toggle that split the plan
-    cards across two views. All cards now render together, so nothing consumes
-    the toggle; the state stays only as a pricing fallback inside
-    getBillingInterval().
-  */
-  const billingCycle: 'monthly' | 'yearly' = 'yearly';
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>(
+    preselectedPlanKey?.includes('monthly') ? 'monthly' : 'yearly'
+  );
   const [selectedPlan, setSelectedPlan] = useState<PricingPlan | null>(null);
   const [loading, setLoading] = useState(false);
   const [discountCode, setDiscountCode] = useState('');
@@ -88,6 +85,27 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
   }>({ activeProvider: 'stripe', healthy: null });
   const [providerHealthLoading, setProviderHealthLoading] = useState(false);
   const [userSubscription, setUserSubscription] = useState<any>(null);
+  const [activeShowcaseIdx, setActiveShowcaseIdx] = useState(0);
+
+  const paywallShowcaseFeatures: { id: ShowcaseSceneId; label: string; badge: string }[] = useMemo(
+    () => [
+      { id: 'editor-ai', label: 'Best CV Editor with AI Built-In', badge: 'AI Editor' },
+      { id: 'tailored-docs', label: 'Tailored CV & Cover Letter', badge: '1-Click Tailor' },
+      { id: 'jobs-fresh', label: '2–4k Fresh Jobs Daily Added', badge: 'Live Feed' },
+      { id: 'jobs-sponsorship', label: 'Auto Sponsorship Tags (UK & USA)', badge: 'UK & USA' },
+      { id: 'auto-apply', label: 'Auto Job Application Agent', badge: 'Auto-Apply' },
+      { id: 'job-tracker', label: 'Job Tracker', badge: 'Kanban' },
+    ],
+    []
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setInterval(() => {
+      setActiveShowcaseIdx((idx) => (idx + 1) % paywallShowcaseFeatures.length);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, paywallShowcaseFeatures.length]);
 
   const PLAN_TIERS: Record<string, number> = {
     free: 1,
@@ -977,186 +995,132 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
     return () => setMounted(false);
   }, []);
 
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !mounted) return null;
 
   return createPortal(
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop */}
+          {/* Modal Container - Centered Card */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed bg-black/50 backdrop-blur-sm z-[99999]"
-            style={{
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              width: '100vw',
-              height: '100vh'
-            }}
-            onClick={onClose}
-          />
-          {/* Modal Container - Full Screen Takeover */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed inset-0 z-[99999] w-screen h-screen bg-black/60 dark:bg-black/70 backdrop-blur-sm overflow-hidden"
+            transition={{ duration: 0.25 }}
+            className="fixed inset-0 z-[99999] flex items-center justify-center p-0 sm:p-4 md:p-6 bg-black/60 dark:bg-black/75 backdrop-blur-sm overflow-hidden"
             onClick={(e) => e.target === e.currentTarget && onClose?.()}
           >
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 30 }}
-              transition={{ type: 'spring', damping: 28, stiffness: 220 }}
-              className="relative flex flex-col tablet:flex-row bg-[#FAF9F5] dark:bg-[#0B0D08] w-full h-full overflow-hidden"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="payment-modal-title"
+              initial={{ opacity: 0, y: 20, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.98 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+              className="relative flex flex-col tablet:flex-row bg-[var(--bg-primary)] text-[var(--text-primary)] w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-[1040px] sm:rounded-[28px] border border-[var(--border-primary)] shadow-2xl overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Close Button - Premium floating layout */}
+              {/* Close Button */}
               <button
+                type="button"
                 onClick={onClose}
-                className="absolute top-4 right-4 tablet:top-6 tablet:right-6 p-2.5 bg-white/80 dark:bg-white/5 hover:bg-white dark:hover:bg-white/10 rounded-full border border-gray-200/60 dark:border-white/10 transition-all flex-shrink-0 z-[100] shadow-sm hover:shadow-md active:scale-95 group"
+                className="absolute top-4 right-4 p-2 rounded-full bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-primary)] transition-all flex-shrink-0 z-[100] active:scale-95 group"
                 aria-label="Close"
               >
-                <X className="w-5 h-5 text-gray-800 dark:text-white group-hover:rotate-90 transition-transform duration-300" />
+                <X className="w-4 h-4 text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors" />
               </button>
 
-              {/* Left Side - Features & Info */}
-              <motion.div
-                initial={{ x: '-100%', opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: '-100%', opacity: 0 }}
-                transition={{
-                  type: 'spring',
-                  damping: 25,
-                  stiffness: 200,
-                  mass: 0.8
-                }}
-                className="w-full tablet:w-[40%] bg-[#F5F4F0] dark:bg-[#12140F] overflow-y-auto hidden tablet:flex flex-col border-r border-gray-200/50 dark:border-white/5 h-full"
-              >
-                <div className="p-8 tablet:p-12 max-w-2xl mx-auto h-full flex flex-col justify-between">
-                  {/* Brand & Hero */}
-                  <div className="space-y-6 mb-8">
-                    <div className="flex items-center gap-3">
-                      <Logo size="sm" />
-                      <span className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase border border-gray-200 dark:border-white/10 px-2 py-0.5 rounded">
-                        [ 01 / PREMIUM SUITE ]
+              {/* Left Side — Animated Feature Mockup (1:1 quarter-window peek) */}
+              <div className="w-full tablet:w-[42%] shrink-0 hidden tablet:flex flex-col p-4 pr-0">
+                <div className="h-full rounded-2xl bg-gradient-to-br from-[#013f2e] via-[#04281d] to-[#08100c] text-white p-5 flex flex-col justify-between overflow-y-auto overscroll-contain border border-white/10 shadow-inner">
+                  {/* Brand + Pitch */}
+                  <div>
+                    <div className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/10 px-2.5 py-1">
+                      <span className="inline-flex items-center justify-center rounded-md bg-white px-1.5 py-0.5">
+                        <Logo size="sm" />
+                      </span>
+                      <span className="text-[11px] font-semibold tracking-wide text-white/90">
+                        Premium Suite
                       </span>
                     </div>
-                    
-                    <h1 className="text-3xl tablet:text-4xl font-extrabold text-gray-900 dark:text-white leading-[1.15] tracking-tight">
-                      Empowering career growth through design and intelligence.
+
+                    <h1 className="mt-3.5 text-[22px] font-extrabold leading-[1.15] tracking-tight">
+                      Everything you need to land the{' '}
+                      <span className="text-lime-300">interview.</span>
                     </h1>
-                    
-                    <p className="text-gray-500 dark:text-gray-400 text-sm leading-relaxed max-w-md">
-                      Join thousands of top professionals who use AIResume to land roles at Google, Stripe, and Apple. Fully integrated toolkit for CV analysis, tracking, and preparation.
-                    </p>
                   </div>
 
-                  {/* High-End Feature Grid */}
-                  <div className="space-y-4 mb-8 flex-1">
-                    <span className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase block">
-                      [ KEY ADVANTAGES ]
+                  {/* 1:1 Animated App Window Frame */}
+                  <div className="my-3.5">
+                    <AnimatePresence mode="wait">
+                      <motion.div
+                        key={paywallShowcaseFeatures[activeShowcaseIdx].id}
+                        initial={{ opacity: 0, scale: 0.98 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.98 }}
+                        transition={{ duration: 0.3 }}
+                      >
+                        <AnimatedAppShowcase
+                          scene={paywallShowcaseFeatures[activeShowcaseIdx].id}
+                          title={paywallShowcaseFeatures[activeShowcaseIdx].label}
+                          badge={paywallShowcaseFeatures[activeShowcaseIdx].badge}
+                        />
+                      </motion.div>
+                    </AnimatePresence>
+
+                    {/* Clickable Feature Switcher Pills */}
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {paywallShowcaseFeatures.map((item, idx) => {
+                        const isActive = idx === activeShowcaseIdx;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setActiveShowcaseIdx(idx)}
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-all ${
+                              isActive
+                                ? 'bg-lime-400 text-[#013f2e] font-bold shadow-sm'
+                                : 'bg-white/10 text-white/70 hover:bg-white/15 hover:text-white'
+                            }`}
+                          >
+                            {item.badge}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Trust row */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/10 pt-3 text-[10px] font-mono tracking-wider uppercase text-white/55">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Shield className="w-3.5 h-3.5 text-lime-300" /> Secure checkout
                     </span>
-                    
-                    <div className="divide-y divide-gray-200/60 dark:divide-white/5 border-t border-b border-gray-200/60 dark:border-white/5">
-                      <div className="py-3.5 flex items-start gap-4 hover:bg-white/30 dark:hover:bg-white/5 px-2 rounded-xl transition-all duration-200 group">
-                        <div className="p-2 bg-white dark:bg-[#1A201A] border border-gray-200/60 dark:border-white/5 rounded-xl group-hover:scale-105 transition-transform flex-shrink-0">
-                          <FileText className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-                        </div>
-                        <div>
-                          <h3 className="text-xs font-black text-gray-950 dark:text-white tracking-wide uppercase">Dynamic Snippet System</h3>
-                          <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-snug mt-0.5">Build unlimited, tailored resume segments with precision templates.</p>
-                        </div>
-                      </div>
-
-                      <div className="py-3.5 flex items-start gap-4 hover:bg-white/30 dark:hover:bg-white/5 px-2 rounded-xl transition-all duration-200 group">
-                        <div className="p-2 bg-white dark:bg-[#1A201A] border border-gray-200/60 dark:border-white/5 rounded-xl group-hover:scale-105 transition-transform flex-shrink-0">
-                          <Target className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-                        </div>
-                        <div>
-                          <h3 className="text-xs font-black text-gray-950 dark:text-white tracking-wide uppercase">Automated ATS Alignment</h3>
-                          <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-snug mt-0.5">Optimize layout, spelling, and keywords instantly to match jobs.</p>
-                        </div>
-                      </div>
-
-                      <div className="py-3.5 flex items-start gap-4 hover:bg-white/30 dark:hover:bg-white/5 px-2 rounded-xl transition-all duration-200 group">
-                        <div className="p-2 bg-white dark:bg-[#1A201A] border border-gray-200/60 dark:border-white/5 rounded-xl group-hover:scale-105 transition-transform flex-shrink-0">
-                          <Users className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-                        </div>
-                        <div>
-                          <h3 className="text-xs font-black text-gray-950 dark:text-white tracking-wide uppercase">AI Interview Simulation</h3>
-                          <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-snug mt-0.5">Interactive, role-specific coaching with instant feedback.</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Success Stories & Testimonials */}
-                  <div className="space-y-4 mb-8 pt-4">
-                    <span className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase block">
-                      [ SOCIAL PROOF ]
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle className="w-3.5 h-3.5 text-lime-300" /> Cancel anytime
                     </span>
-                    
-                    <div className="bg-white/60 dark:bg-white/5 border border-gray-200/60 dark:border-white/5 rounded-2xl p-4 shadow-sm backdrop-blur-sm">
-                      <div className="flex gap-0.5 text-lime-500 mb-2">
-                        {[...Array(5)].map((_, i) => (
-                          <Star key={i} className="w-3.5 h-3.5 fill-lime-500 text-lime-500" />
-                        ))}
-                      </div>
-                      <p className="text-xs text-gray-700 dark:text-gray-300 italic leading-relaxed">
-                        &quot;AIResume completely modernized my application flow. The ATS scoring was spot-on, and I secured 3 callbacks within the first week of upgrading.&quot;
-                      </p>
-                      <div className="flex items-center gap-3 mt-3">
-                        <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-lime-400 to-lime-600 flex items-center justify-center text-[10px] font-black text-black">
-                          SB
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-black text-gray-900 dark:text-white">Sarah Bernstein</h4>
-                          <p className="text-[9px] font-mono text-gray-500 uppercase">Sales Director, FinTech</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Trust Badges */}
-                  <div className="pt-4 border-t border-gray-200/60 dark:border-white/5 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-                      <span className="text-[10px] font-mono uppercase text-gray-500 dark:text-gray-400">Secure SSL</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-                      <span className="text-[10px] font-mono uppercase text-gray-500 dark:text-gray-400">Cancel Anytime</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-lime-600 dark:text-lime-400" />
-                      <span className="text-[10px] font-mono uppercase text-gray-500 dark:text-gray-400">99.8% Success</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-lime-300" /> Instant access
+                    </span>
                   </div>
                 </div>
-              </motion.div>
+              </div>
 
               {/* Right Side - Payment Interface */}
-              <motion.div
-                initial={{ x: '100%', opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: '100%', opacity: 0 }}
-                transition={{
-                  type: 'spring',
-                  damping: 25,
-                  stiffness: 200,
-                  mass: 0.8,
-                  delay: 0.1
-                }}
-                className="w-full tablet:w-[60%] bg-white dark:bg-[#0B0D08] overflow-y-auto h-full flex flex-col"
-              >
-                <div className="p-8 tablet:p-12 max-w-6xl mx-auto w-full flex flex-col justify-between min-h-full bg-transparent">
+              <div className="w-full tablet:w-[58%] bg-[var(--bg-primary)] overflow-y-auto overscroll-contain flex flex-col">
+                <div className="p-6 sm:p-8 w-full flex flex-col justify-between min-h-full bg-transparent">
 
                 {/* Header */}
                 {/* Header moved inside plans container */}
@@ -1171,297 +1135,260 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                       {/* Selected Plan Display (if preselected and different from current) - REMOVED DUPLICATE BLOCK */}
 
 
-                      {/* Unified Plans Container with Header & Current Plan */}
+                      {/* Unified Plans Container */}
                       {(() => {
-                        const availablePlans = Array.isArray(pricingPlans) && pricingPlans.length > 0
-                          ? pricingPlans.filter(plan => plan.key !== 'free' && !isCurrentPlan(plan))
+                        const allPlans = Array.isArray(pricingPlans) && pricingPlans.length > 0
+                          ? pricingPlans.filter(plan => plan.key !== 'free')
                           : [];
 
-                        let currentPlan = pricingPlans.find((plan: PricingPlan) => isCurrentPlan(plan));
-                        if (currentPlan && (currentPlan.key === 'free' || currentPlan.key === 'starter_monthly')) {
-                          const starterPlan = pricingPlans.find(p => p.key === 'starter_monthly');
-                          if (starterPlan) {
-                            currentPlan = starterPlan;
-                          }
-                        }
-
-                        /*
-                          ALL plan cards in ONE view.
-
-                          This used to filter plans down to the selected billing
-                          cycle, so the paywall showed only two cards and hid the
-                          other interval behind the Monthly/Yearly toggle. Every
-                          canonical plan is now rendered together — Starter and
-                          Focused, monthly and yearly — so the whole price sheet is
-                          visible at once and comparing intervals needs no toggle.
-                        */
-                        const subscriptionPlans = availablePlans.filter(plan => {
-                          if (adminMode) return true;
+                        const cyclePlans = allPlans.filter(plan => {
                           const key = plan.key.toLowerCase();
-                          return (
-                            key === 'starter_monthly' ||
-                            key === 'starter_yearly' ||
-                            key === 'focused_monthly' ||
-                            key === 'focused_yearly'
-                          );
+                          if (billingCycle === 'monthly') {
+                            return adminMode
+                              ? key.includes('monthly')
+                              : key === 'starter_monthly' || key === 'focused_monthly';
+                          }
+                          return adminMode
+                            ? key.includes('yearly')
+                            : key === 'starter_yearly' || key === 'focused_yearly';
                         }).sort((a, b) => {
                           if (a.key.includes('starter')) return -1;
                           if (b.key.includes('starter')) return 1;
                           return 0;
                         });
 
-                        // Fallback: if canonical plans are missing, show all non-smart plans
-                        const displayPlans = subscriptionPlans.length > 0
-                          ? subscriptionPlans
-                          : availablePlans.filter(p => !p.key.toLowerCase().includes('smart'));
+                        const displayPlans = cyclePlans.length > 0
+                          ? cyclePlans
+                          : allPlans.filter(p => !p.key.toLowerCase().includes('smart')).slice(0, 2);
+
+                        const selectPlanWithPricing = (plan: PricingPlan) => {
+                          const dbPlan = plan as unknown as DatabasePricingPlan;
+                          const regionalPriceStr = getRegionalPrice(dbPlan);
+                          const effectivePrice = getEffectivePrice(dbPlan);
+                          const currencySymbol = getCurrencySymbol();
+                          const monthlyEquivalent = getMonthlyEquivalent(dbPlan);
+                          const cleaned = regionalPriceStr ? regionalPriceStr.replace(/[^\d.,]/g, '').replace(/,/g, '') : '';
+                          const numericPrice = parseFloat(cleaned) || effectivePrice || 0;
+
+                          setUserChangedPlan(true);
+                          setSelectedPlan({
+                            ...plan,
+                            regionalPricing: {
+                              price: numericPrice,
+                              currencySymbol,
+                              currency: regionalPricing?.currency || locationData?.currency || 'USD',
+                            },
+                            durationInfo: monthlyEquivalent.showMonthly
+                              ? { displayText: monthlyEquivalent.price }
+                              : undefined,
+                          } as PricingPlan);
+                        };
 
                         return (
-                          <div className="flex flex-col gap-6 max-w-full mx-auto w-full transition-all duration-300">
+                          <div className="flex flex-col gap-5 max-w-full mx-auto w-full transition-all duration-300">
+                            {/* --- HEADER + INTERVAL SWITCH --- */}
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pr-10">
+                              <h2
+                                id="payment-modal-title"
+                                className="text-2xl sm:text-[26px] font-bold tracking-tight text-[var(--text-primary)]"
+                              >
+                                Choose Your Plans
+                              </h2>
 
-                            {/* --- HEADER MOVED INSIDE --- */}
-                            <div className="flex flex-col tablet:flex-row tablet:items-center justify-between gap-3 mb-2 px-0">
-                              <div>
-                                <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
-                                  Choose Your Plan
-                                </h2>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">
-                                  Review and complete payment
-                                </p>
+                              <div
+                                role="tablist"
+                                aria-label="Billing interval"
+                                className="inline-flex shrink-0 items-center gap-1 self-start sm:self-auto rounded-full border border-[var(--border-primary)] bg-[var(--bg-tertiary)] p-1"
+                              >
+                                {(['monthly', 'yearly'] as const).map((cycle) => {
+                                  const active = billingCycle === cycle;
+                                  return (
+                                    <button
+                                      key={cycle}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={active}
+                                      onClick={() => setBillingCycle(cycle)}
+                                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all duration-200 ${
+                                        active
+                                          ? 'bg-[var(--accent-primary)] text-white shadow-sm dark:bg-lime-400 dark:text-[#013f2e]'
+                                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                      }`}
+                                    >
+                                      <span>{cycle === 'monthly' ? 'Monthly' : 'Yearly'}</span>
+                                      {cycle === 'yearly' && (
+                                        <span className="rounded-full bg-lime-400 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#013f2e] dark:bg-[#013f2e] dark:text-lime-300">
+                                          10% OFF
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
                               </div>
-                              {/*
-                                No Monthly/Yearly toggle here any more: every
-                                plan card for every billing interval is rendered
-                                in one view below, so the toggle had nothing left
-                                to control.
-                              */}
                             </div>
 
-                            {/* --- CURRENT PLAN MOVED INSIDE --- */}
-                            {currentPlan && !adminMode && (
-                              <div className="mx-0 p-3 bg-white dark:bg-[#232f1c] rounded-2xl border border-gray-100 dark:border-white/5 shadow-sm">
-                                <div className="flex items-center gap-4">
-                                  <div className="flex-shrink-0">
-                                    <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-lime-500/10 text-lime-600 dark:text-lime-400">
-                                      {(() => { const Icon = getPlanIcon(currentPlan.key); return <Icon size={20} />; })()}
-                                    </div>
-                                  </div>
-                                  <div className="flex-1">
-                                    <div className="flex items-center gap-2">
-                                      <h3 className="text-md font-bold text-gray-900 dark:text-white">{currentPlan.name}</h3>
-                                      <span className="bg-lime-100 text-lime-800 text-[9px] font-black px-2 py-0.5 rounded-md uppercase tracking-wider">Current</span>
-                                    </div>
-                                  </div>
-                                </div>
+                            {/* --- PLAN CARDS (STACKED) --- */}
+                            {plansLoading && displayPlans.length === 0 ? (
+                              <div className="flex flex-col gap-4 w-full">
+                                {[0, 1].map((idx) => (
+                                  <div
+                                    key={idx}
+                                    className="h-44 rounded-2xl border border-[var(--border-primary)] bg-[var(--bg-secondary)] animate-pulse"
+                                  />
+                                ))}
                               </div>
-                            )}
-
-                            {/* Subscription Plans — ALL cards in one 2×2 grid */}
-                            {displayPlans.length > 0 && (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 px-0 w-full max-w-[860px] mx-auto">
+                            ) : (
+                              <div className="flex flex-col gap-4 w-full">
                                 {displayPlans.map((plan) => {
                                   const dbPlan = plan as unknown as DatabasePricingPlan;
                                   const regionalPrice = getRegionalPrice(dbPlan);
-                                  const currencySymbol = getCurrencySymbol();
                                   const effectivePrice = getEffectivePrice(dbPlan);
                                   const monthlyEquivalent = getMonthlyEquivalent(dbPlan);
+                                  const currencySymbol = getCurrencySymbol();
                                   const isSelected = selectedPlan?.key === plan.key;
-                                  const Icon = getPlanIcon(plan.key);
                                   const isFocused = plan.key.includes('focused');
-                                  const isFocusedYearly = plan.key === 'focused_yearly';
+                                  const isCurrent = isCurrentPlan(plan);
+                                  const planName = plan.name
+                                    .replace(' Monthly', '')
+                                    .replace(' Yearly', '')
+                                    .replace(' Quarterly', '');
+
+                                  const isYearlyPlan = plan.key.includes('yearly');
+                                  const displayPrice = isYearlyPlan && monthlyEquivalent.showMonthly
+                                    ? monthlyEquivalent.price.replace(/\/m\*?$/, '')
+                                    : (regionalPrice || `${currencySymbol}${effectivePrice}`);
+                                  const suffix = '/ month';
+                                  const priceNote = isYearlyPlan
+                                    ? `${regionalPrice || `${currencySymbol}${effectivePrice}`} billed annually`
+                                    : plan.key === 'starter_monthly' && effectivePrice === 0
+                                      ? 'Free for now — $0 invoices emailed'
+                                      : 'Billed monthly, cancel anytime';
+
+                                  const ctaLabel = isCurrent
+                                    ? 'Your Current Plan'
+                                    : plan.key === 'starter_monthly'
+                                      ? 'Activate Free Plan'
+                                      : isFocused
+                                        ? 'Go Pro'
+                                        : `Choose ${planName}`;
 
                                   return (
                                     <div
                                       key={plan.key}
                                       onClick={() => {
-                                        setUserChangedPlan(true);
-                                        setSelectedPlan(plan);
+                                        if (isCurrent) return;
+                                        selectPlanWithPricing(plan);
                                       }}
-                                      className={`group relative flex flex-col p-5 rounded-3xl border-2 transition-all duration-300 cursor-pointer ${
-                                        isSelected
-                                          ? 'border-lime-500 bg-white dark:bg-[#1A201A] shadow-lg shadow-lime-500/10 scale-[1.02] z-10'
-                                          : 'border-gray-200 hover:border-gray-300 dark:border-white/5 bg-white dark:bg-white/5'
+                                      className={`relative grid gap-5 rounded-2xl border p-5 transition-all duration-200 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] sm:items-center sm:gap-6 sm:p-6 ${
+                                        isCurrent
+                                          ? 'border-[var(--border-primary)] bg-[var(--bg-secondary)]'
+                                          : isFocused
+                                            ? 'border-2 border-emerald-600/60 dark:border-lime-400/50 bg-gradient-to-br from-emerald-50/60 via-[var(--bg-primary)] to-lime-50/40 dark:from-[#013f2e]/35 dark:via-[var(--bg-primary)] dark:to-lime-500/[0.06] cursor-pointer shadow-sm'
+                                            : isSelected
+                                              ? 'border-emerald-600/50 bg-[var(--bg-secondary)] ring-1 ring-emerald-600/20 cursor-pointer'
+                                              : 'border-[var(--border-primary)] bg-[var(--bg-primary)] hover:border-[var(--border-secondary)] cursor-pointer'
                                       }`}
                                     >
-                                      {/* Selection Indicator & Badge */}
-                                      {isSelected && (
-                                        <div className="absolute top-4 right-4 text-lime-500 bg-lime-500/10 rounded-full p-0.5">
-                                          <CheckCircle className="w-5 h-5 fill-lime-500 text-black dark:text-[#1A201A]" />
-                                        </div>
-                                      )}
-                                      
-                                      <div className={`p-2 w-fit rounded-xl mb-4 ${
-                                        isSelected ? 'bg-lime-500/20 text-lime-500' : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400'
-                                      }`}>
-                                        <Icon size={18} />
-                                      </div>
+                                      <div className="flex flex-col justify-between gap-4">
+                                        <div>
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            <h3 className="text-base font-bold text-[var(--text-primary)]">
+                                              {planName}
+                                            </h3>
+                                            {isFocused && !isCurrent && (
+                                              <span className="rounded-md bg-lime-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#013f2e]">
+                                                Best offer
+                                              </span>
+                                            )}
+                                            {!isFocused && !isCurrent && (
+                                              <span className="rounded-md bg-[var(--bg-tertiary)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                                                Limited use
+                                              </span>
+                                            )}
+                                            {isCurrent && (
+                                              <span className="rounded-md bg-[var(--bg-tertiary)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                                                Current
+                                              </span>
+                                            )}
+                                          </div>
 
-                                      <div className="mb-6">
-                                        <h3 className="font-bold text-lg mb-1 text-gray-900 dark:text-white flex items-center gap-2 flex-wrap">
-                                          {plan.name.replace(' Monthly', '').replace(' Yearly', '').replace(' Quarterly', '')}
-                                          {/* Interval chip — with every cycle on one
-                                              screen the card must say which cycle
-                                              its price belongs to. */}
-                                          <span className="text-[9px] uppercase tracking-wider bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400 px-1.5 py-0.5 rounded-md font-black">
-                                            {getBillingInterval(plan) === 'yearly' ? 'Yearly' : 'Monthly'}
-                                          </span>
-                                        </h3>
-                                        {isFocusedYearly && (
-                                          <span className="text-[9px] bg-lime-500 text-white px-2 py-0.5 rounded-md font-black uppercase tracking-wider mb-2 inline-block shadow-sm">
-                                            Most Popular
-                                          </span>
-                                        )}
-                                        
-                                        {plan.key === 'starter_monthly' ? (
-                                           <div className="mt-2">
-                                             <div className="flex items-baseline gap-2">
-                                               <span className="text-sm line-through text-gray-400 dark:text-gray-500 font-bold">
-                                                 $4.99
-                                               </span>
-                                               <span className="text-3xl font-black text-gray-900 dark:text-white">
-                                                 $0.00
-                                               </span>
-                                               <span className="text-xs font-bold text-gray-500">
-                                                 /month
-                                               </span>
-                                             </div>
-                                             <p className="text-[10px] font-bold text-lime-600 dark:text-lime-400 mt-1 leading-tight">
-                                               Free for now ($0 invoices will be emailed)
-                                             </p>
-                                           </div>
-                                         ) : plan.key === 'starter_yearly' ? (
-                                           <div className="mt-2">
-                                             <div className="flex items-baseline gap-1">
-                                               <span className="text-3xl font-black text-gray-900 dark:text-white">
-                                                 $2
-                                               </span>
-                                               <span className="text-xs font-bold text-gray-500">
-                                                 /month
-                                               </span>
-                                             </div>
-                                             <p className="text-[10px] font-bold mt-1 text-gray-500 dark:text-gray-400">
-                                               $19.99 total (billed annually)
-                                             </p>
-                                           </div>
-                                         ) : plan.key === 'focused_monthly' ? (
-                                           <div className="mt-2">
-                                             <div className="flex items-baseline gap-1">
-                                               <span className="text-3xl font-black text-gray-900 dark:text-white">
-                                                 $9.99
-                                               </span>
-                                               <span className="text-xs font-bold text-gray-500">
-                                                 /month
-                                               </span>
-                                             </div>
-                                           </div>
-                                         ) : plan.key === 'focused_yearly' ? (
-                                           <div className="mt-2">
-                                             <div className="flex items-baseline gap-1">
-                                               <span className="text-3xl font-black text-gray-900 dark:text-white">
-                                                 $7
-                                               </span>
-                                               <span className="text-xs font-bold text-gray-500">
-                                                 /month
-                                               </span>
-                                             </div>
-                                             <p className="text-[10px] font-bold mt-1 text-gray-500 dark:text-gray-400">
-                                               $79.99 total (billed annually)
-                                             </p>
-                                           </div>
-                                         ) : (
-                                           <>
-                                             <div className="flex items-baseline gap-1 mt-2">
-                                               <span className="text-3xl font-black text-gray-900 dark:text-white">
-                                                 {monthlyEquivalent.showMonthly ? monthlyEquivalent.price : (regionalPrice || `$${effectivePrice}`)}
-                                               </span>
-                                               <span className="text-xs font-bold text-gray-500">
-                                                 {monthlyEquivalent.showMonthly ? '/month' : '/period'}
-                                               </span>
-                                             </div>
-                                           </>
-                                         )}
-                                      </div>
-                                      {/* Feature Tags */}
-                                      <div className="flex-1 space-y-3 mb-6">
-                                        {plan.features.slice(0, 6).map((feature, i) => (
-                                          <div key={i} className="flex items-start gap-2.5">
-                                            <div className="w-4 h-4 rounded-full bg-lime-500/10 dark:bg-lime-500/20 flex items-center justify-center mt-0.5 flex-shrink-0">
-                                              <Check className="w-2.5 h-2.5 text-lime-600 dark:text-lime-400" />
-                                            </div>
-                                            <span className="text-[11px] font-medium leading-tight text-gray-600 dark:text-gray-400">
-                                              {feature.split(':')[0]}
+                                          <div className="mt-2.5 flex items-baseline gap-1.5">
+                                            <span className="text-[32px] font-extrabold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
+                                              {displayPrice}
+                                            </span>
+                                            <span className="text-xs font-medium text-[var(--text-secondary)]">
+                                              {suffix}
                                             </span>
                                           </div>
-                                        ))}
+
+                                          {priceNote && (
+                                            <p className="mt-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                                              {priceNote}
+                                            </p>
+                                          )}
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          disabled={isCurrent}
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            if (isCurrent) return;
+                                            selectPlanWithPricing(plan);
+                                            setStep(2);
+                                          }}
+                                          className={`w-full rounded-xl px-5 py-2.5 text-xs font-bold tracking-wide transition-all duration-150 ${
+                                            isCurrent
+                                              ? 'cursor-default bg-[var(--bg-tertiary)] text-[var(--text-secondary)]'
+                                              : isFocused
+                                                ? 'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white dark:bg-lime-400 dark:hover:bg-lime-300 dark:text-[#013f2e] shadow-sm active:scale-[0.99]'
+                                                : 'bg-[var(--bg-tertiary)] hover:bg-[var(--border-primary)] text-[var(--text-primary)] active:scale-[0.99]'
+                                          }`}
+                                        >
+                                          {ctaLabel}
+                                        </button>
                                       </div>
+
+                                      <ul className="grid content-center gap-2 sm:border-l sm:border-[var(--border-primary)] sm:pl-6">
+                                        {plan.features.slice(0, 5).map((feature, i) => (
+                                          <li key={i} className="flex items-start gap-2">
+                                            <CheckCircle
+                                              className={`mt-[2px] h-3.5 w-3.5 shrink-0 ${
+                                                isFocused
+                                                  ? 'text-emerald-600 dark:text-lime-400'
+                                                  : 'text-[var(--text-tertiary)]'
+                                              }`}
+                                            />
+                                            <span className="text-xs font-medium leading-snug text-[var(--text-secondary)]">
+                                              {feature.split(':')[0]}
+                                            </span>
+                                          </li>
+                                        ))}
+                                      </ul>
                                     </div>
                                   );
                                 })}
                               </div>
                             )}
-
-                            {/* Continue Button (Moved Inside) */}
-                            <div className="pt-4 flex flex-col items-center w-full">
-                              <button
-                                onClick={() => setStep(2)}
-                                disabled={!selectedPlan || isCurrentPlan(selectedPlan)}
-                                className="w-full tablet:w-auto px-16 py-4 bg-[#013f2e] hover:bg-[#02523c] text-white rounded-2xl font-black disabled:bg-gray-200 dark:disabled:bg-gray-800 disabled:text-gray-400 dark:disabled:text-gray-600 disabled:cursor-not-allowed transition-all shadow-xl shadow-lime-500/20 active:scale-95 text-base flex items-center justify-center gap-3 group"
-                              >
-                                <Shield className="w-5 h-5 opacity-50 group-hover:scale-110 transition-transform" />
-                                <span>
-                                  {!selectedPlan
-                                    ? 'Select a Plan'
-                                    : isCurrentPlan(selectedPlan)
-                                      ? 'Active Plan Selected'
-                                      : selectedPlan.key === 'starter_monthly'
-                                        ? 'Activate Free Plan'
-                                        : `Continue with ${selectedPlan.name.replace(' Monthly', '').replace(' Yearly', '').replace(' Quarterly', '')}`}
-                                </span>
-                                <ArrowRight className="w-4 h-4 opacity-70 group-hover:translate-x-1 transition-transform" />
-                              </button>
-                              <div className="mt-3 flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                                <Shield className="w-3.5 h-3.5 text-lime-500" />
-                                <span className="text-[10px] font-bold">Secure payments. Cancel anytime.</span>
-                              </div>
-                            </div>
-
                           </div>
                         );
                       })()}
 
-                      {/* Trust Elements Footer */}
-                      <div className="mt-auto pt-8 border-t border-gray-200/40 dark:border-white/5">
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-4xl mx-auto mb-6">
-                          <div className="flex items-start gap-3 p-3 bg-gray-50/50 dark:bg-white/5 rounded-xl border border-gray-200/50 dark:border-white/5">
-                            <Shield className="w-5 h-5 text-lime-600 dark:text-lime-400 mt-0.5 flex-shrink-0" />
-                            <div>
-                              <span className="block text-xs font-black text-gray-950 dark:text-white uppercase tracking-wider">Secure Checkout</span>
-                              <span className="text-[10px] text-gray-500 dark:text-gray-400 leading-tight">256-bit SSL encrypted transaction via {providerHealth.activeProvider === 'stripe' ? 'Stripe' : providerHealth.activeProvider === 'cashfree' ? 'Cashfree Payments' : 'Secure Gateway'}.</span>
-                            </div>
-                          </div>
-                          <div className="flex items-start gap-3 p-3 bg-gray-50/50 dark:bg-white/5 rounded-xl border border-gray-200/50 dark:border-white/5">
-                            <CheckCircle className="w-5 h-5 text-lime-600 dark:text-lime-400 mt-0.5 flex-shrink-0" />
-                            <div>
-                              <span className="block text-xs font-black text-gray-950 dark:text-white uppercase tracking-wider">Flexible Billing</span>
-                              <span className="text-[10px] text-gray-500 dark:text-gray-400 leading-tight">Cancel your subscription at any time with one click.</span>
-                            </div>
-                          </div>
-                          <div className="flex items-start gap-3 p-3 bg-gray-50/50 dark:bg-white/5 rounded-xl border border-gray-200/50 dark:border-white/5">
-                            <Gift className="w-5 h-5 text-lime-600 dark:text-lime-400 mt-0.5 flex-shrink-0" />
-                            <div>
-                              <span className="block text-xs font-black text-gray-950 dark:text-white uppercase tracking-wider">Value Guarantee</span>
-                              <span className="text-[10px] text-gray-500 dark:text-gray-400 leading-tight">Get invoice receipt and immediate account update.</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <p className="text-[10px] text-gray-400 dark:text-gray-500 text-center">
-                          By proceeding, you agree to our <a href="/terms" target="_blank" className="underline hover:text-gray-600 dark:hover:text-gray-300">Terms of Service</a> & <a href="/privacy-policy" target="_blank" className="underline hover:text-gray-600 dark:hover:text-gray-300">Privacy Policy</a>
+                      {/* Legal Footer */}
+                      <div className="mt-6 pt-4 text-center">
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                          By continuing, you agree to our{' '}
+                          <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--text-primary)]">
+                            Terms of Service
+                          </a>,{' '}
+                          <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--text-primary)]">
+                            Privacy Policy
+                          </a>{' '}and{' '}
+                          <a href="/legal/support" target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--text-primary)]">
+                            Refund &amp; Cancellation Policy
+                          </a>.
                         </p>
                       </div>
-
-
-                      {/* Continue Button */}
-                      {/* Continue Button moved inside container */}
                     </>
                   )}
 
@@ -1821,7 +1748,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                   }
                 </div>
               </div>
-            </motion.div>
+            </div>
             </motion.div>
           </motion.div>
         </>

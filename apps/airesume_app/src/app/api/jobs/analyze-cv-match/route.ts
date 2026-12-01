@@ -120,8 +120,8 @@ export async function POST(request: NextRequest) {
       );
     }
     
-    // Fetch master CV with metadata.aiAnalysis
-    // Find master CV - support multiple identification methods for compatibility
+    // Fetch profile CV with metadata.aiAnalysis
+    // Find profile CV - support multiple identification methods for compatibility
     let masterCV = await CV.findOne({
       userId: new mongoose.Types.ObjectId(userId),
       $or: [
@@ -131,9 +131,9 @@ export async function POST(request: NextRequest) {
       ]
     }).sort({ createdAt: -1 }).lean() as any;
     
-    // FALLBACK: If no master CV found, use oldest CV by creation date
+    // FALLBACK: If no profile CV found, use oldest CV by creation date
     if (!masterCV) {
-      console.log('🔍 CV Match Analysis API - No master CV found, using oldest CV as fallback');
+      console.log('🔍 CV Match Analysis API - No profile CV found, using oldest CV as fallback');
       const allCVs = await CV.find({
         userId: new mongoose.Types.ObjectId(userId)
       }).sort({ createdAt: 1 }).lean() as any[];
@@ -148,13 +148,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           formatExtensionError(
             ExtensionErrorCode.CV_NOT_FOUND,
-            'Master CV or AI analysis not found. Please create a master CV on buildairesume.com'
+            'Profile CV or AI analysis not found. Please create a profile CV on buildairesume.com'
           ),
           { status: 404 }
         );
       }
       return NextResponse.json(
-        { error: 'Master CV or AI analysis not found. Please create a master CV on buildairesume.com' },
+        { error: 'Profile CV or AI analysis not found. Please create a profile CV on buildairesume.com' },
         { status: 404 }
       );
     }

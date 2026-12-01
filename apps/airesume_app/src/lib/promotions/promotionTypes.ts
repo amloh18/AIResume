@@ -75,13 +75,13 @@ export const PROMOTION_TYPES: PromotionConfig[] = [
   {
     id: 'cv-creation-no-cv',
     title: 'Build Your Foundation',
-    description: 'Tracking jobs is easier when you have a Master CV to pull from. Build your professional foundation in minutes with our AI assistant.',
+    description: 'Tracking jobs is easier when you have a Profile CV to pull from. Build your professional foundation in minutes with our AI assistant.',
     benefits: [
       'Auto-fill job applications later',
       'One-click tailoring for any role',
       'Professional, recruiter-vetted formats'
     ],
-    ctaText: 'Create Master CV',
+    ctaText: 'Create Profile CV',
     ctaRoute: '/editor',
     imageUrl: IMAGE_URLS.cvCreation,
     contexts: ['job-tracking', 'dashboard'],

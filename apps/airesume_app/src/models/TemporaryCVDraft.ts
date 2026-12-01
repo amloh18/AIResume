@@ -33,7 +33,7 @@ export interface ITemporaryCVDraft extends Document {
   template?: any; // Full template data
   cvTitle?: string;
   
-  // Flag to track if this should become a Master CV
+  // Flag to track if this should become a Profile CV
   isForMasterCV: boolean;
   
   // Conversion tracking for admin/support

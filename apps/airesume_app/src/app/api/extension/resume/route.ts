@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 /**
  * GET /api/extension/resume
  *
- * The Master CV as a PDF, for the extension's autofill engine to attach to a job
+ * The Profile CV as a PDF, for the extension's autofill engine to attach to a job
  * board's "Upload resume" input.
  *
  * File inputs cannot be filled from clipboard-style data — the engine builds a
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
  * PDFService path `/api/cv/export` uses, which is what keeps the attached file
  * identical to a normal download.
  *
- * Degrades honestly: 404 when the user has no Master CV, 501 when this
+ * Degrades honestly: 404 when the user has no Profile CV, 501 when this
  * environment cannot render PDFs (no headless browser). The engine then leaves
  * the file input for the user instead of clearing it.
  */
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
     const cv = await loadMasterCV(auth.userId);
     if (!cv || !cv.cvData) {
       return NextResponse.json(
-        { success: false, error: 'NO_RESUME', message: 'No Master CV found. Create one to autofill resume uploads.' },
+        { success: false, error: 'NO_RESUME', message: 'No Profile CV found. Create one to autofill resume uploads.' },
         { status: 404 }
       );
     }

@@ -700,7 +700,7 @@ const OptimizedNavigation: React.FC = () => {
             // Free plan card
             if (currentPlan === 'free') {
               // Determine what user can do based on credits
-              const canCreateMasterCV = true; // Master CV is always free
+              const canCreateMasterCV = true; // Profile CV is always free
               const canAddJob = hasCredits; // Based on job credits
               const canCreateStandaloneCV = true; // Standalone CVs are free (unlimited for free tier)
 
@@ -740,7 +740,7 @@ const OptimizedNavigation: React.FC = () => {
                   <ul className="text-small text-white/90 space-y-0.5 mb-3">
                     <li className="flex items-center gap-1.5">
                       {canCreateMasterCV ? '✓' : '✗'}
-                      <span className={canCreateMasterCV ? '' : 'opacity-50'}>Create Master CV (Free Forever)</span>
+                      <span className={canCreateMasterCV ? '' : 'opacity-50'}>Create Profile CV (Free Forever)</span>
                     </li>
                     <li className="flex items-center gap-1.5">
                       {canAddJob ? '✓' : '✗'}
@@ -1040,7 +1040,7 @@ const OptimizedNavigation: React.FC = () => {
                   <ul className="text-[11px] text-white/90 space-y-0.5 mb-3 list-none p-0">
                     <li className="flex items-center gap-1.5">
                       <span>✓</span>
-                      <span>Create Master CV</span>
+                      <span>Create Profile CV</span>
                     </li>
                     <li className="flex items-center gap-1.5">
                       <span>✓</span>

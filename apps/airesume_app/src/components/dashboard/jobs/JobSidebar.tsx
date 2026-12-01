@@ -561,7 +561,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
       // First try to get CV from journey if cvId provided
       let targetCvId = cvId || (job as any).cvId;
 
-      // If no cvId from journey, try to get master CV
+      // If no cvId from journey, try to get profile CV
       if (!targetCvId) {
         const masterCVResponse = await authenticatedFetchWithUserId('/api/cvs/master', user.id);
         const masterCVResult = await masterCVResponse.json();
@@ -585,7 +585,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
       }
     } catch (error) {
       console.error('❌ Error loading CV data:', error);
-      // Try to get master CV as fallback
+      // Try to get profile CV as fallback
       try {
         const masterCVResponse = await authenticatedFetchWithUserId('/api/cvs/master', user.id);
         const masterCVResult = await masterCVResponse.json();
@@ -597,7 +597,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
           }
         }
       } catch (fallbackError) {
-        console.error('❌ Error loading master CV:', fallbackError);
+        console.error('❌ Error loading profile CV:', fallbackError);
       }
     } finally {
       setLoadingCV(false);
@@ -1708,6 +1708,12 @@ ${userName}`
         and a *skipped* job were both recorded as applied. The comment above that PUT already said not
         to do this; the branch it described was never written.
       */
+      if (applyData?.status === 'already_applied') {
+        toast(applyData.message || 'You have already applied to this job.', { icon: 'ℹ️' });
+        onRefresh?.();
+        return;
+      }
+
       if (applyData?.status === 'already_queued') {
         toast.success('This application is already queued for processing.');
         onRefresh?.();
@@ -2325,7 +2331,7 @@ ${userName}`
 
     This used to read `primaryJourney?.cvId || job.cvId || fallbackMasterCvId` —
     but `JobApplication` declares neither `cvId` nor `coverLetterId`, and
-    `fallbackMasterCvId` is the user's **Master CV**. So a job with no journey at
+    `fallbackMasterCvId` is the user's **Profile CV**. So a job with no journey at
     all rendered "Tailored CV ✓ Tailored & Ready" and its Next Action said
     "Your CV and cover letter are tailored and calibrated", while the kanban card
     for the same job — which derived readiness from `journey.cvId` alone — read
@@ -2338,7 +2344,7 @@ ${userName}`
   */
   const hasCvReady = journeyDocuments.hasCV;
   const hasCoverLetterReady = journeyDocuments.hasCoverLetter;
-  /** A Master CV exists, but this application has no tailored CV yet. */
+  /** A Profile CV exists, but this application has no tailored CV yet. */
   const hasMasterCvFallback = Boolean(fallbackMasterCvId) && !hasCvReady;
 
   interface GuidanceAction {
@@ -2942,7 +2948,7 @@ ${userName}`
         'Position: TRACK — the application is submitted. Status changes, responses and outcomes are tracked here and feed back into matching.';
     } else if (!docsReady && !hasAnyCv) {
       positionNote =
-        'Position: BUILD — create your Master CV once; every later step works from it. Nothing is ever invented about you.';
+        'Position: BUILD — create your Profile CV once; every later step works from it. Nothing is ever invented about you.';
     } else if (!docsReady) {
       positionNote =
         'Position: TAILOR — generate the tailored CV and cover letter for this job, then SUBMIT becomes available.';
@@ -4482,7 +4488,7 @@ ${userName}`
                                 {tailoredCvId
                                   ? 'Tailored CV'
                                   : isMasterCvFallback
-                                    ? 'Master CV (no tailored version yet)'
+                                    ? 'Profile CV (no tailored version yet)'
                                     : 'Resume / CV'}
                               </h4>
                               <p className="text-[11px] text-gray-500 dark:text-gray-400">
@@ -4496,7 +4502,7 @@ ${userName}`
                               {tailoredCvId
                                 ? 'Tailored & Ready'
                                 : isMasterCvFallback
-                                  ? 'Master CV'
+                                  ? 'Profile CV'
                                   : 'Ready'}
                             </span>
                           ) : (

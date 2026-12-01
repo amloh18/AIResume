@@ -160,7 +160,7 @@ export const navLinks: NavLink[] = [
     submenu: [
       {
         label: 'How it Works',
-        description: 'Step-by-step guide to building your master CV and landing your dream job.',
+        description: 'Step-by-step guide to building your profile CV and landing your dream job.',
         href: '#how-it-works',
         ariaLabel: 'Learn how to create a resume',
         icon: <LayoutDashboard className="w-5 h-5 text-gray-400" />

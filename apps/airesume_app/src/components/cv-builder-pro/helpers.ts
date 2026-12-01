@@ -1,3 +1,5 @@
+import { isPresentMarker } from '@/lib/utils/textFormatting';
+
 export const getNestedValue = (obj: any, path: string) => {
   return path.split('.').reduce((acc, part) => acc && acc[part], obj);
 };
@@ -71,7 +73,13 @@ export const escapeRegExp = (string: string) => {
 
 export const formatCVDate = (dateStr: string, format: string) => {
   if (!dateStr || dateStr.trim() === '') return '';
-  if (dateStr.trim().toLowerCase() === 'present') return 'Present';
+  /*
+    "Present" / "Current" / "Ongoing" are values, not dates: render the word the user
+    wrote instead of trying to parse it. This used to recognise only `present`, so a
+    `Current` end date went down the parse path — and any marker the formatter did not
+    know was a date-shaped string that came back empty.
+  */
+  if (isPresentMarker(dateStr)) return dateStr.trim();
   
   // Try to parse the date
   const parsedDate = new Date(dateStr);

@@ -224,7 +224,7 @@ export const AUTOMATION_CATALOG: AutomationDefinition[] = [
   },
   {
     key: 'master_cv_guide',
-    name: 'Master CV guide',
+    name: 'Profile CV guide',
     description: 'Sent after the first CV is created to explain master profiles.',
     category: 'transactional',
     enabled: true,
@@ -265,7 +265,7 @@ export const AUTOMATION_CATALOG: AutomationDefinition[] = [
         'You have seen what AIResume can do. Pro removes every limit so you can tailor as many applications as you like.'
       ) +
         block(
-          '{{#if cvCount}}You have already built <strong>{{cvCount}}</strong> master resume{{cvCountPlural}} — imagine applying that quality to every role you want.<br/><br/>{{/if}}' +
+          '{{#if cvCount}}You have already built <strong>{{cvCount}}</strong> profile CV{{cvCountPlural}} — imagine applying that quality to every role you want.<br/><br/>{{/if}}' +
             'Pro includes unlimited AI tailoring, advanced ATS analysis, priority support and every future feature we ship.'
         ) +
         cta(`${APP_URL}/#pricing`, 'See Pro plans')

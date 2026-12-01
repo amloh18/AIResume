@@ -191,7 +191,7 @@ export async function POST(request: NextRequest) {
       cvData: duplicatedCvData, // Deep copied to preserve structure/content map
       data: sourceCV.data ? JSON.parse(JSON.stringify(sourceCV.data)) : sourceCV.data, // Deep copy legacy data
       status: 'draft',
-      isMaster: false, // Duplicated CVs are never master CVs
+      isMaster: false, // Duplicated CVs are never profile CVs
       cvType: duplicatedCvType, // Set cvType based on journeyId or source
       journeyId: journeyId ? toObjectId(journeyId) : null, // Link to journey if provided
       templateId: sourceCV.templateId,
@@ -200,7 +200,7 @@ export async function POST(request: NextRequest) {
       styling: sourceCV.styling ? JSON.parse(JSON.stringify(sourceCV.styling)) : sourceCV.styling, // Deep copy styling
       metadata: {
         ...sourceCV.metadata,
-        isMaster: false, // Ensure duplicated CVs are never master CVs
+        isMaster: false, // Ensure duplicated CVs are never profile CVs
         createdVia: createdVia, // Set createdVia for journey CVs
         lastModified: new Date(),
         createdFrom: sourceCV._id,

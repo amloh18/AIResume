@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 
 /**
  * GET /api/cvs/check-master
- * Check if the authenticated user has a Master CV
+ * Check if the authenticated user has a Profile CV
  * Returns: { hasMasterCV: boolean, masterCVId?: string }
  */
 export async function GET(request: NextRequest) {
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
         const userId = authResult.userId;
 
-        // Check for Master CV using multiple criteria
+        // Check for Profile CV using multiple criteria
         // 1. metadata.isMaster: true (preferred)
         // 2. cvType: 'master'
         // 3. createdVia: 'ai-career-report' (legacy)
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
         const hasMasterCV = !!masterCV;
         const masterCVId = masterCV?._id?.toString();
 
-        console.log('🔍 Check Master CV API:', {
+        console.log('🔍 Check Profile CV API:', {
             userId,
             hasMasterCV,
             masterCVId,
@@ -61,11 +61,11 @@ export async function GET(request: NextRequest) {
         });
 
     } catch (error: any) {
-        console.error('❌ Check Master CV error:', error);
+        console.error('❌ Check Profile CV error:', error);
         return NextResponse.json(
             {
                 success: false,
-                error: error.message || 'Failed to check Master CV status'
+                error: error.message || 'Failed to check Profile CV status'
             },
             { status: 500 }
         );

@@ -110,7 +110,7 @@ async function handleAgentGenerate(body: any) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Cover letters are generated from standalone or journey CVs only. A master CV is a comprehensive source document.'
+          error: 'Cover letters are generated from standalone or journey CVs only. A profile CV is a comprehensive source document.'
         },
         { status: 400, headers: corsHeaders }
       );

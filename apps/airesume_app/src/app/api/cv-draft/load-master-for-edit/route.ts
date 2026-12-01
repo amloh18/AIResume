@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
     
     if (!session?.user?.id) {
       return NextResponse.json(
-        { success: false, error: 'Unauthorized - must be authenticated to edit master CV' },
+        { success: false, error: 'Unauthorized - must be authenticated to edit profile CV' },
         { status: 401 }
       );
     }
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const masterCVId = searchParams.get('masterCVId');
 
-    // Fetch master CV - use masterCVId if provided, otherwise find by user
+    // Fetch profile CV - use masterCVId if provided, otherwise find by user
     let masterCV;
     if (masterCVId) {
       masterCV = await CV.findOne({
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
         ]
       }).lean();
     } else {
-      // Find master CV by user
+      // Find profile CV by user
       masterCV = await CV.findOne({
         userId: session.user.id,
         $or: [
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
 
     if (!masterCV) {
       return NextResponse.json(
-        { success: false, error: 'Master CV not found' },
+        { success: false, error: 'Profile CV not found' },
         { status: 404 }
       );
     }
@@ -60,21 +60,21 @@ export async function GET(request: NextRequest) {
       data: {
         cvData: masterCV.cvData,
         aiAnalysis: masterCV.metadata?.aiAnalysis || null,
-        currentStep: 2, // Start at step 2 (CV builder) when editing master CV
+        currentStep: 2, // Start at step 2 (CV builder) when editing profile CV
         jobId: null,
         jobData: null,
         completedSteps: [0, 1], // Mark steps 0 and 1 as completed
         activeSection: 'personal',
         availableSections: [],
-        masterCVId: masterCV._id.toString(), // Preserve master CV ID for update operation
+        masterCVId: masterCV._id.toString(), // Preserve profile CV ID for update operation
         lastSaved: masterCV.updatedAt || masterCV.createdAt
       }
     });
 
   } catch (error: any) {
-    console.error('❌ Load master CV for edit error:', error);
+    console.error('❌ Load profile CV for edit error:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to load master CV for editing' },
+      { success: false, error: error.message || 'Failed to load profile CV for editing' },
       { status: 500 }
     );
   }

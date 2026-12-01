@@ -2,7 +2,7 @@ import React from 'react';
 import { Calendar, Heart, ExternalLink } from 'lucide-react';
 import { UnifiedCVDataStructure } from '@/types/unified-cv-schema';
 import { ISectionBlueprint, ITemplate } from '@/models/Template';
-import { parseFormattedText, stripHtmlTags } from '@/lib/utils/textFormatting';
+import { parseFormattedText, stripHtmlTags, normalizeBulletText } from '@/lib/utils/textFormatting';
 import { generateEnforcedCSS } from '@/lib/templates/shared-layout-css';
 
 interface VolunteerProps {
@@ -99,7 +99,7 @@ const Volunteer: React.FC<VolunteerProps> = ({
               <ul className="item-highlights">
                 {(Array.isArray((volunteerItem as any).highlights) ? (volunteerItem as any).highlights : Array.isArray((volunteerItem as any).achievements) ? (volunteerItem as any).achievements : []).map((highlight: any, hIndex: number) => (
                   <li key={hIndex} className="bullet-point">
-                    {stripHtmlTags(typeof highlight === 'string' ? highlight : highlight?.text || '')}
+                    {normalizeBulletText(stripHtmlTags(typeof highlight === 'string' ? highlight : highlight?.text || ''))}
                   </li>
                 ))}
               </ul>
@@ -214,6 +214,10 @@ const Volunteer: React.FC<VolunteerProps> = ({
         .bullet-point {
           orphans: 2;
           widows: 2;
+          /* Keep a wrapped bullet from stranding its last word on a line of its own —
+             that lone word plus the empty remainder of the line is the "blank space"
+             a two-line bullet shows in the PDF. */
+          text-wrap: pretty;
         }
         
         @media (max-width: 768px) {

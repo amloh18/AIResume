@@ -68,7 +68,7 @@ export default function SupportContent() {
           <div className="pt-3 first:pt-0 space-y-1.5">
             <h5 className="font-semibold text-white text-sm">How does the AI Resume Builder customize my resume?</h5>
             <p className="text-xs sm:text-sm text-white/70">
-              AIResume keeps you in full control of your career story while offering smart AI enhancements. You can build your Master CV, and then use AI tailoring to align skills, keywords, and metric-focused accomplishments for specific job descriptions in seconds.
+              AIResume keeps you in full control of your career story while offering smart AI enhancements. You can build your Profile CV, and then use AI tailoring to align skills, keywords, and metric-focused accomplishments for specific job descriptions in seconds.
             </p>
           </div>
 

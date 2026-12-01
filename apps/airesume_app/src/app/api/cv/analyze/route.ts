@@ -170,7 +170,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<CVAnalyze
 
                     const hasJD = !!(jdData && jdData.trim().length > 20);
                     const industryKeywordsInfo = !hasJD ? `
-### INDUSTRY STANDARD CONTEXT (Master CV Mode)
+### INDUSTRY STANDARD CONTEXT (Profile CV Mode)
 - **Detected Role:** ${targetRole || role.detectedTitle || 'Unknown'} → Mapped to: ${role.role.replace(/_/g, ' ').toUpperCase()}
 - **Industry Match Score:** ${industryMatch.score}/40 (${industryMatch.matchedKeywords.length}/${industryMatch.totalKeywords} keywords matched)
 - **Matched Keywords:** ${industryMatch.matchedKeywords.slice(0, 20).join(', ')}

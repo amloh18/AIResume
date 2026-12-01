@@ -1759,7 +1759,7 @@ export default function JobsDashboard() {
               ) : activeTab === 'comms' ? (
                 <>Emails, recruiter outreach &amp; application communications</>
               ) : activeTab === 'docs' ? (
-                <>Your master CV, tailored CVs &amp; cover letters</>
+                <>Your profile CV, tailored CVs &amp; cover letters</>
               ) : (
                 <>Application automation &amp; search preferences</>
               )}

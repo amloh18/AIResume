@@ -1,5 +1,5 @@
 import { ollamaChat, ollamaHealthCheck } from './ollama-client';
-import { gatewayChat, isGatewayConfigured } from './ai-gateway-client';
+import { gatewayChat, gatewayHealthCheck, isGatewayConfigured } from './ai-gateway-client';
 import {
   resolveGeminiModel,
   shouldUseOllama,
@@ -16,6 +16,48 @@ function getGeminiApiKey(): string {
     process.env.GEMINI_API_KEY1 ||
     ''
   ).trim();
+}
+
+/**
+ * How long a terminal provider failure (billing, quota, revoked key) parks that
+ * provider in this process.
+ *
+ * These errors do not fix themselves between two requests. Without a parking
+ * window every analysis first waited on a Gemini call that could only fail —
+ * the reported failure was three stacked waits (local probe, Gemini 402, then a
+ * 120s gateway timeout) before the user saw anything.
+ */
+const PROVIDER_DISABLED_MS = 10 * 60_000;
+let geminiDisabledUntil = 0;
+
+/**
+ * Turn the per-provider failure list into one line the user can act on.
+ *
+ * The raw form dumped whole provider payloads into the UI (a multi-line JSON
+ * error from Google, verbatim). Detail is still included — it is what makes a
+ * report diagnosable — but flattened and trimmed, with a plain next step.
+ */
+function describeRoutingFailure(failures: string[]): string {
+  const detail = failures
+    .map((failure) => (failure.length > 180 ? `${failure.slice(0, 180)}…` : failure))
+    .join('; ');
+
+  const hints: string[] = [];
+  if (failures.some((f) => /gemini: .*(402|403|credits\/quota exhausted)/i.test(f))) {
+    hints.push(
+      'Gemini credits are exhausted — top up the key in AI Studio, or point the app at the local model / gateway in Admin → AI settings'
+    );
+  }
+  if (failures.some((f) => /^local: health check failed/.test(f))) {
+    hints.push('the local model did not answer its health check');
+  }
+  if (failures.some((f) => /^gateway: .*timed out/.test(f))) {
+    hints.push('the AI gateway timed out');
+  }
+
+  return `No AI provider produced a usable answer (${detail})${
+    hints.length ? `. ${hints.join('; ')}.` : ''
+  }`;
 }
 
 export interface RouteResult {
@@ -131,7 +173,10 @@ export async function aiRoute(
 
   // ── 2. Gemini REST (direct) ────────────────────────────────────────────────
   const geminiKey = getGeminiApiKey();
-  if (geminiKey) {
+  if (geminiKey && Date.now() < geminiDisabledUntil) {
+    const minutes = Math.ceil((geminiDisabledUntil - Date.now()) / 60_000);
+    failures.push(`gemini: parked after a terminal error, retrying in ~${minutes} min`);
+  } else if (geminiKey) {
     try {
       const model = await resolveGeminiModel(options?.model);
       const systemText = messages
@@ -183,7 +228,16 @@ export async function aiRoute(
         }
       );
 
-      if (!res.ok) throw new Error(`Gemini ${res.status}: ${await res.text()}`);
+      if (!res.ok) {
+        const errorBody = await res.text();
+        const error: any = new Error(
+          /RESOURCE_EXHAUSTED|prepayment credits|billing/i.test(errorBody)
+            ? `Gemini ${res.status}: credits/quota exhausted`
+            : `Gemini ${res.status}: ${errorBody.replace(/\s+/g, ' ').slice(0, 180)}`
+        );
+        error.status = res.status;
+        throw error;
+      }
       const data = await res.json();
       const content = data.candidates?.[0]?.content?.parts
         ?.map((part: any) => part?.text || '')
@@ -201,6 +255,22 @@ export async function aiRoute(
       return { content, model, provider: 'gemini', latencyMs: Date.now() - start };
     } catch (err: any) {
       const reason = err?.message || String(err);
+
+      /*
+        Park Gemini on the errors a retry cannot fix: payment required (402),
+        forbidden/revoked key (403), and an invalid key (400). A 429 rate limit or
+        a 5xx is transient and stays retryable on the next call.
+      */
+      const terminal =
+        err?.status === 402 ||
+        err?.status === 403 ||
+        (err?.status === 400 && /API key not valid/i.test(reason));
+
+      if (terminal) {
+        geminiDisabledUntil = Date.now() + PROVIDER_DISABLED_MS;
+        console.warn(`[ai-router] Gemini parked for ${PROVIDER_DISABLED_MS / 60_000} min:`, reason);
+      }
+
       failures.push(`gemini: ${reason}`);
       console.warn('[ai-router] Gemini failed, falling back to gateway:', reason);
     }
@@ -210,12 +280,25 @@ export async function aiRoute(
 
   // ── 3. VPS OpenAI-compatible bridge gateway ────────────────────────────────
   if (isGatewayConfigured()) {
+    /*
+      Probe before committing to the long call.
+
+      The gateway fronts CLI-backed models, so its per-request timeout is 120s.
+      When the gateway is down or wedged that timeout WAS the whole wait before
+      "no provider" (the reported failure sat there for two minutes and then
+      produced nothing). A down gateway is now skipped after a 4s probe, and a
+      gateway that answers /health but is slow gets a shorter budget instead of
+      the full two minutes.
+    */
+    const gatewayHealthy = await gatewayHealthCheck(4_000).catch(() => false);
+
     try {
       const result = await gatewayChat({
         messages: messages as any,
         model: options?.model,
         temperature: options?.temperature,
         maxTokens: options?.maxTokens,
+        ...(gatewayHealthy ? {} : { timeoutMs: 30_000 }),
       });
 
       const invalid = validateContent(result.content, options?.validate);
@@ -236,5 +319,5 @@ export async function aiRoute(
     failures.push('gateway: not configured');
   }
 
-  throw new Error(`No AI provider produced a usable answer (${failures.join('; ')})`);
+  throw new Error(describeRoutingFailure(failures));
 }

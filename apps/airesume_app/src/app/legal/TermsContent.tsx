@@ -53,7 +53,7 @@ export default function TermsContent() {
         </h3>
         <p>AIResume provides an integrated career acceleration workspace comprising:</p>
         <ul className="list-disc list-inside space-y-2 text-white/75 ml-2 text-sm sm:text-base">
-          <li><strong>AI-Powered Resume & Cover Letter Suite:</strong> Master CV management, job-tailored resume generation, ATS scoring, metric-driven bullet point enhancements, and modern PDF formatting.</li>
+          <li><strong>AI-Powered Resume & Cover Letter Suite:</strong> Profile CV management, job-tailored resume generation, ATS scoring, metric-driven bullet point enhancements, and modern PDF formatting.</li>
           <li><strong>Job Discovery & Matching Engine:</strong> Aggregation and matching of career opportunities across thousands of employer career pages and supported job search portals.</li>
           <li><strong>Application Automation & Career Agent:</strong> Automated and semi-automated job application submission workflows designed to save time while strictly adhering to user preferences.</li>
           <li><strong>Application Journey Tracker:</strong> Real-time stage management, interview tracking, and candidate analytics.</li>

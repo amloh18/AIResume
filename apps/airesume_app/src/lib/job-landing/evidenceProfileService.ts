@@ -1,7 +1,7 @@
 /**
  * Evidence Profile Service
  *
- * Extracts structured candidate evidence from the Master CV.
+ * Extracts structured candidate evidence from the Profile CV.
  * Each fact has provenance — we know exactly where it came from.
  *
  * This is the "what does the candidate actually have" intelligence layer.
@@ -321,7 +321,7 @@ function extractKeywordsFromText(text: string): string[] {
 // ─── Main Service ─────────────────────────────────────────────────────
 
 /**
- * Build a structured EvidenceProfile from Master CV data.
+ * Build a structured EvidenceProfile from Profile CV data.
  * Every fact has provenance — source section, index, and original text.
  */
 export function buildEvidenceProfile(params: {

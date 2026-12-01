@@ -168,6 +168,105 @@ const hasPreviewContent = (value: any): boolean => {
     return true;
 };
 
+/**
+ * A bounded sample of the candidate's data, for section-STYLE previews.
+ *
+ * The style picker used to feed each thumbnail the entire real CV: a section with 40
+ * skills or a long summary painted a card three times taller than its neighbour in the
+ * other column, so the grid became a ragged masonry and the comparison the picker exists
+ * for ("which of these two styles do I want?") was impossible — you were comparing how
+ * much data each variant happened to fit, not the design.
+ *
+ * This keeps the candidate's identity and voice, but caps every list and clips long
+ * prose, so each preview renders the same amount of section: it is a style plate, not a
+ * miniature of the document. Deterministic by design — same counts for every template.
+ */
+const PREVIEW_ENTRY_LIMIT = 2;
+const PREVIEW_SKILL_GROUPS = 2;
+const PREVIEW_SKILLS_PER_GROUP = 6;
+
+export function getSnippetStylePreviewData(realData: any) {
+    const merged: any = getCanvasSnippetPreviewData(realData);
+
+    const clipText = (value: any, limit: number): any => {
+        if (typeof value !== 'string') return value;
+        const flat = value.replace(/\s+/g, ' ').trim();
+        return flat.length > limit ? `${flat.slice(0, limit).trimEnd()}…` : flat;
+    };
+
+    /**
+     * Clip a rich-text field without breaking its markup.
+     *
+     * Descriptions arrive as HTML lists (`<ul><li>…</li></ul>`) from the editor and the
+     * AI, so slicing the raw string at N characters would cut an <li> in half and the
+     * preview would render a malformed fragment. Structure is kept and only two things
+     * are reduced: how many list items survive, and how long each item's text is.
+     */
+    const clipRichText = (value: any, maxItems = 3, maxChars = 110): any => {
+        if (typeof value !== 'string') return value;
+        if (!/<[a-z][\s\S]*>/i.test(value)) return clipText(value, maxChars * maxItems);
+
+        let kept = 0;
+        const withItems = value.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_match, inner) => {
+            kept += 1;
+            if (kept > maxItems) return '';
+            const plain = String(inner).replace(/<[^>]*>/g, ' ');
+            return `<li>${clipText(plain, maxChars)}</li>`;
+        });
+
+        if (kept > 0) {
+            // Drop a list wrapper that no longer has any items.
+            return /<li\b/i.test(withItems) ? withItems : '';
+        }
+
+        return clipText(value.replace(/<[^>]*>/g, ' '), maxChars * 2);
+    };
+
+    const clipEntries = (list: any, count = PREVIEW_ENTRY_LIMIT) =>
+        (Array.isArray(list) ? list.slice(0, count) : []).map((entry: any) => {
+            if (!entry || typeof entry !== 'object') return entry;
+            const next: any = { ...entry };
+            if (typeof next.description === 'string') next.description = clipRichText(next.description);
+            if (typeof next.summary === 'string') next.summary = clipRichText(next.summary);
+            if (Array.isArray(next.highlights)) {
+                next.highlights = next.highlights.slice(0, 3).map((h: any) => clipText(h, 110));
+            }
+            return next;
+        });
+
+    const skills = (Array.isArray(merged.skills) ? merged.skills.slice(0, PREVIEW_SKILL_GROUPS) : []).map((group: any) => {
+        if (!group || typeof group !== 'object') return group;
+        const list = Array.isArray(group.skills) ? group.skills.slice(0, PREVIEW_SKILLS_PER_GROUP) : group.skills;
+        return {
+            ...group,
+            skills: list,
+            levels: Array.isArray(group.levels) ? group.levels.slice(0, PREVIEW_SKILLS_PER_GROUP) : group.levels,
+            skillsText: Array.isArray(list) ? list.join(', ') : clipText(group.skillsText, 110),
+        };
+    });
+
+    return {
+        ...merged,
+        basics: {
+            ...merged.basics,
+            name: clipText(merged.basics?.name, 40),
+            title: clipText(merged.basics?.title || merged.basics?.label, 52),
+            summary: clipText(merged.basics?.summary, 190),
+        },
+        experience: clipEntries(merged.experience),
+        education: clipEntries(merged.education),
+        projects: clipEntries(merged.projects),
+        certifications: clipEntries(merged.certifications),
+        awards: clipEntries(merged.awards),
+        publications: clipEntries(merged.publications),
+        volunteer: clipEntries(merged.volunteer, 1),
+        references: clipEntries(merged.references, 1),
+        skills,
+        languages: (Array.isArray(merged.languages) ? merged.languages : []).slice(0, 3),
+        interests: (Array.isArray(merged.interests) ? merged.interests : []).slice(0, 5),
+    };
+}
+
 export function getCanvasSnippetPreviewData(realData: any) {
     const mock: any = JSON.parse(JSON.stringify(MOCK_CANVAS_PREVIEW));
     if (!realData) return mock;

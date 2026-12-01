@@ -2,39 +2,44 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import Image from 'next/image';
+import AnimatedAppShowcase, { type ShowcaseSceneId } from '@/components/shared/AnimatedAppShowcase';
 
 const HowItWorks = () => {
   const [activeStep, setActiveStep] = useState(0);
   const [progress, setProgress] = useState(0);
   const progressRef = React.useRef(0);
-  const STEP_DURATION = 5000; // 5 seconds per step
+  const STEP_DURATION = 4000; // 4 seconds per step
 
   const features = React.useMemo(() => [
     {
-      title: 'Bring Your CV (Master Profile)',
+      title: 'Bring Your CV (Profile)',
       description: 'Upload your current CV to build your base profile once. It acts as your permanent career foundation, powering all future job-tailored resumes and applications.',
-      image: '/images/Howitworks/step1.webp',
+      scene: 'editor-ai' as ShowcaseSceneId,
+      badge: 'AI Editor',
     },
     {
       title: 'Discover & Save Tailored Jobs',
       description: 'Find matched roles across LinkedIn, Indeed, and top ATS boards. Save opportunities in 1 click using our Chrome extension or explore verified visa-sponsored openings.',
-      image: '/images/Howitworks/step2.webp',
+      scene: 'jobs-sponsorship' as ShowcaseSceneId,
+      badge: 'UK & USA Tags',
     },
     {
       title: 'Apply in Bulk or Paste Any JD',
       description: 'Queue automated applications to thousands of qualified jobs in bulk, or simply paste any target job description to prepare a targeted manual submission.',
-      image: '/images/Howitworks/step3.webp',
+      scene: 'auto-apply' as ShowcaseSceneId,
+      badge: 'Auto-Apply Agent',
     },
     {
       title: 'Get 1-Click Tailored Documents',
       description: 'Your CV and cover letter are instantly generated and optimized for maximum ATS scoring, using verified factual evidence and job-matched keywords.',
-      image: '/images/Howitworks/step4.webp',
+      scene: 'tailored-docs' as ShowcaseSceneId,
+      badge: 'Tailored CV & CL',
     },
     {
       title: 'Auto-Apply, Takeover & Follow-Up',
       description: 'Let our bot submit applications deterministically or take manual control anytime. Track your application journey from saved to offer, with automated recruiter follow-ups.',
-      image: '/images/Howitworks/step5.webp',
+      scene: 'job-tracker' as ShowcaseSceneId,
+      badge: 'Job Tracker',
     },
   ], []);
 
@@ -230,30 +235,24 @@ const HowItWorks = () => {
             {/* Glowing effect behind image */}
             <div className="absolute -inset-4 bg-gradient-to-r from-[#36D39B]/20 via-[#4DDCB0]/15 to-[#86E8D1]/10 rounded-3xl blur-2xl opacity-60" />
 
-            {/* Image container with 1:1 aspect ratio */}
-            <div className="relative rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-white backdrop-blur-sm aspect-square min-h-[280px] tablet:min-h-[400px] flex items-center justify-center p-6 tablet:p-10">
-              {features.map((feature, index) => (
+            {/* 1:1 Animated App Showcase Container */}
+            <div className="relative aspect-square min-h-[280px] tablet:min-h-[400px]">
+              <AnimatePresence mode="wait">
                 <motion.div
-                  key={index}
-                  className="absolute inset-6 tablet:inset-10"
-                  initial={false}
-                  animate={{
-                    opacity: index === activeStep ? 1 : 0,
-                    scale: index === activeStep ? 1 : 0.95,
-                  }}
-                  transition={{ duration: 0.5, ease: 'easeInOut' }}
+                  key={features[activeStep].scene}
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.97 }}
+                  transition={{ duration: 0.35, ease: 'easeInOut' }}
+                  className="h-full w-full"
                 >
-                  <div className="relative w-full h-full rounded-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.15)] bg-white">
-                    <Image
-                      src={feature.image}
-                      alt={feature.title}
-                      fill
-                      className="object-contain object-center"
-                      priority={index === 0}
-                    />
-                  </div>
+                  <AnimatedAppShowcase
+                    scene={features[activeStep].scene}
+                    title={features[activeStep].title}
+                    badge={features[activeStep].badge}
+                  />
                 </motion.div>
-              ))}
+              </AnimatePresence>
             </div>
           </motion.div>
         </div>

@@ -59,12 +59,12 @@ export function getAnalysisMode(
     const hasRole = !!(targetRole && seniorityLevel);
     const hasJD = !!(jobDescription && jobDescription.trim().length > 50);
 
-    // Master CV - always role-based
+    // Profile CV - always role-based
     if (cvType === 'master') {
         return {
             mode: hasRole ? 'role-based' : 'insufficient-data',
             hasRole,
-            hasJD: false, // Master CVs don't use JD
+            hasJD: false, // Profile CVs don't use JD
             canConvertToJourney: false,
             requiresRole: true,
             requiresJD: false
@@ -141,7 +141,7 @@ export function getAnalysisModeDescription(mode: AnalysisMode, cvType?: string):
     switch (mode) {
         case 'role-based':
             return cvType === 'master'
-                ? 'Your master CV is analyzed against your target role and seniority level'
+                ? 'Your profile CV is analyzed against your target role and seniority level'
                 : 'Your CV is analyzed against your target role and seniority level';
         case 'jd-based':
             return 'Your CV is analyzed against the job description for ATS compatibility';
@@ -240,7 +240,7 @@ export function getAnalysisModeWithValidation(
     let requiresJD = false;
     let canConvertToJourney = false;
 
-    // Master CV - always role-based (Edge Cases #21-#30)
+    // Profile CV - always role-based (Edge Cases #21-#30)
     if (cvType === 'master') {
         requiresRole = true;
 
@@ -261,7 +261,7 @@ export function getAnalysisModeWithValidation(
 
             // Edge Case #21-22: Master with JD
             if (sanitizedJD || jobData) {
-                warnings.push('Master CVs should not have job descriptions. Master CVs are role-based only.');
+                warnings.push('Profile CVs should not have job descriptions. Profile CVs are role-based only.');
                 validationState = 'warning';
                 suggestedActions.push('Remove job description or convert to Journey CV');
             }
@@ -269,7 +269,7 @@ export function getAnalysisModeWithValidation(
             // Edge Case #23: Master without role
             mode = 'insufficient-data';
             validationState = 'error';
-            missingDataReasons.push('Master CV requires a target role');
+            missingDataReasons.push('Profile CV requires a target role');
             suggestedActions.push('Set your target role and seniority level');
         }
     }

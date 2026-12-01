@@ -332,8 +332,15 @@ const Pricing: React.FC<PricingProps> = ({ onPlanSelect, onSuccess }) => {
           transition={{ duration: 0.7 }}
           viewport={{ once: true }}
         >
+          {/* Top edge MOST POPULAR badge — centered over the 22%-wide Focused column */}
+          <div className="hidden md:flex justify-center absolute top-0 right-0 w-[22%] -translate-y-1/2 z-30 pointer-events-none">
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#36D39B] text-[#013f2e] text-[9px] font-black uppercase tracking-widest shadow-sm whitespace-nowrap">
+              <Sparkles className="w-2.5 h-2.5 fill-current" /> Most Popular
+            </span>
+          </div>
+
           {/* Desktop & Tablet Table */}
-          <div className="hidden md:block w-full overflow-visible">
+          <div className="hidden md:block w-full overflow-hidden rounded-3xl">
             <table className="w-full border-collapse table-fixed text-left min-w-[760px]">
               <thead>
                 <tr className="border-b border-white/[0.08]">
@@ -401,13 +408,8 @@ const Pricing: React.FC<PricingProps> = ({ onPlanSelect, onSuccess }) => {
 
                   {/* Focused (Monthly / Yearly) Column - Highlighted Glowing Theme */}
                   <th className="w-[22%] p-6 lg:p-8 text-center align-top border-l border-emerald-500/30 bg-gradient-to-b from-[#36D39B]/20 via-[#14B8A6]/10 to-[#36D39B]/15 relative rounded-tr-3xl">
-                    {/* Top edge MOST POPULAR badge - 50% above the border */}
-                    <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#36D39B] text-white text-[9px] font-black uppercase tracking-widest shadow-[0_0_18px_rgba(54,211,155,0.7)] whitespace-nowrap">
-                      <Sparkles className="w-2.5 h-2.5 fill-current" /> Most Popular
-                    </div>
-
                     {/* Top ambient highlight line */}
-                    <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#36D39B] via-[#4DDCB0] to-[#86E8D1] rounded-tr-3xl" />
+                    <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#36D39B] via-[#4DDCB0] to-[#86E8D1]" />
 
                     <div className="flex flex-col items-center justify-between h-full space-y-4">
                       <div className="w-full flex flex-col items-center">

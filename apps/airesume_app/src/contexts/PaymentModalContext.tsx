@@ -33,11 +33,25 @@ interface PaymentModalProviderProps {
   children: React.ReactNode;
 }
 
+function isEditorOnboardingActive(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!window.location.pathname.startsWith('/editor')) return false;
+  const params = new URLSearchParams(window.location.search);
+  return (
+    params.get('fromOnboarding') === 'true' ||
+    sessionStorage.getItem('fromOnboarding') === 'true' ||
+    sessionStorage.getItem('onboardingReturnUrl') !== null
+  );
+}
+
 export const PaymentModalProvider: React.FC<PaymentModalProviderProps> = ({ children }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [modalOptions, setModalOptions] = useState<PaymentModalOptions>({});
 
   const openPaymentModal = useCallback((options: PaymentModalOptions = {}) => {
+    if (isEditorOnboardingActive()) {
+      return;
+    }
     setModalOptions(options);
     setIsOpen(true);
   }, []);

@@ -235,10 +235,17 @@ export class ReactTemplateRenderer implements IRenderer {
         print-color-adjust: exact;
       }
       
-      /* Prevent orphans and widows */
+      /*
+        Prevent orphans and widows.
+
+        These were both 3, which is unsatisfiable for a two-line bullet and makes Chrome
+        push the whole bullet to the next page — leaving the blank space at the bottom of
+        the previous page that users saw whenever a bullet wrapped. 2 is the printable
+        minimum and is what CSS itself defaults to.
+      */
       p, li {
-        orphans: 3;
-        widows: 3;
+        orphans: 2;
+        widows: 2;
       }
     }
     

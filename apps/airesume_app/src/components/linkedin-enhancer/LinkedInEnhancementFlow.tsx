@@ -38,7 +38,7 @@ const TERMINAL_JOB_STATUSES = new Set([
  *   1. The CV of the user's most recent active job-application journey
  *      (a `journey` CV) — this is the tailored document they are actively
  *      preparing, so it becomes the default LinkedIn source.
- *   2. The Master CV.
+ *   2. The Profile CV.
  *   3. The most recently updated standalone CV.
  */
 async function resolveDefaultSourceCv(): Promise<CVSelectionItem | null> {
@@ -179,7 +179,7 @@ export default function LinkedInEnhancementFlow(_props: { onBackToDashboard?: ()
 
     // Fetch the default source CV on mount.
     // Priority: the most recently updated journey CV (the tailored CV from the
-    // user's current application journey) -> master CV -> most recent standalone CV.
+    // user's current application journey) -> profile CV -> most recent standalone CV.
     useEffect(() => {
         async function fetchCvs() {
             dispatch({ type: 'SET_LOADING', payload: true });
@@ -266,7 +266,7 @@ export default function LinkedInEnhancementFlow(_props: { onBackToDashboard?: ()
     const loadingSteps = [
         { label: 'Connecting to profile...', icon: '🔗' },
         { label: 'Fetching your CVs...', icon: '📄' },
-        { label: 'Loading Master CV...', icon: '✨' },
+        { label: 'Loading Profile CV...', icon: '✨' },
         { label: 'Preparing workspace...', icon: '🚀' },
     ];
 
@@ -312,7 +312,7 @@ export default function LinkedInEnhancementFlow(_props: { onBackToDashboard?: ()
                                     Create a CV First
                                 </h2>
                                 <p className="text-[var(--text-secondary)] text-xs sm:text-sm mb-6 leading-relaxed">
-                                    To enhance your LinkedIn profile, you&apos;ll need a tailored resume or master CV first.
+                                    To enhance your LinkedIn profile, you&apos;ll need a tailored resume or profile CV first.
                                 </p>
                                 <motion.button
                                     onClick={() => router.push('/dashboard/jobs?tab=documents')}

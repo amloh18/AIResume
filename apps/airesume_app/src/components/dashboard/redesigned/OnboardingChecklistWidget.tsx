@@ -19,7 +19,7 @@ import { authenticatedFetch } from '@/lib/utils/apiUtils';
 import { getCvScoreForDisplay } from '@/lib/utils/cv-scoring';
 
 /**
- * Good-enough master CV score. Once the primary/master/profile CV reaches this
+ * Good-enough profile CV score. Once the primary/master/profile CV reaches this
  * score, the checklist is considered complete and never shows again.
  */
 const GOOD_SCORE_THRESHOLD = 70;
@@ -47,10 +47,10 @@ interface ChecklistStep {
 
 /**
  * OnboardingChecklistWidget — journey CV onboarding checklist shown on the
- * dashboard. Tied to the master CV:
+ * dashboard. Tied to the profile CV:
  *
- * - steps reflect real master CV data (name/role, experience, skills, education)
- * - once the master CV score is good enough (>= 70) it permanently dismisses
+ * - steps reflect real profile CV data (name/role, experience, skills, education)
+ * - once the profile CV score is good enough (>= 70) it permanently dismisses
  *   itself (persisted server-side) and never shows again
  * - a manual dismiss is also persisted server-side
  */
@@ -61,7 +61,7 @@ export default function OnboardingChecklistWidget() {
   const [dismissing, setDismissing] = useState(false);
   const [statusLoaded, setStatusLoaded] = useState(false);
 
-  // Load persisted dismissal state + link the master CV as the primary CV if needed
+  // Load persisted dismissal state + link the profile CV as the primary CV if needed
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -73,7 +73,7 @@ export default function OnboardingChecklistWidget() {
         if (onboarding.cv_checklist_dismissed) {
           setDismissed(true);
         }
-        // Robust linking: if a master CV exists but is not yet recorded as the
+        // Robust linking: if a profile CV exists but is not yet recorded as the
         // user's primary CV, persist the link so the checklist stays anchored.
         const master = findMasterCv(cvs);
         const masterId = master ? cvId(master) : '';
@@ -113,7 +113,7 @@ export default function OnboardingChecklistWidget() {
     }
   }, []);
 
-  // Never show again once the master CV has a good enough score
+  // Never show again once the profile CV has a good enough score
   useEffect(() => {
     if (!statusLoaded) return;
     if (dismissed) return;
@@ -147,10 +147,10 @@ export default function OnboardingChecklistWidget() {
     return [
       {
         key: 'master-cv',
-        label: 'Create your Master CV',
+        label: 'Create your Profile CV',
         hint: masterCv ? 'Your primary career document is ready.' : 'Start with a single source of truth for your career.',
         done: !!masterCv,
-        cta: masterCv ? null : { label: 'Create Master CV', url: '/editor?mode=create&master=true' },
+        cta: masterCv ? null : { label: 'Create Profile CV', url: '/editor?mode=create&master=true' },
         Icon: FileText,
       },
       {
@@ -188,7 +188,7 @@ export default function OnboardingChecklistWidget() {
       {
         key: 'score',
         label: `Reach a strong score (${GOOD_SCORE_THRESHOLD}%+)`,
-        hint: masterCv ? `Current master CV score: ${score}%.` : 'A strong master CV unlocks matching and tailoring.',
+        hint: masterCv ? `Current profile CV score: ${score}%.` : 'A strong profile CV unlocks matching and tailoring.',
         done: scoreReached,
         cta: scoreReached ? null : { label: 'Boost score', url: masterCv ? `/editor?mode=edit-master&cvId=${cvId(masterCv)}&improve=true` : '/editor?mode=create&master=true' },
         Icon: Target,

@@ -8,8 +8,8 @@ import { User, CV, TemporaryCVDraft } from '@/models';
  * A guest user is deleted if they:
  * 1. Are marked as isAnonymous: true
  * 2. Were created more than 30 days ago
- * 3. Have no master CV linked in the CV collection
- * 4. Have no master CV draft in the TemporaryCVDraft collection
+ * 3. Have no profile CV linked in the CV collection
+ * 4. Have no profile CV draft in the TemporaryCVDraft collection
  * 
  * When a real account is created or linked, the anonymous user is
  * immediately deleted via UserService.mergeAnonymousUser().
@@ -34,7 +34,7 @@ export async function cleanupGuestUsers(): Promise<number> {
       const userId = user._id;
       const anonymousToken = user.anonymousToken;
       
-      // Check if user has a master CV in CV collection
+      // Check if user has a profile CV in CV collection
       const hasMasterCV = await CV.findOne({
         userId,
         $or: [
@@ -45,11 +45,11 @@ export async function cleanupGuestUsers(): Promise<number> {
       });
       
       if (hasMasterCV) {
-        console.log(`ℹ️ guestCleanupService - User ${user.email} (${userId}) has a master CV. Keeping.`);
+        console.log(`ℹ️ guestCleanupService - User ${user.email} (${userId}) has a profile CV. Keeping.`);
         continue;
       }
       
-      // Check if user has a master CV draft in TemporaryCVDraft collection
+      // Check if user has a profile CV draft in TemporaryCVDraft collection
       const draftQuery: any = {
         isForMasterCV: true,
         $or: [
@@ -63,12 +63,12 @@ export async function cleanupGuestUsers(): Promise<number> {
       const hasMasterCVDraft = await TemporaryCVDraft.findOne(draftQuery);
       
       if (hasMasterCVDraft) {
-        console.log(`ℹ️ guestCleanupService - User ${user.email} (${userId}) has a master CV draft. Keeping.`);
+        console.log(`ℹ️ guestCleanupService - User ${user.email} (${userId}) has a profile CV draft. Keeping.`);
         continue;
       }
       
-      // If no master CV and no draft exists, delete this user
-      console.log(`🧹 guestCleanupService - User ${user.email} (${userId}) has no master CV/draft. Deleting.`);
+      // If no profile CV and no draft exists, delete this user
+      console.log(`🧹 guestCleanupService - User ${user.email} (${userId}) has no profile CV/draft. Deleting.`);
       await User.deleteOne({ _id: userId });
       deletedCount++;
     }

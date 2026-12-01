@@ -310,8 +310,8 @@ export default function FiltersBar({
               className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 hover:opacity-80 transition-opacity cursor-pointer"
               title={
                 autoApplyQuota.enabled
-                  ? `Auto-Apply Active (${autoApplyQuota.used}/${autoApplyQuota.limit}). Click to pause.`
-                  : `Auto-Apply Paused (${autoApplyQuota.used}/${autoApplyQuota.limit}). Click to activate.`
+                  ? `Auto-Apply Active (${autoApplyQuota.used}/${autoApplyQuota.limit}). A slot is used when the tailored CV / cover letter is generated, whether or not the form is submitted. Click to pause.`
+                  : `Auto-Apply Paused (${autoApplyQuota.used}/${autoApplyQuota.limit}). A slot is used when the tailored CV / cover letter is generated. Click to activate.`
               }
             >
               <Zap

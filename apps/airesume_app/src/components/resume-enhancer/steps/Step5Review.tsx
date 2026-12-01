@@ -752,7 +752,7 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
       }
     };
 
-    // Check if this is a master CV and if we should trigger the paywall
+    // Check if this is a profile CV and if we should trigger the paywall
     const isMasterCV = state.cvType === 'master';
     if (isMasterCV && (!userData || userData.currentPlanKey === 'free')) {
       openPaymentModal({

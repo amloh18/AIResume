@@ -18,7 +18,7 @@
  * can tell the user (and the logs) which JD keywords nobody has evidenced yet.
  *
  * The seed carries no free text on purpose. A prior CV may contain hand-edits
- * that are not backed by the Master CV; copying its sentences would smuggle
+ * that are not backed by the Profile CV; copying its sentences would smuggle
  * unverified claims into a brand-new document. Only keyword targets and evidence
  * pointers cross the boundary.
  */
@@ -152,7 +152,7 @@ export async function evaluateCvRefinement(params: {
   jobTargetProfile: JobTargetProfile;
   evidenceProfile: EvidenceProfile;
   gapAnalysis: GapAnalysis;
-  /** Master CV content — the authoritative source used to decide what is genuinely evidenced. */
+  /** Profile CV content — the authoritative source used to decide what is genuinely evidenced. */
   masterCvData?: any;
 }): Promise<CVReuseEvaluation> {
   const { userId, jobTargetProfile, gapAnalysis, masterCvData } = params;
@@ -271,7 +271,7 @@ export async function evaluateCvRefinement(params: {
     }
     if (stillMissingKeywords.length > 0) {
       notes.push(
-        `${stillMissingKeywords.length} job keywords are not evidenced anywhere yet — surface them only if the Master CV genuinely supports them.`
+        `${stillMissingKeywords.length} job keywords are not evidenced anywhere yet — surface them only if the Profile CV genuinely supports them.`
       );
     }
     if (roleSimilarity < 0.3) {

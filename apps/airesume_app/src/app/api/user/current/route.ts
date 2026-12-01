@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Check if user has a master CV
+    // Check if user has a profile CV
     const masterCVCount = await CV.countDocuments({
       userId: user._id,
       $or: [

@@ -249,6 +249,24 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
   const [seeding, setSeeding] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  /*
+    Direction is a TAB, not a server filter.
+
+    It used to be a `<select>` that refetched the list with `direction=…`, which made the
+    inbox/sent distinction a round trip and left the counts wrong (the list only ever held
+    the selected direction). The list is fetched once per filter and split on the client, so
+    switching between received and sent is instant and the tab counters are real.
+  */
+  const [directionTab, setDirectionTab] = useState<'all' | 'inbound' | 'outbound'>('all');
+
+  // Composing a brand-new message (a reply/forward happens inside a thread instead).
+  const [composing, setComposing] = useState(false);
+  const [composeTo, setComposeTo] = useState('');
+  const [composeSubject, setComposeSubject] = useState('');
+  const [composeBody, setComposeBody] = useState('');
+  const [composeSending, setComposeSending] = useState(false);
+  const [composeError, setComposeError] = useState<string | null>(null);
+
 
   // ── Session-cache keys ──────────────────────────────────────────────────
   // This panel unmounts whenever the user leaves the Comms tab, and each remount
@@ -301,7 +319,6 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
       setLoading(true);
       const params = new URLSearchParams();
       if (filter.jobId) params.set('jobId', filter.jobId);
-      if (filter.direction) params.set('direction', filter.direction);
       if (filter.classification) params.set('classification', filter.classification);
       if (filter.status) params.set('status', filter.status);
       params.set('limit', '100');
@@ -336,7 +353,7 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
     } finally {
       setLoading(false);
     }
-  }, [filter.jobId, filter.direction, filter.classification, filter.status, commsListKey]);
+  }, [filter.jobId, filter.classification, filter.status, commsListKey]);
 
   // Fetch jobs for filter dropdown (both tracker applications & jobs)
   const fetchJobs = useCallback(async () => {
@@ -608,18 +625,116 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
     }
   };
 
-  // Client-side search filtering
+  /** Direction counters for the tabs. */
+  const directionCounts = useMemo(() => {
+    let inbound = 0;
+    let outbound = 0;
+    for (const c of communications) {
+      if (c.direction === 'inbound') inbound += 1;
+      else outbound += 1;
+    }
+    return { all: communications.length, inbound, outbound };
+  }, [communications]);
+
+  const openCompose = useCallback(() => {
+    setComposing(true);
+    setSelectedComm(null);
+    setComposeError(null);
+  }, []);
+
+  const closeCompose = useCallback(() => {
+    setComposing(false);
+    setComposeError(null);
+  }, []);
+
+  const handleSendCompose = useCallback(async () => {
+    const to = composeTo
+      .split(/[,;\s]+/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+
+    if (to.length === 0) {
+      setComposeError('Add at least one recipient.');
+      return;
+    }
+
+    const invalid = to.find((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+    if (invalid) {
+      setComposeError(`"${invalid}" is not a valid email address.`);
+      return;
+    }
+    if (!composeSubject.trim()) {
+      setComposeError('Add a subject.');
+      return;
+    }
+    if (!composeBody.trim()) {
+      setComposeError('Write a message.');
+      return;
+    }
+
+    setComposeSending(true);
+    setComposeError(null);
+
+    try {
+      const res = await fetch('/api/communications/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to,
+          subject: composeSubject.trim(),
+          body: composeBody,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setComposeError(data?.error || 'Failed to send the email. Check the mail server settings.');
+        return;
+      }
+
+      setComposing(false);
+      setComposeTo('');
+      setComposeSubject('');
+      setComposeBody('');
+
+      await fetchCommunications();
+      await fetchUnreadCounts();
+      setDirectionTab('outbound');
+      setActionNotice({
+        type: 'success',
+        message: `Email sent from ${assignedEmail || 'your application address'}`,
+      });
+      setTimeout(() => setActionNotice(null), 4000);
+    } catch (error) {
+      console.error('Compose send error:', error);
+      setComposeError('Failed to send the email. Check your connection.');
+    } finally {
+      setComposeSending(false);
+    }
+  }, [
+    composeTo,
+    composeSubject,
+    composeBody,
+    assignedEmail,
+    fetchCommunications,
+    fetchUnreadCounts,
+  ]);
+
+  // Client-side search + direction filtering
   const filteredCommunications = useMemo(() => {
-    if (!searchQuery.trim()) return communications;
     const q = searchQuery.toLowerCase().trim();
-    return communications.filter(
-      (c) =>
+
+    return communications.filter((c) => {
+      if (directionTab !== 'all' && c.direction !== directionTab) return false;
+      if (!q) return true;
+      return Boolean(
         c.subject?.toLowerCase().includes(q) ||
-        c.senderEmail?.toLowerCase().includes(q) ||
-        c.senderName?.toLowerCase().includes(q) ||
-        c.bodySnippet?.toLowerCase().includes(q)
-    );
-  }, [communications, searchQuery]);
+          c.senderEmail?.toLowerCase().includes(q) ||
+          c.senderName?.toLowerCase().includes(q) ||
+          c.bodySnippet?.toLowerCase().includes(q)
+      );
+    });
+  }, [communications, searchQuery, directionTab]);
 
   // Classification summary count
   const classificationCounts = useMemo(() => {
@@ -906,6 +1021,16 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
             </button>
           )}
 
+          {/* Compose — a new message, not a reply to a thread */}
+          <button
+            onClick={openCompose}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#013f2e] dark:bg-[#36D39B] dark:text-gray-950 rounded-lg hover:bg-[#025c43] dark:hover:bg-[#2ec58f] transition-colors shadow-2xs"
+            title="Write a new email from your application address"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Compose</span>
+          </button>
+
           {/* Sync Button */}
           <button
             onClick={handleSync}
@@ -917,6 +1042,50 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
             <span>{syncing ? 'Syncing...' : 'Sync Inbox'}</span>
           </button>
         </div>
+      </div>
+
+      {/* 1b. Received / Sent tabs — the list is fetched once and split here, so switching
+          direction is instant and each tab shows how many messages it holds. */}
+      <div className="px-5 border-b border-gray-200 dark:border-white/10 bg-white dark:bg-[#121811] flex items-center gap-1 flex-shrink-0 overflow-x-auto">
+        {([
+          { id: 'all', label: 'All', count: directionCounts.all, Icon: Mail },
+          { id: 'inbound', label: 'Inbox', count: directionCounts.inbound, Icon: ArrowDownLeft },
+          { id: 'outbound', label: 'Sent', count: directionCounts.outbound, Icon: ArrowUpRight },
+        ] as const).map(({ id, label, count, Icon }) => {
+          const active = directionTab === id;
+          return (
+            <button
+              key={id}
+              onClick={() => setDirectionTab(id)}
+              aria-pressed={active}
+              className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap ${
+                active
+                  ? 'border-[#013f2e] dark:border-[#36D39B] text-[#013f2e] dark:text-[#36D39B]'
+                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{label}</span>
+              <span
+                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${
+                  active
+                    ? 'bg-[#013f2e]/10 dark:bg-[#36D39B]/15 text-[#013f2e] dark:text-[#36D39B]'
+                    : 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400'
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
+
+        <span className="ml-auto text-[11px] text-gray-400 dark:text-gray-500 pr-1 hidden sm:inline">
+          {directionTab === 'inbound'
+            ? 'Messages received by your application address'
+            : directionTab === 'outbound'
+              ? 'Messages sent from your application address'
+              : 'Both directions'}
+        </span>
       </div>
 
       {/* Notice Banner (if any) */}
@@ -985,19 +1154,6 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap text-xs shrink-0">
-          {/* Direction filter */}
-          <select
-            value={filter.direction || ''}
-            onChange={(e) =>
-              setFilter((prev) => ({ ...prev, direction: e.target.value || undefined }))
-            }
-            className="h-8 px-2.5 py-1 text-xs bg-gray-50 dark:bg-[#182216] border border-gray-200 dark:border-white/10 rounded-lg text-gray-700 dark:text-gray-300 focus:outline-none focus:border-[#013f2e] dark:focus:border-[#36D39B]"
-          >
-            <option value="">All directions</option>
-            <option value="inbound">Inbound (Received)</option>
-            <option value="outbound">Outbound (Sent)</option>
-          </select>
-
           {/* Classification filter */}
           <select
             value={filter.classification || ''}
@@ -1047,7 +1203,7 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
           )}
 
           {/* Reset Filters */}
-          {(filter.direction || filter.classification || filter.jobId || searchQuery) && (
+          {(directionTab !== 'all' || filter.classification || filter.jobId || searchQuery) && (
             <button
               onClick={() => {
                 setFilter({});
@@ -1072,7 +1228,7 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
             message swaps the list out for the reading pane, and Back swaps it back. */}
         <div
           className={`${
-            selectedComm ? 'hidden sm:flex' : 'flex'
+            selectedComm || composing ? 'hidden sm:flex' : 'flex'
           } w-full sm:w-[320px] lg:w-[360px] xl:w-[400px] flex-shrink-0 flex-col border-r border-gray-200 dark:border-white/10 overflow-y-auto`}
         >
           {loading ? (
@@ -1103,18 +1259,18 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
                 <Inbox className="w-8 h-8" />
               </div>
               <h4 className="text-base font-semibold text-gray-900 dark:text-white mb-1.5">
-                {searchQuery || filter.direction || filter.classification || filter.jobId
+                {searchQuery || directionTab !== 'all' || filter.classification || filter.jobId
                   ? 'No matching communications found'
                   : 'No communications yet'}
               </h4>
               <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm mb-6 leading-relaxed">
-                {searchQuery || filter.direction || filter.classification || filter.jobId
+                {searchQuery || directionTab !== 'all' || filter.classification || filter.jobId
                   ? 'Try clearing your search query or relaxing your filter selection.'
                   : 'When you submit applications or recruiters follow up, interview invites and application updates will sync automatically to your communications inbox.'}
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-2.5">
-                {searchQuery || filter.direction || filter.classification || filter.jobId ? (
+                {searchQuery || directionTab !== 'all' || filter.classification || filter.jobId ? (
                   <button
                     onClick={() => {
                       setSearchQuery('');
@@ -1182,7 +1338,7 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
             shrink below its content width, and a long unbroken subject would push the pane wide. */}
         <div
           className={`${
-            selectedComm ? 'flex' : 'hidden sm:flex'
+            selectedComm || composing ? 'flex' : 'hidden sm:flex'
           } flex-1 min-w-0 flex-col bg-white dark:bg-[#121811] overflow-hidden`}
         >
           {loading ? (
@@ -1204,6 +1360,21 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
                 <div className="w-2/3 h-3.5 rounded bg-gray-200 dark:bg-white/10" />
               </div>
             </div>
+          ) : composing ? (
+            /* New message */
+            <ComposePanel
+              from={assignedEmail || ''}
+              to={composeTo}
+              subject={composeSubject}
+              body={composeBody}
+              error={composeError}
+              sending={composeSending}
+              onChangeTo={setComposeTo}
+              onChangeSubject={setComposeSubject}
+              onChangeBody={setComposeBody}
+              onSend={handleSendCompose}
+              onClose={closeCompose}
+            />
           ) : selectedComm ? (
             /* Selected Email View */
             <EmailDetail
@@ -1375,6 +1546,20 @@ function EmailRow({
             <span className={`${CHIP_INLINE} ${CHIP_TONES[config.tone]} font-medium`}>
               <Icon className="w-2.5 h-2.5" />
               <span>{config.label}</span>
+            </span>
+
+            {/* Direction in words as well as the corner badge — a colour and an arrow alone
+                is easy to misread when scanning a mixed inbox/sent list. */}
+            <span
+              className={`${CHIP_INLINE} ${isInbound ? CHIP_TONES.emerald : CHIP_TONES.blue} font-medium`}
+              title={
+                isInbound
+                  ? 'Received by your application address'
+                  : 'Sent from your application address'
+              }
+            >
+              <DirectionIcon className="w-2.5 h-2.5" />
+              <span>{isInbound ? 'Received' : 'Sent'}</span>
             </span>
 
             {threadCount && threadCount > 1 ? (
@@ -2497,5 +2682,152 @@ function SenderAvatar({
     >
       {initialsOf(seed)}
     </span>
+  );
+}
+
+// ============================================================================
+// Compose Panel — a brand-new outbound message
+// ============================================================================
+//
+// The comms page could only reply to or forward something that already existed: there was no
+// way to write to a recruiter first, and no way to start a thread with a new address. This is
+// the missing "new email" surface. It posts to the same `/api/communications/send` endpoint the
+// reply box uses, so the message is delivered through the user's assigned application mailbox
+// and recorded as an outbound Communication (visible under the "Sent" tab).
+
+function ComposePanel({
+  from,
+  to,
+  subject,
+  body,
+  error,
+  sending,
+  onChangeTo,
+  onChangeSubject,
+  onChangeBody,
+  onSend,
+  onClose,
+}: {
+  from: string;
+  to: string;
+  subject: string;
+  body: string;
+  error: string | null;
+  sending: boolean;
+  onChangeTo: (value: string) => void;
+  onChangeSubject: (value: string) => void;
+  onChangeBody: (value: string) => void;
+  onSend: () => void;
+  onClose: () => void;
+}) {
+  const inputClass =
+    'w-full px-3 py-2 text-xs bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:border-[#013f2e] dark:focus:border-[#36D39B] transition-colors';
+
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      <div className="px-5 py-3 border-b border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-white/[0.02] flex items-center justify-between flex-shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 flex items-center justify-center text-[#013f2e] dark:text-[#36D39B]">
+            <Send className="w-3.5 h-3.5" />
+          </div>
+          <h4 className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+            New message
+          </h4>
+        </div>
+        <button
+          onClick={onClose}
+          className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
+          title="Close composer"
+          aria-label="Close composer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3">
+        <div className="text-[11px] text-gray-500 dark:text-gray-400">
+          From{' '}
+          <span className="font-mono text-gray-900 dark:text-white">
+            {from || 'no application address assigned'}
+          </span>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-medium text-gray-600 dark:text-gray-300 mb-1">
+            To
+          </label>
+          <input
+            type="text"
+            value={to}
+            onChange={(e) => onChangeTo(e.target.value)}
+            placeholder="recruiter@company.com, another@company.com"
+            className={inputClass}
+            autoFocus
+          />
+          <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1">
+            Separate multiple addresses with commas.
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-medium text-gray-600 dark:text-gray-300 mb-1">
+            Subject
+          </label>
+          <input
+            type="text"
+            value={subject}
+            onChange={(e) => onChangeSubject(e.target.value)}
+            placeholder="Application for the Senior Engineer role"
+            className={inputClass}
+          />
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-medium text-gray-600 dark:text-gray-300 mb-1">
+            Message
+          </label>
+          <textarea
+            value={body}
+            onChange={(e) => onChangeBody(e.target.value)}
+            rows={14}
+            placeholder={'Hi,\n\nI am writing about…'}
+            className={`${inputClass} resize-y leading-relaxed min-h-[220px]`}
+          />
+        </div>
+
+        {error && (
+          <div className="p-3 rounded-lg text-xs flex items-center gap-2 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="px-5 py-3 border-t border-gray-200 dark:border-white/10 flex items-center justify-between gap-3 flex-shrink-0">
+        <span className="text-[11px] text-gray-400 dark:text-gray-500 hidden sm:block">
+          Sent from your application address and saved under Sent.
+        </span>
+        <div className="flex items-center gap-2 ml-auto">
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-white/10 rounded-lg hover:bg-gray-200 dark:hover:bg-white/20 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onSend}
+            disabled={sending}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#013f2e] dark:bg-[#36D39B] dark:text-gray-950 rounded-lg hover:bg-[#025c43] dark:hover:bg-[#2ec58f] transition-colors disabled:opacity-60"
+          >
+            {sending ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Send className="w-3.5 h-3.5" />
+            )}
+            <span>{sending ? 'Sending…' : 'Send'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

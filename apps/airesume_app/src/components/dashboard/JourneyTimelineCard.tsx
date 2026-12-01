@@ -263,7 +263,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
   React.useEffect(() => {
     const loadUserDocuments = async () => {
       try {
-        // Use the same userId resolution logic as master CV onboarding
+        // Use the same userId resolution logic as profile CV onboarding
         const sessionUserId = session?.user?.id;
         if (!sessionUserId) {
           console.log('❌ JourneyTimelineCard - No session user ID available');
@@ -303,7 +303,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
             // CVs loaded successfully
             setUserCVs(cvs);
 
-            // Check if master CV exists
+            // Check if profile CV exists
             const masterCVExists = cvs.some((cv: CV) => {
               const isMasterAtRoot = cv.isMaster === true;
               const isMasterInMetadata = cv.metadata?.isMaster === true;
@@ -312,7 +312,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
             });
             setHasMasterCV(masterCVExists);
 
-            // Filter freestanding CVs (not master CVs and not linked to other journeys)
+            // Filter freestanding CVs (not profile CVs and not linked to other journeys)
             const freestanding = cvs.filter((cv: CV) => {
               const isMasterAtRoot = cv.isMaster === true;
               const isMasterInMetadata = cv.metadata?.isMaster === true;
@@ -337,7 +337,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                 console.log('❌ JourneyTimelineCard - CV not found in user CVs list');
                 setLinkedCV(null);
                 setCvNotFound(true);
-                // Don't show toast - will auto-recreate from master CV
+                // Don't show toast - will auto-recreate from profile CV
               }
             }
           }
@@ -392,7 +392,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
       } else {
         setLinkedCV(null);
         setCvNotFound(true);
-        // Don't show toast - will auto-recreate from master CV
+        // Don't show toast - will auto-recreate from profile CV
       }
     } else if (journey.cvId && userCVs.length === 0) {
       // If we have a CV ID but no CVs loaded yet, try to fetch the specific CV
@@ -410,13 +410,13 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
             console.log('❌ JourneyTimelineCard - CV not found (404)');
             setLinkedCV(null);
             setCvNotFound(true);
-            // Don't show toast - will auto-recreate from master CV
+            // Don't show toast - will auto-recreate from profile CV
           }
         } catch (error) {
           console.error('❌ JourneyTimelineCard - Error fetching specific CV:', error);
           setLinkedCV(null);
           setCvNotFound(true);
-          // Don't show toast - will auto-recreate from master CV
+          // Don't show toast - will auto-recreate from profile CV
         }
       };
       fetchSpecificCV();
@@ -443,11 +443,11 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
     }
   }, [journey.coverLetterId, userCoverLetters]);
 
-  // Auto-recreate CV from master CV when CV is not found
+  // Auto-recreate CV from profile CV when CV is not found
   React.useEffect(() => {
     // Only recreate if:
     // 1. CV ID exists but CV is not found
-    // 2. Master CV is available
+    // 2. Profile CV is available
     // 3. Haven't attempted recreate yet
     // 4. Not currently recreating
     // 5. Journey is active
@@ -463,10 +463,10 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
       hasAttemptedRecreateFromMaster.current = true;
       setIsRecreatingFromMaster(true);
 
-      // Auto-duplicate master CV to recreate the missing CV
+      // Auto-duplicate profile CV to recreate the missing CV
       const recreateFromMaster = async () => {
         try {
-          // Find the master CV
+          // Find the profile CV
           const masterCV = userCVs.find(cv =>
             (() => {
               const isMasterAtRoot = cv.isMaster === true;
@@ -1100,7 +1100,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
 
   const handleDuplicateMasterCV = async () => {
     try {
-      console.log('🔍 JourneyTimelineCard - Duplicating master CV for CV change');
+      console.log('🔍 JourneyTimelineCard - Duplicating profile CV for CV change');
 
       // Check if we have a valid user ID
       if (!mongoDBUserId) {
@@ -1109,7 +1109,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
         return;
       }
 
-      // Find the master CV
+      // Find the profile CV
       const masterCV = userCVs.find(cv =>
         (() => {
           const isMasterAtRoot = cv.isMaster === true;
@@ -1119,7 +1119,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
         })()
       );
       if (!masterCV) {
-        toast.error('No master CV found. Please create a master CV first.');
+        toast.error('No profile CV found. Please create a profile CV first.');
         return;
       }
 
@@ -1166,7 +1166,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
 
       if (response.ok) {
         const result = await response.json();
-        console.log('✅ JourneyTimelineCard - Master CV duplicated successfully:', result);
+        console.log('✅ JourneyTimelineCard - Profile CV duplicated successfully:', result);
 
         if (result.data?.cv?.id || result.cvId) {
           const duplicatedCVId = result.data?.cv?.id || result.cvId;
@@ -1217,7 +1217,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
             }
 
             setShowCVSelector(false);
-            toast.success('Master CV duplicated and linked to journey!');
+            toast.success('Profile CV duplicated and linked to journey!');
 
             // Reset and fetch ATS score with a small delay to ensure CV data is fully processed
             setAtsScore(null);
@@ -1244,12 +1244,12 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
         }
       } else {
         const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-        const errorMessage = errorData.error || errorData.message || 'Failed to duplicate master CV';
+        const errorMessage = errorData.error || errorData.message || 'Failed to duplicate profile CV';
         toast.error(errorMessage);
       }
     } catch (error) {
-      console.error('❌ JourneyTimelineCard - Error duplicating master CV:', error);
-      toast.error('Failed to duplicate master CV. Please try again.');
+      console.error('❌ JourneyTimelineCard - Error duplicating profile CV:', error);
+      toast.error('Failed to duplicate profile CV. Please try again.');
     }
   };
 
@@ -2545,9 +2545,9 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                         </div>
                       ) : cvNotFound && !hasMasterCV ? (
                         <div className="space-y-2">
-                          <p className="text-small text-yellow-400 font-medium">No Master CV Available</p>
+                          <p className="text-small text-yellow-400 font-medium">No Profile CV Available</p>
                           <p className="text-small text-gray-600 dark:text-gray-400">
-                            You need to create a master CV first before creating job-specific CVs.
+                            You need to create a profile CV first before creating job-specific CVs.
                           </p>
                           <motion.button
                             onClick={() => router.push('/editor')}
@@ -2556,7 +2556,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                             whileTap={{ scale: 0.98 }}
                           >
                             <Plus className="h-3 w-3" />
-                            Create Master CV
+                            Create Profile CV
                           </motion.button>
                         </div>
                       ) : cvNotFound ? (
@@ -2652,9 +2652,9 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                     </div>
                   ) : !hasMasterCV ? (
                     <div className="space-y-2">
-                      <p className="text-small text-yellow-400 font-medium">No Master CV Available</p>
+                      <p className="text-small text-yellow-400 font-medium">No Profile CV Available</p>
                       <p className="text-small text-gray-600 dark:text-gray-400">
-                        You need to create a master CV first before creating job-specific CVs.
+                        You need to create a profile CV first before creating job-specific CVs.
                       </p>
                       <motion.button
                         onClick={() => router.push('/editor')}
@@ -2663,7 +2663,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                         whileTap={{ scale: 0.98 }}
                       >
                         <Plus className="h-3 w-3" />
-                        Create Master CV
+                        Create Profile CV
                       </motion.button>
                     </div>
                   ) : (
@@ -3340,7 +3340,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
               </button>
             </div>
             <div className="space-y-2 max-h-40 overflow-y-auto">
-              {/* Duplicate Master CV Option */}
+              {/* Duplicate Profile CV Option */}
               {(() => {
                 const hasMasterCV = userCVs.some(cv =>
                   (() => {
@@ -3359,8 +3359,8 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                     <div className="flex items-center gap-2">
                       <Copy className="h-4 w-4 text-blue-400" />
                       <div>
-                        <p className="text-small font-medium text-blue-400">Duplicate Master CV</p>
-                        <p className="text-small text-blue-300">Create a copy of your master CV</p>
+                        <p className="text-small font-medium text-blue-400">Duplicate Profile CV</p>
+                        <p className="text-small text-blue-300">Create a copy of your profile CV</p>
                       </div>
                     </div>
                   </motion.button>
@@ -3382,7 +3382,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                             const isMasterInMetadata = cv.metadata?.isMaster === true;
                             const isMasterInMetadataString = cv.metadata?.isMaster === 'true';
                             return isMasterAtRoot || isMasterInMetadata || isMasterInMetadataString;
-                          })() && <span className="text-yellow-400">(Master)</span>}
+                          })() && <span className="text-yellow-400">(Profile)</span>}
                         </p>
                         <p className="text-small text-white/60">
                           {cv.status} • {new Date(cv.lastModified).toLocaleDateString()} • Click to duplicate
@@ -3396,7 +3396,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                 ))
               ) : (
                 <div className="p-3 text-center text-white/60 text-small">
-                  No freestanding CVs available. Create a new CV or duplicate your master CV.
+                  No freestanding CVs available. Create a new CV or duplicate your profile CV.
                 </div>
               )}
             </div>
@@ -3481,7 +3481,7 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
 
             {userCVs.length > 0 ? (
               <div className="space-y-2 max-h-48 overflow-y-auto">
-                {/* Duplicate Master CV Option */}
+                {/* Duplicate Profile CV Option */}
                 {(() => {
                   const hasMasterCV = userCVs.some(cv =>
                     (() => {
@@ -3500,14 +3500,14 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                       <div className="flex items-center gap-2">
                         <Copy className="h-4 w-4 text-blue-400" />
                         <div>
-                          <h5 className="font-medium text-blue-300">Duplicate Master CV</h5>
-                          <p className="text-small text-blue-200">Create a copy of your master CV for this journey</p>
+                          <h5 className="font-medium text-blue-300">Duplicate Profile CV</h5>
+                          <p className="text-small text-blue-200">Create a copy of your profile CV for this journey</p>
                         </div>
                       </div>
                     </motion.button>
                   )}
 
-                {/* Regular CVs (excluding master CVs) */}
+                {/* Regular CVs (excluding profile CVs) */}
                 {userCVs
                   .filter(cv =>
                     !(() => {

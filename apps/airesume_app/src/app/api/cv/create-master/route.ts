@@ -27,8 +27,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    // CRITICAL FIX: Check if Master CV already exists - prevent duplicate creation
-    // Master CV should only be created via ai-career-report convert-to-master endpoint
+    // CRITICAL FIX: Check if Profile CV already exists - prevent duplicate creation
+    // Profile CV should only be created via ai-career-report convert-to-master endpoint
     const existingMasterCV = await CV.findOne({
       userId: user._id,
       $or: [
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (existingMasterCV) {
-      // Update existing master CV instead of creating new one
+      // Update existing profile CV instead of creating new one
       existingMasterCV.cvData = cvData;
       existingMasterCV.markModified('cvData');
       existingMasterCV.metadata = {
@@ -57,17 +57,17 @@ export async function POST(request: NextRequest) {
           title: existingMasterCV.title,
           isMaster: existingMasterCV.metadata.isMaster
         },
-        message: 'Master CV updated successfully'
+        message: 'Profile CV updated successfully'
       });
     }
 
-    // Create Master CV
+    // Create Profile CV
     const masterCV = new CV({
       userId: user._id,
-      title: 'Master CV',
+      title: 'Profile CV',
       cvData,
-      journeyId: null, // Master CV is not tied to any specific journey
-      cvType: 'master', // Master CV type
+      journeyId: null, // Profile CV is not tied to any specific journey
+      cvType: 'master', // Profile CV type
       templateId: 'default', // Use default template
       status: 'draft',
       metadata: {
@@ -103,9 +103,9 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    console.error('Error creating master CV:', error);
+    console.error('Error creating profile CV:', error);
     return NextResponse.json(
-      { error: 'Failed to create master CV' },
+      { error: 'Failed to create profile CV' },
       { status: 500 }
     );
   }

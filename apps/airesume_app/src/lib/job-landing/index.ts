@@ -1,7 +1,7 @@
 /**
  * Job-Landing Document Engine
  *
- * Structured intelligence layer between Master CV and generated documents.
+ * Structured intelligence layer between Profile CV and generated documents.
  *
  * Usage:
  *   import { buildGenerationContext, summarizeGenerationContext } from '@/lib/job-landing';

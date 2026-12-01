@@ -55,12 +55,12 @@ export async function GET(request: NextRequest) {
       
       if (log.action === 'cv_updated' || log.action === 'updated' && resourceType === 'cv') {
         const cvType = log.metadata?.cvType || 'CV';
-        const typeLabel = cvType === 'master' ? 'Master CV' : cvType === 'journey' ? 'Journey CV' : 'Standalone CV';
+        const typeLabel = cvType === 'master' ? 'Profile CV' : cvType === 'journey' ? 'Journey CV' : 'Standalone CV';
         message = `Updated ${typeLabel}: ${resourceName || 'Untitled'}`;
         type = 'cv_updated';
       } else if (log.action === 'cv_created' || log.action === 'created' && resourceType === 'cv') {
         const cvType = log.metadata?.cvType || 'CV';
-        const typeLabel = cvType === 'master' ? 'Master CV' : cvType === 'journey' ? 'Journey CV' : 'Standalone CV';
+        const typeLabel = cvType === 'master' ? 'Profile CV' : cvType === 'journey' ? 'Journey CV' : 'Standalone CV';
         message = `Created ${typeLabel}: ${resourceName || 'Untitled'}`;
         type = 'cv_updated';
       } else if (log.action === 'applied' || resourceType === 'job') {

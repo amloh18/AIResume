@@ -4,6 +4,7 @@ import CV, { ICV } from '@/models/CV';
 import { BaseRepository } from './base-repository';
 import { FilterQuery, ClientSession } from 'mongoose';
 import mongoose from 'mongoose';
+import { masterCVFilter } from '@/lib/cv/master-cv';
 
 /**
  * CV Repository
@@ -51,14 +52,11 @@ export class CVRepository extends BaseRepository<ICV> {
   }
 
   /**
-   * Get user's master CV
+   * Get user's profile CV
    */
   async findMasterCV(userId: string): Promise<ICV | null> {
     return this.findOne(
-      {
-        userId,
-        'metadata.isMaster': true,
-      } as FilterQuery<ICV>,
+      masterCVFilter({ userId }) as FilterQuery<ICV>,
       { lean: true }
     );
   }
@@ -69,7 +67,7 @@ export class CVRepository extends BaseRepository<ICV> {
    */
   async setMasterCV(cvId: string, userId: string): Promise<ICV> {
     return this.withTransaction(async (session) => {
-      // First, unset any existing master CV for this user
+      // First, unset any existing profile CV for this user
       await this.updateMany(
         {
           userId,

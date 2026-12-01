@@ -162,7 +162,7 @@ export function getTemplateAtsProfile(templateId?: string | null): TemplateAtsPr
 /**
  * Decide which template an auto-generated Journey CV should use.
  *
- * Keeps the Master CV's template when it is already ATS-safe. Otherwise pins
+ * Keeps the Profile CV's template when it is already ATS-safe. Otherwise pins
  * to the ATS-safe default so generated documents are never structurally
  * unparseable, and reports what was overridden for auditability.
  */

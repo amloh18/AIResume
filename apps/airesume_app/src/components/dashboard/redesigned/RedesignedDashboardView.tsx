@@ -659,7 +659,7 @@ function MyCvsPanel() {
             No CVs yet
           </h4>
           <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm mx-auto">
-            Create your first master CV to start matching and applying to jobs.
+            Create your first profile CV to start matching and applying to jobs.
           </p>
         </div>
       ) : (
@@ -1410,7 +1410,7 @@ function ContinuePanel() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Profile Analytics (Master CV)                                       */
+/* Profile Analytics (Profile CV)                                       */
 /* ------------------------------------------------------------------ */
 
 function ProfileAnalyticsPanel() {
@@ -1511,7 +1511,7 @@ function ProfileAnalyticsPanel() {
         title="Profile Analytics"
         actions={
           <span className={`${CHIP_INLINE} ${CHIP_TONES.green} font-black uppercase tracking-wider`}>
-            Master Profile
+            Profile CV
           </span>
         }
       >
@@ -1693,7 +1693,7 @@ export default function RedesignedDashboardView({ hideGreeting = false }: { hide
         </div>
       )}
 
-      {/* Journey CV onboarding checklist — hides permanently once the master CV
+      {/* Journey CV onboarding checklist — hides permanently once the profile CV
           reaches a good enough score */}
       <OnboardingChecklistWidget />
 

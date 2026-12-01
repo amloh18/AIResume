@@ -45,8 +45,9 @@ export interface CoverLetterDesignProps {
  * The letter has exactly two of these — the header and the body — so this is the
  * direct analogue of a CV section, and it deliberately reuses the CV's
  * `SECTION_FRAME_INSET_*` values and its frame treatment: a faint dashed lime
- * outline on hover of an unselected unit ("clickable object"), and ONE solid
- * lime frame with the same halo once selected. The blur/dim of everything else
+ * outline on hover of an unselected unit ("clickable object"), and ONE
+ * hairline solid lime frame once selected — same weight as the tool rails, no
+ * halo, so the letter itself stays the loudest thing on the page. The blur/dim of everything else
  * is the `.cl-has-selection` rule below, which mirrors `.cv-has-selection`.
  *
  * The unit also carries `data-block-id` / `data-selected`, which is what lets
@@ -88,9 +89,9 @@ const CanvasSectionWrapper: React.FC<CanvasSectionWrapperProps> = ({
           border onto the text. An inline max-width outranks that rule. */}
       <div
         data-unit-frame={selected ? 'selected' : 'hover'}
-        className={`pointer-events-none absolute rounded-lg transition-all duration-200 ${
+        className={`pointer-events-none absolute rounded-lg transition-[border-color,opacity] duration-150 ease-out ${
           selected
-            ? 'z-20 border-2 border-[#84cc16] shadow-[0_0_0_4px_rgba(132,204,22,0.20),0_12px_32px_rgba(0,0,0,0.16)]'
+            ? 'z-20 border border-[#84cc16]'
             : 'z-[-1] border border-dashed border-transparent bg-[#84cc16]/[0.05] opacity-0 group-hover/inner:opacity-100 group-hover/inner:border-[#84cc16]'
         }`}
         style={{

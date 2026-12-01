@@ -63,6 +63,26 @@ const CardNav = ({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [hoveredLink, setHoveredLink] = useState<string | null>(null);
   const [isVisible, setIsVisible] = useState(true);
+  const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelCloseSubmenu = () => {
+    if (closeTimeoutRef.current) {
+      clearTimeout(closeTimeoutRef.current);
+      closeTimeoutRef.current = null;
+    }
+  };
+
+  const openSubmenu = (label: string) => {
+    cancelCloseSubmenu();
+    setHoveredLink(label);
+  };
+
+  const scheduleCloseSubmenu = () => {
+    cancelCloseSubmenu();
+    closeTimeoutRef.current = setTimeout(() => {
+      setHoveredLink(null);
+    }, 150);
+  };
   const [mounted, setMounted] = useState(false);
   const lastScrollYRef = useRef(0);
   const navRef = useRef<HTMLElement>(null);
@@ -175,7 +195,12 @@ const CardNav = ({
   return (
     <>
       <div className={`card-nav-container ${className} ${withBanner ? 'with-banner' : ''} ${isAnySubmenuOpen ? 'submenu-open' : ''} ${hoveredLink ? `submenu-${hoveredLink.toLowerCase().replace(/\s+/g, '-')}` : ''} ${!isVisible && !isMobileMenuOpen ? 'nav-hidden' : ''}`}>
-      <nav ref={navRef} className="card-nav">
+      <nav
+        ref={navRef}
+        className="card-nav"
+        onMouseEnter={cancelCloseSubmenu}
+        onMouseLeave={scheduleCloseSubmenu}
+      >
         <div className="card-nav-content">
            <button 
             className="logo-container"
@@ -188,7 +213,7 @@ const CardNav = ({
             </div>
           </button>
 
-          <div className="nav-links" onMouseLeave={() => setHoveredLink(null)}>
+          <div className="nav-links">
             {links.map((link, index) => {
               const hasSubmenu = link.submenu && link.submenu.length > 0;
               const isHovered = hoveredLink === link.label;
@@ -197,7 +222,13 @@ const CardNav = ({
                 <div
                   key={`${link.label}-${index}`}
                   className={`nav-link-wrapper ${hasSubmenu ? 'has-submenu' : ''} ${isHovered ? 'hovered' : ''}`}
-                  onMouseEnter={() => hasSubmenu && setHoveredLink(link.label)}
+                  onMouseEnter={() => {
+                    if (hasSubmenu) {
+                      openSubmenu(link.label);
+                    } else {
+                      cancelCloseSubmenu();
+                    }
+                  }}
                 >
                   <button
                     className="nav-link"

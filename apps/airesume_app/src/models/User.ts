@@ -62,6 +62,15 @@ export interface IUser extends Document {
   userRole?: 'Student' | 'Professional' | 'Recruiter';
   isEmailVerified: boolean;
   stalwartEmail?: string;
+  /**
+   * Behaviour of the assigned application mailbox (`stalwartEmail`).
+   * `autoReply` sends one factual acknowledgement to employer mail that matched an
+   * application; it is opt-out, and never answers rejections, offers or no-reply
+   * senders (see lib/services/applicationAutoReplyService).
+   */
+  applicationEmail?: {
+    autoReply?: boolean;
+  };
   passkeys?: IUserPasskey[];
 
   // Guest support
@@ -378,6 +387,9 @@ const userSchema = new Schema<IUser>({
     sparse: true,
     lowercase: true,
     trim: true
+  },
+  applicationEmail: {
+    autoReply: { type: Boolean, default: true },
   },
   password: {
     type: String,

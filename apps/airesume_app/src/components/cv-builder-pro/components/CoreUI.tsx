@@ -46,8 +46,8 @@ export const SECTION_FRAME_INSET_Y = 6;
 export const TOOLRAIL_HEIGHT_PX = 36;
 /**
  * Clearance between the bar and the top edge of the section it acts on. Has to
- * clear the section frame's outward expansion (see SECTION_FRAME_INSET_*) plus
- * the 4px halo on that frame, or the bar reads as a second border on it.
+ * clear the section frame's outward expansion (see SECTION_FRAME_INSET_*), or
+ * the bar reads as a second border on it.
  */
 export const TOOLRAIL_GAP_PX = 14;
 /** Smallest distance kept between the bar and the edge of the visible canvas. */
@@ -340,6 +340,17 @@ export const EditableField = ({ data: explicitData, path, multiline, onChange: e
       const blurredNode = contentRef.current;
       window.setTimeout(() => {
         const activeElement = document.activeElement as HTMLElement | null;
+        /* Clicking a tool-rail button is not "leaving the field".
+         *
+         * The rail's format group (bold, list, alignment) is rendered because the
+         * field is focused. Without this guard the button took focus, the blur timer
+         * fired 120ms later, `focusNode` was cleared and the group unmounted MID-CLICK
+         * — the rail visibly collapsed to its section-only width right after pressing
+         * the bullet-list button. Keeping the field recorded for as long as focus is
+         * inside a rail also keeps the caret selection alive, which is what
+         * `execCommand` formats. */
+        const activeInRail = activeElement?.closest?.('[data-canvas-toolrail], [data-section-rail]');
+        if (activeInRail) return;
         const activeEditable = activeElement?.closest?.('[contenteditable="true"]');
         if (!activeEditable || activeEditable === blurredNode) {
           setFocusedRef(null);
@@ -826,13 +837,29 @@ export const EditableField = ({ data: explicitData, path, multiline, onChange: e
     return (
       <div
         data-canvas-toolrail
-        className={`no-print absolute z-[120] flex justify-center pointer-events-none ${pos ? '' : 'invisible'}`}
+        className={`no-print absolute z-[120] flex justify-center pointer-events-none transition-opacity duration-150 ease-out ${pos ? 'opacity-100' : 'invisible opacity-0'}`}
         // Position is always applied — even while hidden — so the (invisible) bar
         // sits at the content origin instead of its static position after the
         // page, where it would add phantom scroll height to the canvas.
         style={{ top: pos?.top ?? 0, left: pos?.left ?? 0 }}
       >
-        <div ref={barRef} className={`pointer-events-auto flex flex-row items-center gap-0.5 h-9 pl-1.5 pr-1.5 ${TOOLRAIL_SURFACE}`}>
+        <div
+          ref={barRef}
+          /* Rail buttons must not steal the caret.
+           *
+           * `preventDefault` on click is too late: focus (and the text selection the
+           * command acts on) moves on mousedown. Holding the default here means Bold,
+           * Bullet List and the align buttons format the text the user had selected, and
+           * the format group never blanks out from under the button that was pressed.
+           * Real inputs inside the rail (none today, but a picker could be added) are
+           * excluded so they still take focus normally. */
+          onMouseDown={(event) => {
+            const target = event.target as HTMLElement | null;
+            if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+            event.preventDefault();
+          }}
+          className={`pointer-events-auto flex flex-row items-center gap-0.5 h-9 pl-1.5 pr-1.5 ${TOOLRAIL_SURFACE}`}
+        >
           {/* AI — one entry point for the AI menu. Hidden in focus mode (when a section
               is selected or focused) because the bottom Mori AI navigation bar is kept active
               directly below the section. */}
@@ -1459,7 +1486,13 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
         data-selected={isSelected ? 'true' : 'false'}
         className={`relative group/snippet cv-section-wrapper ${showDropLine ? 'mt-10' : 'mt-0'} ${moriHoverClass} ${isSelected ? 'z-[60]' : ''}`}
         data-json-section={SNIPPET_CATEGORY_JSON_PATH[SnippetComponent.category] || ''}
-        style={isHeader ? {} : { marginBottom: isLastSnippetInZone ? 0 : 'var(--cv-section-gap, 16px)' }}
+        /* The header used to be excluded from the section gap, which is why the space
+           between the name/contact block and the first section (usually Summary, which
+           follows the header directly) stayed at zero however large `sectionGap` was set.
+           The gap is what separates sections; the header is a section here. It keeps the
+           gap unless it is the last block, same as every other section — and the same as
+           the read-only/PDF renderer, which never special-cased it. */
+        style={{ marginBottom: isLastSnippetInZone ? 0 : 'var(--cv-section-gap, 16px)' }}
         onMouseDown={() => {
           const jsonPath = SNIPPET_CATEGORY_JSON_PATH[SnippetComponent.category];
           if (jsonPath) ctx?.setFocusedJsonPath?.(jsonPath);
@@ -1480,8 +1513,11 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
             {!readOnly && (
               /* Section frame — ONE frame, never two. On HOVER of an unselected
                  section it is a faint dashed lime outline ("clickable object");
-                 once SELECTED it is the single solid lime frame with a soft halo
-                 and lift. The round corner handles that used to ride this edge
+                 once SELECTED it is ONE hairline solid lime frame — 1px, no halo,
+                 no lift, the same weight as the tool rails — so the selection
+                 reads as an outline drawn around the section rather than as a
+                 second, heavier box competing with the CV itself. The round
+                 corner handles that used to ride this edge
                  are gone: three 8px lime-bordered dots down the section's edge
                  read as extra borders rather than as handles. The other half of
                  the selected state is the `cv-has-selection` rule in
@@ -1490,9 +1526,9 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
                  focused field from adding a second lime box inside this one. */
               <div
                 data-section-frame={isSelected ? 'selected' : 'hover'}
-                className={`pointer-events-none absolute rounded-lg transition-all duration-200 ${
+                className={`pointer-events-none absolute rounded-lg transition-[border-color,opacity] duration-150 ease-out ${
                   isSelected
-                    ? 'z-20 border-2 border-[#84cc16] shadow-[0_0_0_4px_rgba(132,204,22,0.20),0_12px_32px_rgba(0,0,0,0.16)]'
+                    ? 'z-20 border border-[#84cc16]'
                     : 'z-[-1] border border-dashed border-transparent bg-[#84cc16]/[0.05] opacity-0 group-hover/inner:opacity-100 group-hover/inner:border-[#84cc16]'
                 }`}
                 // Outward, per SECTION_FRAME_INSET_* — see the note there. The
@@ -1531,10 +1567,21 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
                 it directly adds an entry to this section.
               */
               <div
+                /* Revealed by SELECTION, not by hover.
+                 *
+                 * On hover this 22px line sat on the section's bottom edge — directly
+                 * over the boundary strip that adds a section — and, being inside the
+                 * hovered section (z-150), it caught the pointer first. Anyone reaching
+                 * for "add section here" got "add an experience entry" instead. Two
+                 * identical green + affordances 10px apart cannot both own that edge, so
+                 * the boundary belongs to the section strip (the structural action) and
+                 * the entry line appears once the user has selected the section they
+                 * want to extend. Selecting a section is also the moment "add entry"
+                 * makes sense — you pick the section, then add to it. */
                 className={`no-print grid transition-all duration-200 ease-out ${
                   isSelected
                     ? 'grid-rows-[1fr] opacity-100 pt-2.5 pointer-events-auto'
-                    : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none group-hover/inner:grid-rows-[1fr] group-hover/inner:opacity-100 group-hover/inner:pt-2.5 group-hover/inner:pointer-events-auto'
+                    : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
                 }`}
               >
                 <div className="overflow-hidden min-h-0 py-1">
@@ -1641,7 +1688,33 @@ export const InsertSnippetHandle = ({
     <div
       ref={containerRef}
       data-add-section-handle
-      className={`${open ? 'z-[200]' : 'group/insert z-[50]'} relative w-full h-[22px] -my-[11px] flex items-center justify-center no-print`}
+      /* Placement is what makes this strip reachable.
+       *
+       * It used to be a 22px band with `-my-[11px]`, i.e. pinned to the very bottom
+       * edge of the section above — the exact band the section's own "add entry" line
+       * lived in. The section wins that band when hovered (its content lifts to
+       * z-150, this strip sat at z-50), so the section strip was effectively covered
+       * on both sides by its neighbours and only fired in the 11px nobody owned. Hence
+       * "add section takes precise cursor placement" and "it always adds a record".
+       *
+       * Now the band is sized to the section gap itself — `clamp(14px, gap, 26px)`
+       * tall and centred in it — so at the default 16px gap it fills the space
+       * between two sections exactly and covers no text at all, and the whole gap is
+       * the target instead of the ~11px nobody owned. A larger gap gets the 26px cap
+       * (the rest stays margin); a zero gap still leaves a 14px target, 7px over each
+       * neighbour, which is why it also paints above a hovered section
+       * (z-160 > the section's hover z-150). The two margins sum to minus the band
+       * height, so the next section still starts exactly one gap below. */
+      className={`${open ? 'z-[200]' : 'group/insert z-[160]'} relative w-full flex items-center justify-center no-print`}
+      style={
+        alwaysVisible
+          ? { height: '22px', marginTop: '-11px', marginBottom: '-11px' }
+          : {
+              height: 'clamp(14px, var(--cv-section-gap, 16px), 26px)',
+              marginTop: 'calc((var(--cv-section-gap, 16px) + clamp(14px, var(--cv-section-gap, 16px), 26px)) / -2)',
+              marginBottom: 'calc((var(--cv-section-gap, 16px) - clamp(14px, var(--cv-section-gap, 16px), 26px)) / 2)',
+            }
+      }
       title={open ? undefined : 'Add section here'}
     >
       {/* Thick line affordance */}

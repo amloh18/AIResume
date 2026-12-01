@@ -467,15 +467,18 @@ async function processInboundEmail(
       }
     }
 
-    // ── Phase 8: Auto-Forward critical emails to user's personal email ──
-    const IMPORTANT_CLASSIFICATIONS: CommunicationClassification[] = [
-      'INTERVIEW_INVITATION',
-      'OFFER',
-      'ASSESSMENT',
-      'APPLICATION_ACKNOWLEDGEMENT',
-    ];
+    /*
+      ── Phase 8: mirror the mail to the user's personal inbox ──
 
-    if (IMPORTANT_CLASSIFICATIONS.includes(classification.classification)) {
+      The assigned mailbox is where employers write, but the user does not live in
+      the Comms tab. Forwarding used to be limited to four "important" classes, so a
+      recruiter asking a question, a request for information, or a follow-up sat in
+      the product unseen until the user happened to open it. Everything the mailbox
+      receives is mirrored; only marketing and system noise is dropped.
+    */
+    const NOT_FORWARDED: CommunicationClassification[] = ['MARKETING', 'SYSTEM'];
+
+    if (!NOT_FORWARDED.includes(classification.classification)) {
       try {
         await forwardEmailToPersonal(userId, {
           subject,
@@ -489,6 +492,37 @@ async function processInboundEmail(
         });
       } catch (fwdErr: any) {
         log.warn('[EmailIngestion] Auto-forwarding failed:', fwdErr.message);
+      }
+    }
+
+    /*
+      ── Phase 9: acknowledge employer mail on the assigned address ──
+
+      See lib/services/applicationAutoReplyService for the guards (application match,
+      no-reply senders, rejections/offers, one reply per thread). Best-effort: a failed
+      acknowledgement must never stop ingestion.
+    */
+    if (match.applicationId) {
+      try {
+        const { maybeAutoReplyToApplicationEmail } = await import(
+          '@/lib/services/applicationAutoReplyService'
+        );
+        await maybeAutoReplyToApplicationEmail({
+          userId: String(userId),
+          message: {
+            messageId: messageIdHeader,
+            threadId: email.threadId,
+            subject,
+            senderEmail,
+            senderName,
+          },
+          classification: classification.classification,
+          applicationId: match.applicationId ? String(match.applicationId) : undefined,
+          jobId: match.jobId ? String(match.jobId) : undefined,
+          communicationId: String(communication._id),
+        });
+      } catch (replyErr: any) {
+        log.warn('[EmailIngestion] Auto-reply failed:', replyErr.message);
       }
     }
 
@@ -640,7 +674,7 @@ let consecutiveFailures = 0;
 let lastError: { message: string; code?: string; at: string } | null = null;
 let nextPollAt: number | null = null;
 
-let configurationError: string | null = null;
+const configurationError: string | null = null;
 let configurationErrorLogged = false;
 
 function describeError(error: unknown): { message: string; code?: string } {

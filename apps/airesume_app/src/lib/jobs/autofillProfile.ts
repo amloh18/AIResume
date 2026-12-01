@@ -3,10 +3,10 @@
  *
  * The extension's form-filling engine needs one thing: a complete, predictable
  * description of the candidate. That data already lives in two places in the app
- * (the `User` profile and the Master CV), so this module is the single place that
+ * (the `User` profile and the Profile CV), so this module is the single place that
  * merges them into the flat shape the engine matches form fields against.
  *
- * Everything is optional and defensive: a user with no Master CV still gets
+ * Everything is optional and defensive: a user with no Profile CV still gets
  * their name, email and phone from the account, and the engine simply fills the
  * fields it has data for. Nothing here is ever written — the endpoint that calls
  * it is read-only.
@@ -105,7 +105,7 @@ export function splitName(full: string): { firstName: string; lastName: string }
 }
 
 /**
- * Load the user's Master CV, using the same resolution order as
+ * Load the user's Profile CV, using the same resolution order as
  * `/api/cvs/master` so autofill and the CV surfaces never disagree about which
  * document is "the" resume.
  */
@@ -129,8 +129,8 @@ export async function loadMasterCV(userId: string): Promise<any | null> {
 
   // No "oldest CV" fallback. It used to mirror /api/cvs/master, which fabricated
   // a profile out of whichever CV happened to be oldest — including journey CVs
-  // left behind after the real Master CV was deleted. Autofill must agree with
-  // the master CV endpoint that there is no profile rather than pre-filling a
+  // left behind after the real Profile CV was deleted. Autofill must agree with
+  // the profile CV endpoint that there is no profile rather than pre-filling a
   // form from an unrelated tailored document.
   return null;
 }
@@ -205,7 +205,7 @@ function skillsFromCV(cv: any): string[] {
 }
 
 /**
- * Merge the account profile and the Master CV into the extension's autofill
+ * Merge the account profile and the Profile CV into the extension's autofill
  * profile. The CV wins on résumé-style fields (work history, education, the
  * professional summary); the account wins on identity and contact details,
  * because that is what the user edits in Settings.

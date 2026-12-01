@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
  * The candidate profile the browser extension's autofill engine fills job
  * application forms from: identity, contact details, links, address, headline,
  * preferences, full work history, education, skills, certifications and
- * languages — merged from the account profile and the Master CV.
+ * languages — merged from the account profile and the Profile CV.
  *
  * Read-only and private: the response is `no-store` so a shared machine never
  * serves one user's personal details to the next request.

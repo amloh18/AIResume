@@ -67,7 +67,7 @@ async function generateAISuggestions({
   currentText: string;
   cvData: any;
 }) {
-  // Handle cases where jobData might be null/undefined (e.g., Master CV editing)
+  // Handle cases where jobData might be null/undefined (e.g., Profile CV editing)
   const jobDescription = jobData?.description || jobData?.jobDescription || '';
   const jobTitle = jobData?.title || jobData?.jobTitle || '';
   const company = jobData?.company || jobData?.companyName || '';
@@ -151,7 +151,7 @@ function createSuggestionsPrompt({
 - Job Description: ${jobDescription.substring(0, 2000)}
 
 IMPORTANT: Tailor all suggestions to match the job description keywords and requirements.`
-    : `NOTE: This is a Master CV (no specific job context). Generate general, professional content that highlights achievements and impact without job-specific tailoring.`;
+    : `NOTE: This is a Profile CV (no specific job context). Generate general, professional content that highlights achievements and impact without job-specific tailoring.`;
 
   return `You are an expert career coach and resume writer specializing in transforming responsibilities into quantifiable achievements. Generate exactly 8 different, high-quality variations for a CV section.
 

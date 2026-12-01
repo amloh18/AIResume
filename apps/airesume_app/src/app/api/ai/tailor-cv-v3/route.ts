@@ -102,7 +102,7 @@ Priority ATS keywords from the job description (use exact tokens when evidenced)
 ATS: Mirror JD wording, put the target title in the summary, keep standard ATS-safe structure, never invent employers/dates/metrics.
 ${mode === 'standout'
     ? 'STANDOUT: Retitle roles to JD language when the work matches; fill transferable gaps; lead with strongest JD-relevant proof.'
-    : 'NORMAL: Stay close to the Master CV. Add missing skills only when already evidenced. Do not inflate seniority or invent tools.'}
+    : 'NORMAL: Stay close to the Profile CV. Add missing skills only when already evidenced. Do not inflate seniority or invent tools.'}
 `;
 
         const aiResponse = await callAIWithFallback({

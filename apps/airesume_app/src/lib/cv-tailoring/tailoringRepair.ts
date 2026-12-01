@@ -3,23 +3,23 @@
  *
  * WHY THIS EXISTS
  * ---------------
- * `tailorCVContent()` hands the model the Master CV and takes the model's JSON
+ * `tailorCVContent()` hands the model the Profile CV and takes the model's JSON
  * back wholesale. Nothing compared the two, so anything the model silently
  * dropped — a whole section, an education entry, a role's bullet list — was
  * gone from the generated document with no trace. That is how a CV generated
  * for submission ended up with education entries carrying no bullet points at
  * all, and why the same job could produce a document missing sections the user
- * definitely had on their Master CV.
+ * definitely had on their Profile CV.
  *
  * A prompt instruction ("return the keys 1:1") cannot guarantee this: the model
  * is free to omit, and a 4000-token budget actively encourages omission.
  * Restoration has to be deterministic and happen after the model, so the
- * Master CV remains the source of truth by construction rather than by
+ * Profile CV remains the source of truth by construction rather than by
  * convention.
  *
  * WHAT IT DOES NOT DO
  * -------------------
- * It never invents content and never rewords. It only copies Master CV values
+ * It never invents content and never rewords. It only copies Profile CV values
  * into the model's output where the model left a hole. The model's own wording
  * always wins when present, so tailoring is preserved; the pass is strictly
  * additive.
@@ -63,7 +63,7 @@ const PRUNABLE_SECTIONS = new Set([
 
 /**
  * Fields that identify an entry, so a model that reordered or retitled entries
- * can still be matched back to the Master CV. Order matters: the first
+ * can still be matched back to the Profile CV. Order matters: the first
  * non-empty combination wins.
  */
 const IDENTITY_FIELDS: Record<string, string[]> = {
@@ -97,7 +97,7 @@ const ARRAY_SECTIONS = [
 /**
  * Top-level keys that describe the document rather than its content. If the
  * model omits `structure`, the canvas loses its section order and the CV
- * renders as an unstyled blob, so these are always taken from the Master CV.
+ * renders as an unstyled blob, so these are always taken from the Profile CV.
  */
 const DOCUMENT_SHAPE_KEYS = ['structure', 'content', 'templateId', 'snippetOverrides'] as const;
 
@@ -146,7 +146,7 @@ function parseCvDate(value: unknown): number | null {
 }
 
 /**
- * Merge one Master CV entry into the model's version of that same entry.
+ * Merge one Profile CV entry into the model's version of that same entry.
  *
  * Field-by-field rather than entry-by-entry: the model typically rewrites
  * `summary` and some bullets while leaving `institution` or `startDate` out
@@ -214,7 +214,7 @@ function repairBasics(ai: AnyRecord, master: AnyRecord): void {
 }
 
 /**
- * Align the model's entries with the Master CV's entries.
+ * Align the model's entries with the Profile CV's entries.
  *
  * Two identity passes, and deliberately NO positional fallback.
  *
@@ -436,16 +436,16 @@ function repairSkills(aiSkills: AnyRecord[], masterSkills: AnyRecord[], mode: Cv
 
 export interface TailoringRepairResult {
   cvData: UnifiedCVDataStructure;
-  /** Content sections the model omitted entirely and that came back from the Master CV. */
+  /** Content sections the model omitted entirely and that came back from the Profile CV. */
   restoredSections: string[];
-  /** Layout keys (`structure`, `templateId`, …) restored from the Master CV. */
+  /** Layout keys (`structure`, `templateId`, …) restored from the Profile CV. */
   restoredShapeKeys: string[];
   /** Individual entries restored because the model dropped them. */
   restoredEntries: number;
 }
 
 /**
- * Restore everything the model dropped from the Master CV.
+ * Restore everything the model dropped from the Profile CV.
  *
  * Runs after `applyDeterministicAtsPass` so the ATS pass's pinned keywords are
  * already in place and cannot be undone here.

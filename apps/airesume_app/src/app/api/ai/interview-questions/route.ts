@@ -90,9 +90,9 @@ export async function POST(request: NextRequest) {
       }).lean();
     }
 
-    // Fallback to master CV if no journey CV found
+    // Fallback to profile CV if no journey CV found
     if (!cv) {
-      // Try to find master CV
+      // Try to find profile CV
       cv = await CV.findOne({
         userId: userObjectId,
         $or: [
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
     if (!cv || !cv.cvData) {
       console.log('❌ Interview Questions API - CV not found');
       return NextResponse.json(
-        { error: 'CV not found. Please create a master CV or CV journey first.' },
+        { error: 'CV not found. Please create a profile CV or CV journey first.' },
         { status: 404 }
       );
     }

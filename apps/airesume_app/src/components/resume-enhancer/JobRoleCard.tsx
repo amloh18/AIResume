@@ -90,7 +90,7 @@ export default function JobRoleCard({
         )}
       </div>
 
-      {/* Add JD Button - only for non-master CVs without JD */}
+      {/* Add JD Button - only for non-profile CVs without JD */}
       {!isMaster && !hasJD && onAddJD && (
         <button
           onClick={(e) => {

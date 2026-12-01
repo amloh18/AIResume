@@ -15,7 +15,6 @@ import {
   FileText,
   Check
 } from 'lucide-react';
-import EditorMoriDeck from '@/components/landing/EditorMoriDeck';
 
 export default function Features() {
   const [typedText, setTypedText] = useState('');
@@ -561,17 +560,6 @@ export default function Features() {
           </div>
 
         </div>
-
-        {/* Native In-Editor Mori AI Assistant Deck (Step 3 Mockup Animation) */}
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.7, delay: 0.3 }}
-          className="mt-12 lg:mt-16"
-        >
-          <EditorMoriDeck />
-        </motion.div>
       </div>
     </section>
   );

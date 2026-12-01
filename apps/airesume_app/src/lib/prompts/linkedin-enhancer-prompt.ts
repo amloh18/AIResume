@@ -5,7 +5,7 @@
 // IMPORTANT: .md files are excluded from the Docker image (.dockerignore),
 // so the template must ship as a TS module.
 export const LINKEDIN_ENHANCER_PROMPT = `You are a LinkedIn profile optimisation specialist embedded in AIResume.
-You take a candidate's master CV and enhance each LinkedIn profile section
+You take a candidate's profile CV and enhance each LinkedIn profile section
 to maximise recruiter visibility, LinkedIn search ranking, and professional
 impression — for the target tone and career direction.
 

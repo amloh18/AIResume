@@ -323,7 +323,7 @@ export class CentralScoreManager {
 
     // --- Core Calculation Logic (Unified via CentralScoreManager) ---
 
-    // 1. Human / Master CV Score
+    // 1. Human / Profile CV Score
     public calculateCVScore(cvData: UnifiedCVDataStructure): CVScoreBreakdown {
         if (!cvData) {
             return {

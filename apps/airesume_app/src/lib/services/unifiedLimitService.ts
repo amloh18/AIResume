@@ -120,11 +120,11 @@ class UnifiedLimitService {
                 current: editableMasterCVs,
                 limit: limits.masterCV,
                 frozenCount: frozenMasterCVs,
-                reason: allowed ? undefined : `You have reached your limit of ${limits.masterCV} Master CV. Upgrade for unlimited CVs.`,
+                reason: allowed ? undefined : `You have reached your limit of ${limits.masterCV} Profile CV. Upgrade for unlimited CVs.`,
                 requiresUpgrade: !allowed
             };
         } catch (error) {
-            console.error('Error checking master CV limit:', error);
+            console.error('Error checking profile CV limit:', error);
             return { allowed: false, current: 0, limit: 0, reason: 'Error checking limit' };
         }
     }

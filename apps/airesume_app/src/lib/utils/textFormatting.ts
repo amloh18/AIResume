@@ -40,6 +40,26 @@ export const stripLeadingBullets = (text: string): string => {
 };
 
 /**
+ * Normalise a single bullet's text before it is rendered into a list item.
+ *
+ * A highlight is one statement, but the strings that reach the renderer can carry the
+ * line breaks the model or the import used to wrap them ("…and cost control.\n").
+ * Inside a PDF a trailing break becomes an extra empty line under the bullet, and a
+ * break in the middle splits the sentence at an arbitrary column — which is what made
+ * a wrapped bullet look like it had a blank line beneath it. Newlines are never
+ * meaningful inside a bullet, so collapse them to spaces.
+ */
+export const normalizeBulletText = (text: string | null | undefined): string => {
+  if (!text) return '';
+  return text
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s*\r?\n+\s*/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+};
+
+/**
  * Render HTML content safely, preserving formatting from WYSIWYG editor
  * This function handles both HTML (from WYSIWYG) and markdown-style text
  * 
@@ -193,6 +213,35 @@ export const stripHtmlTags = (text: string): string => {
 };
 
 /**
+ * Words that mean "this has not ended" rather than a date.
+ *
+ * They have to survive formatting as the user wrote them: a CV that says "Current"
+ * must render "Current", not "Present" and certainly not nothing. The editor's date
+ * fields used to be `type="month"` inputs, which cannot hold any of these words at all
+ * — the browser rejects the value, the input shows empty, and the next keystroke saves
+ * over it. That is why "Present" kept vanishing from a CV even though the formatter
+ * knew the word. Both halves are fixed: the inputs are text fields, and the marker is
+ * recognised here so it is never parsed as a date and dropped.
+ */
+const PRESENT_MARKERS = new Set([
+  'present',
+  'current',
+  'currently',
+  'now',
+  'ongoing',
+  'to date',
+  'till date',
+  'to present',
+  'todate',
+]);
+
+/** True for "Present", "Current", "Ongoing" and their variants. */
+export const isPresentMarker = (value?: string | null): boolean => {
+  const cleaned = String(value ?? '').trim().toLowerCase().replace(/\.$/, '');
+  return cleaned !== '' && PRESENT_MARKERS.has(cleaned);
+};
+
+/**
  * Parse a date string and extract year, month, day
  * Handles various formats: YYYY-MM-DD, YYYY-MM, YYYY, MM/YYYY, etc.
  */
@@ -201,8 +250,8 @@ const parseDateParts = (dateString: string): { year: number; month: number; day:
 
   const cleaned = dateString.trim();
 
-  // Handle "Present" or empty
-  if (!cleaned || cleaned.toLowerCase() === 'present') {
+  // "Present"/"Current"/empty are not dates.
+  if (!cleaned || isPresentMarker(cleaned)) {
     return null;
   }
 
@@ -270,8 +319,13 @@ const FULL_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June'
  * Format a single date with the specified style
  */
 export const formatDateWithStyle = (dateString: string, style: DateFormatStyle = 'MMM_YYYY'): string => {
-  if (!dateString || dateString.toLowerCase() === 'present') {
+  if (!dateString) {
     return 'Present';
+  }
+
+  // Keep the marker the user typed ("Present", "Current", "Ongoing"…).
+  if (isPresentMarker(dateString)) {
+    return String(dateString).trim();
   }
 
   const parts = parseDateParts(dateString);
@@ -306,11 +360,11 @@ export const formatDateRangeWithStyle = (
   style: DateFormatStyle = 'MMM_YYYY'
 ): string => {
   const start = formatDateWithStyle(startDate, style);
-  const isPresent = !endDate || endDate.toLowerCase() === 'present';
-  const end = isPresent ? 'Present' : formatDateWithStyle(endDate, style);
+  // An empty end is still "Present"; a written marker is kept verbatim.
+  const end = formatDateWithStyle(endDate, style);
 
   // Handle edge case where start is empty
-  if (!start || start === 'Present') {
+  if (!start || isPresentMarker(start)) {
     return end;
   }
 

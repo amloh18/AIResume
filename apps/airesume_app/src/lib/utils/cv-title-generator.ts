@@ -20,7 +20,7 @@ export function generateCVTitle(
 
     switch (cvType) {
         case 'master':
-            // Master CV: {Professional Title} - {Full Name}
+            // Profile CV: {Professional Title} - {Full Name}
             return `${professionalTitle} - ${fullName}`;
 
         case 'standalone':

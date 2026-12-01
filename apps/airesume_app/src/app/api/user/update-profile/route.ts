@@ -29,8 +29,8 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // CRITICAL: Master CV is ONLY identified by ai-career-report creation
-    // Find master CV created via ai-career-report
+    // CRITICAL: Profile CV is ONLY identified by ai-career-report creation
+    // Find profile CV created via ai-career-report
     let cv = await CV.findOne({
       userId: user._id,
       $or: [
@@ -39,16 +39,16 @@ export async function PUT(request: NextRequest) {
       ]
     }).sort({ createdAt: -1 });
 
-    // FALLBACK: If no ai-career-report master CV found, use oldest CV by creation date
+    // FALLBACK: If no ai-career-report profile CV found, use oldest CV by creation date
     if (!cv) {
-      console.log('🔍 Update Profile - No ai-career-report master CV found, using oldest CV as fallback');
+      console.log('🔍 Update Profile - No ai-career-report profile CV found, using oldest CV as fallback');
       const allCVs = await CV.find({
         userId: user._id
       }).sort({ createdAt: 1 }); // Sort ascending (oldest first)
 
       if (allCVs && allCVs.length > 0) {
         cv = allCVs[0]; // Get the oldest CV
-        console.log('🔍 Update Profile - Using oldest CV as master CV fallback:', {
+        console.log('🔍 Update Profile - Using oldest CV as profile CV fallback:', {
           id: cv._id,
           title: cv.title,
           createdAt: cv.createdAt
@@ -57,12 +57,12 @@ export async function PUT(request: NextRequest) {
     }
     
     if (!cv) {
-      // CRITICAL: Don't create master CV here - it should be created by ai-career-report
-      // Return error to prevent duplicate master CV creation
+      // CRITICAL: Don't create profile CV here - it should be created by ai-career-report
+      // Return error to prevent duplicate profile CV creation
       return NextResponse.json(
         { 
           success: false, 
-          error: 'Master CV not found. Please create your Master CV through the AI Career Report first.',
+          error: 'Profile CV not found. Please create your Profile CV through the AI Career Report first.',
           shouldCreateMasterCV: true
         },
         { status: 404 }

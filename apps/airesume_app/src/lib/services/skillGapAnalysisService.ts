@@ -1,6 +1,6 @@
 /**
  * Skill Gap Analysis Service
- * Analyzes job descriptions against Master CV to identify skill gaps
+ * Analyzes job descriptions against Profile CV to identify skill gaps
  * Categorizes skills and determines match status
  */
 
@@ -81,7 +81,7 @@ export class SkillGapAnalysisService {
       return false;
     }
 
-    // Check if master CV was updated after analysis
+    // Check if profile CV was updated after analysis
     if (cachedAnalysis.masterCVUpdatedAt) {
       const cachedCVDate = new Date(cachedAnalysis.masterCVUpdatedAt);
       const currentCVDate = new Date(masterCVUpdatedAt);

@@ -10,6 +10,7 @@ import {
   detectAtsFromUrl,
 } from '@/lib/jobs/autoApplySupport';
 import { log } from '@/lib/structured-logger';
+import { masterCVFilter } from '@/lib/cv/master-cv';
 
 export interface ProcessContext {
   queueItem: any;
@@ -62,7 +63,13 @@ export async function processApplication(ctx: ProcessContext): Promise<ProcessRe
       return { success: false, stage: 'saved', status: 'automation_failed', message: 'User not found' };
     }
 
-    const primaryCv: any = await CV.findOne({ userId, 'metadata.isMaster': true }).lean();
+    /*
+      The profile is stored three ways (metadata.isMaster, legacy root isMaster, and
+      cvType: 'master'). Reading only the first meant accounts whose profile was made
+      primary by the old flow looked like they had no profile at all, which silently
+      disabled tailoring for them.
+    */
+    const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
 
     /*
       2b. Execution gate — decided by the decision engine and stored on the queue item.
@@ -78,7 +85,49 @@ export async function processApplication(ctx: ProcessContext): Promise<ProcessRe
         ? queueItem.mode
         : 'review';
 
+    /*
+      Prepare the journey *before* deciding whether anything can be submitted.
+
+      Document preparation used to live exclusively inside `UnifiedApplyService.apply()`,
+      which only runs for the boards Playwright can drive. Everything that stopped earlier
+      (manual/skip decisions, Workday, unknown boards) therefore produced no journey and no
+      tailored CV or cover letter — the user was told to apply manually, with nothing to
+      apply with. Preparing here makes the journey the first step of every application,
+      whatever happens to the submission.
+    */
+    const prepareDocuments = async (contextJobUrl: string, contextAtsType: string) => {
+      try {
+        const { UnifiedApplyService } = await import('@/lib/services/unifiedApplyService');
+        const prepared = await UnifiedApplyService.prepareApplicationDocuments(userId, {
+          jobId: jobApplication.jobId || applicationId,
+          title: jobApplication.jobTitle,
+          company: jobApplication.company,
+          description: jobApplication.jobDescription || '',
+          location: jobApplication.location,
+          salary: jobApplication.salary,
+          jobUrl: contextJobUrl,
+          atsType: contextAtsType as any,
+          source: jobApplication.source || 'auto_apply',
+          screeningQuestions: [],
+        });
+
+        if (!prepared.success) {
+          log.warn(
+            `[ApplicationWorker] Document preparation failed for ${applicationId}: ${prepared.error || 'unknown error'}`
+          );
+        }
+
+        return prepared;
+      } catch (err: any) {
+        // Never let tailoring block the state transition: the user still needs to be
+        // told what to do next, and the job must not be stuck in `processing`.
+        log.error(`[ApplicationWorker] Document preparation threw for ${applicationId}:`, err?.message);
+        return { success: false as const, error: err?.message };
+      }
+    };
+
     if (executionMode === 'manual' || executionMode === 'skip') {
+      await prepareDocuments(jobApplication.jobUrl || '', jobApplication.atsType || 'unknown');
       /*
         Split channel (SB-08). This reason is rendered verbatim by the tracker and copied into the
         user's notification, and the operator wording used to leak: the `skip` branch literally read
@@ -87,8 +136,8 @@ export async function processApplication(ctx: ProcessContext): Promise<ProcessRe
       */
       const reason =
         executionMode === 'manual'
-          ? 'This application is set to be applied for manually, so we have not submitted it. Apply on the employer\u2019s site, or approve automated submission to let your AI agent send it.'
-          : 'We have not submitted this application. Apply on the employer\u2019s site to finish it.';
+          ? 'Your tailored CV and cover letter are ready. This application is set to be applied for manually, so we have not submitted it — apply on the employer\u2019s site, or approve automated submission to let your AI agent send it.'
+          : 'Your tailored CV and cover letter are ready. We have not submitted this application — apply on the employer\u2019s site to finish it.';
       const operatorReason =
         executionMode === 'manual'
           ? 'Execution mode is "manual": automation is not permitted for this application.'
@@ -162,6 +211,10 @@ export async function processApplication(ctx: ProcessContext): Promise<ProcessRe
     const isAutomatable = isPlaywrightAutomatable(atsType);
 
     if (!isAutomatable) {
+      // The tailored CV + cover letter are what the user needs to apply by hand, so they
+      // are prepared before parking the application rather than after a failed run.
+      await prepareDocuments(resolvedJobUrl, atsType);
+
       /*
         This reason is user-facing: `deriveApplicationStatusBadge` matches on it to pick the row's
         label and renders the raw string as hover text. Name the board so the halt is diagnosable, but
@@ -169,8 +222,8 @@ export async function processApplication(ctx: ProcessContext): Promise<ProcessRe
       */
       const reason =
         atsType === 'workday'
-          ? 'Workday applications must be submitted on the employer site — automated submission is not supported for Workday yet.'
-          : `Automated submission is not supported for this job board (${atsType}). Apply on the employer site.`;
+          ? 'Your tailored CV and cover letter are ready. Workday applications must be submitted on the employer site — automated submission is not supported for Workday yet.'
+          : `Your tailored CV and cover letter are ready. Automated submission is not supported for this job board (${atsType}) — apply on the employer site.`;
 
       await applicationStateMachine.transition({
         applicationId,

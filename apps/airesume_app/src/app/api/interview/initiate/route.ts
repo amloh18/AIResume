@@ -168,7 +168,7 @@ export async function POST(request: NextRequest) {
         }
         // ----------------------------------------------------------------
 
-        // Fetch Master CV for personalization
+        // Fetch Profile CV for personalization
         let cvData: any = {};
         let linkedCvId: mongoose.Types.ObjectId | undefined;
 

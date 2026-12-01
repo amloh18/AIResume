@@ -20,7 +20,7 @@ const MasterCVBadge: React.FC<MasterCVBadgeProps> = ({
     default: {
       container: 'bg-gradient-to-r from-lime-400 to-lime-500 text-black px-3 py-1 rounded-full text-small font-bold',
       icon: 'h-4 w-4',
-      text: 'Master CV'
+      text: 'Profile CV'
     },
     compact: {
       container: `${CHIP_INLINE} ${CHIP_TONES.green} font-medium`,
@@ -30,7 +30,7 @@ const MasterCVBadge: React.FC<MasterCVBadgeProps> = ({
     large: {
       container: 'bg-gradient-to-r from-lime-400 to-lime-500 text-black px-4 py-2 rounded-lg text-body font-bold shadow-lg',
       icon: 'h-5 w-5',
-      text: 'Master CV'
+      text: 'Profile CV'
     }
   };
 

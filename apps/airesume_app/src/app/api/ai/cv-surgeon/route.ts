@@ -76,14 +76,14 @@ export async function POST(request: NextRequest) {
         const hasJD = jobData?.description || jobData?.jobDescription;
         const jdText = jobData?.description || jobData?.jobDescription || 'N/A';
 
-        // For Master CV mode (no JD), detect role and get industry keywords
+        // For Profile CV mode (no JD), detect role and get industry keywords
         let industryKeywordsInfo = '';
         if (!hasJD) {
             const manager = CentralScoreManager.getInstance();
             const { role, detectedTitle } = manager.detectRoleFromCV(cvData);
             const industryMatch = manager.calculateIndustryKeywordMatch(cvData);
             industryKeywordsInfo = `
-### INDUSTRY STANDARD CONTEXT (Master CV Mode)
+### INDUSTRY STANDARD CONTEXT (Profile CV Mode)
 - **Detected Role:** ${detectedTitle || targetRole} → Mapped to: ${role.replace(/_/g, ' ').toUpperCase()}
 - **Industry Match Score:** ${industryMatch.score}/40 (${industryMatch.matchedKeywords.length}/${industryMatch.totalKeywords} keywords matched)
 - **Matched Keywords:** ${industryMatch.matchedKeywords.slice(0, 20).join(', ')}

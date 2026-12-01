@@ -131,11 +131,11 @@ function SortableProjectItem({
       <div className="grid grid-cols-1 tablet:grid-cols-2 gap-4 mt-4">
         <div>
           <label className="block text-white/80 text-sm font-medium mb-2">Start Date</label>
-          <input type="month" value={project.startDate || ''} onChange={(e) => onUpdate(index, 'startDate', e.target.value)} className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-none text-white placeholder-white/50 focus:outline-none focus:border-[#013f2e] focus:bg-white/15 transition-colors" placeholder="YYYY-MM" />
+          <input type="text" value={project.startDate || ''} onChange={(e) => onUpdate(index, 'startDate', e.target.value)} className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-none text-white placeholder-white/50 focus:outline-none focus:border-[#013f2e] focus:bg-white/15 transition-colors" placeholder="YYYY-MM" />
         </div>
         <div>
           <label className="block text-white/80 text-sm font-medium mb-2">End Date</label>
-          <input type="month" value={project.endDate || ''} onChange={(e) => onUpdate(index, 'endDate', e.target.value)} className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-none text-white placeholder-white/50 focus:outline-none focus:border-[#013f2e] focus:bg-white/15 transition-colors" placeholder="YYYY-MM" />
+          <input type="text" value={project.endDate || ''} onChange={(e) => onUpdate(index, 'endDate', e.target.value)} className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-none text-white placeholder-white/50 focus:outline-none focus:border-[#013f2e] focus:bg-white/15 transition-colors" placeholder="YYYY-MM or Present" />
         </div>
       </div>
 

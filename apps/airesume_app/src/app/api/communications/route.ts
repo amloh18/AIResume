@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getConnection } from '@/lib/database/connection-manager';
@@ -26,9 +27,24 @@ export async function GET(request: NextRequest) {
     const skip = parseInt(searchParams.get('skip') || '0', 10);
     const sort = searchParams.get('sort') === 'asc' ? 1 : -1;
 
+    /*
+      `jobId` / `applicationId` are `Mixed` on the model, because writers store them in
+      different shapes: the ingestion matcher saves the catalog id as a string, while the
+      seeded and older rows hold an ObjectId. Filtering on the string form alone therefore
+      silently returned nothing when the panel's "All tracker jobs" picker sent an id — the
+      list looked empty rather than unfiltered. Match both shapes.
+    */
+    const idVariants = (value: string): any[] => {
+      const variants: any[] = [value];
+      if (mongoose.Types.ObjectId.isValid(value)) {
+        variants.push(new mongoose.Types.ObjectId(value));
+      }
+      return variants;
+    };
+
     const query: Record<string, any> = { userId };
-    if (jobId) query.jobId = jobId;
-    if (applicationId) query.applicationId = applicationId;
+    if (jobId) query.jobId = { $in: idVariants(jobId) };
+    if (applicationId) query.applicationId = { $in: idVariants(applicationId) };
     if (direction) query.direction = direction;
     if (classification) query.classification = classification;
     if (status) query.status = status;

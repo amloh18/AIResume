@@ -390,13 +390,13 @@ export function detectDataIntegrityIssues(
         });
     }
 
-    // Master CV specific checks
+    // Profile CV specific checks
     if (cv.cvType === 'master') {
         if (cv.jobData) {
             issues.push({
                 severity: 'error',
                 field: 'jobData',
-                message: 'Master CV should not have job data attached. Master CVs are role-based only.',
+                message: 'Profile CV should not have job data attached. Profile CVs are role-based only.',
                 fixable: true,
                 fixAction: 'Remove job data'
             });
@@ -406,7 +406,7 @@ export function detectDataIntegrityIssues(
             issues.push({
                 severity: 'error',
                 field: 'targetRole',
-                message: 'Master CV requires a target role for analysis.',
+                message: 'Profile CV requires a target role for analysis.',
                 fixable: false,
                 fixAction: 'Set target role'
             });

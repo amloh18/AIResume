@@ -13,6 +13,7 @@ import { decryptToken } from '@/lib/auth/token-encryption';
 import type { ApplicationStep, ATSType } from '@/types/automation-schema';
 import { sanitizeJobApplicationSource } from '@/lib/jobs/jobApplicationSource';
 import { reportApplicationProgress } from '@/lib/applications/progress-reporter';
+import { masterCVFilter } from '@/lib/cv/master-cv';
 
 /**
  * Report one step of an ATS run to the tracker.
@@ -163,7 +164,7 @@ function stageEntry(opts: {
  * Resolution order matches the rest of the product:
  *   1. the tailored CV the journey was built around (`ApplicationJourney.cvId` — note that
  *      `ApplicationJourney.jobId` holds the `JobApplication._id`, so the application id is the lookup);
- *   2. the user's Master CV.
+ *   2. the user's Profile CV.
  *
  * Rendering goes through the same `PDFService` + `resolveTemplate` pair the download route uses, so the
  * attachment is byte-identical to what the user gets from "Download PDF" — including the template's
@@ -202,15 +203,9 @@ async function resolveResumeAttachment(
     }
 
     if (!cvId) {
-      const master: any = await CV.findOne({
-        userId: mixedIdFilter(userId),
-        $or: [
-          { 'metadata.isMaster': true },
-          { 'metadata.isMaster': 'true' },
-          { isMaster: true },
-          { isMaster: 'true' },
-        ],
-      }).lean();
+      const master: any = await CV.findOne(
+        masterCVFilter({ userId: mixedIdFilter(userId) })
+      ).lean();
       cvId = master?._id ? String(master._id) : undefined;
     }
 
@@ -220,7 +215,7 @@ async function resolveResumeAttachment(
     }
 
     const { getCVWithTemplate } = await import('@/lib/cv-template-utils');
-    let cvWithTemplate = await getCVWithTemplate(cvId);
+    const cvWithTemplate = await getCVWithTemplate(cvId);
     let cvData = cvWithTemplate?.cvData;
 
     if (!cvData) {
@@ -459,8 +454,10 @@ export class UnifiedApplyService {
       return { success: false, atsType: context.atsType, status: 'failed', message: 'User not found' };
     }
 
-    // 2. Get master CV for profile data
-    const primaryCv: any = await CV.findOne({ userId, 'metadata.isMaster': true }).lean();
+    // 2. Get profile CV for profile data (any of the three stored profile markers)
+    const primaryCv: any = await CV.findOne(
+      masterCVFilter({ userId })
+    ).lean();
     const userProfile = this.buildUserProfile(user, primaryCv);
 
     // 3. Find or Create JobApplication record in Tracker
@@ -801,9 +798,151 @@ export class UnifiedApplyService {
   }
 
   /**
-   * Ensure ApplicationJourney exists and generate tailored CV + Cover Letter
+   * Prepare the application's journey and tailored documents, without submitting.
+   *
+   * The worker could only start a journey through `apply()`, and `apply()` is reached
+   * only for the ATS platforms it can drive. Every other application — Workday, an
+   * aggregator whose board is unknown, or a `manual`/`skip` decision — returned from
+   * the worker before this point, so the user's journey never started and the tailored
+   * CV + cover letter they were told to submit by hand did not exist. That is the
+   * "I applied and nothing happened" path.
+   *
+   * Idempotent: it reuses the same JobApplication and ApplicationJourney, and returns
+   * the ids already generated when the journey is ready, so calling it before `apply()`
+   * costs nothing.
+   */
+  static async prepareApplicationDocuments(
+    userId: string,
+    context: ApplyJobContext
+  ): Promise<{
+    success: boolean;
+    applicationId?: string;
+    journeyId?: string;
+    cvId?: string;
+    coverLetterId?: string;
+    error?: string;
+  }> {
+    try {
+      await getConnection();
+
+      const jobApp = await this.findOrCreateJobApplication(userId, context);
+      const docResult = await this.ensureJourneyAndDocuments(userId, jobApp, context);
+      const applicationId = jobApp._id.toString();
+
+      if (!docResult.success) {
+        await JobApplication.findByIdAndUpdate(jobApp._id, {
+          status: 'saved',
+          $push: {
+            stageHistory: stageEntry({
+              stage: 'saved',
+              reason: `Document generation failed: ${docResult.error || 'unknown error'}. Job kept in Saved.`,
+            }),
+          },
+        });
+
+        return {
+          success: false,
+          applicationId,
+          journeyId: docResult.journeyId,
+          error: docResult.error,
+        };
+      }
+
+      const documentLink: Record<string, string> = {};
+      if (docResult.cvId) documentLink.cvId = String(docResult.cvId);
+      if (docResult.coverLetterId) documentLink.coverLetterId = String(docResult.coverLetterId);
+
+      await JobApplication.findByIdAndUpdate(jobApp._id, {
+        $set: { status: 'created', ...documentLink },
+        $push: {
+          stageHistory: stageEntry({
+            stage: 'staging',
+            internalStatus: 'staging_ready',
+            reason: 'Tailored CV & Cover Letter prepared. Job staged for application.',
+          }),
+        },
+      });
+
+      // `ready` is what tells a later `apply()` (and the tracker UI) that the
+      // documents exist — it must not regenerate them.
+      if (docResult.journeyId) {
+        await ApplicationJourney.findByIdAndUpdate(docResult.journeyId, { status: 'ready' });
+      }
+
+      return {
+        success: true,
+        applicationId,
+        journeyId: docResult.journeyId,
+        cvId: docResult.cvId,
+        coverLetterId: docResult.coverLetterId,
+      };
+    } catch (err: any) {
+      console.error('prepareApplicationDocuments error:', err);
+      return { success: false, error: err?.message || 'Failed to prepare documents' };
+    }
+  }
+
+  /**
+   * Ensure ApplicationJourney exists and generate tailored CV + Cover Letter.
+   *
+   * Metering lives in the wrapper below, not here: this is the method that actually
+   * produces the documents, and `apply()` and `prepareApplicationDocuments()` must both
+   * pay the same way.
    */
   private static async ensureJourneyAndDocuments(
+    userId: string,
+    jobApp: any,
+    context: ApplyJobContext
+  ): Promise<{ success: boolean; journeyId?: string; cvId?: string; coverLetterId?: string; error?: string }> {
+    const result = await this.generateJourneyDocuments(userId, jobApp, context);
+
+    const applicationId = jobApp?._id?.toString();
+    if (!applicationId) return result;
+
+    if (result.success) {
+      await this.chargeAutoApplyQuota(userId, applicationId, result.journeyId);
+    } else {
+      // No documents were produced, so the slot taken at enqueue is handed back.
+      try {
+        const { AutoApplyQuotaService } = await import('@/lib/services/autoApplyQuotaService');
+        await AutoApplyQuotaService.releaseForApplication(userId, applicationId, 'documents_failed');
+      } catch (err: any) {
+        console.warn('Auto-Apply quota release skipped:', err?.message);
+      }
+    }
+
+    return result;
+  }
+
+  /**
+   * Spend one Auto-Apply slot for this application's tailored documents.
+   *
+   * Best-effort on purpose: the documents exist and the user must be able to see and use
+   * them. A metering failure is logged; it must never turn a successful tailoring run into
+   * an error the user sees.
+   */
+  private static async chargeAutoApplyQuota(
+    userId: string,
+    applicationId: string,
+    journeyId?: string
+  ): Promise<void> {
+    try {
+      const { AutoApplyQuotaService } = await import('@/lib/services/autoApplyQuotaService');
+      const charge = await AutoApplyQuotaService.consumeForApplication(userId, {
+        applicationId,
+        journeyId,
+      });
+      if (!charge.consumed) {
+        console.warn(
+          `Auto-Apply slot not charged for application ${applicationId}: ${charge.reason || 'quota exhausted'}`
+        );
+      }
+    } catch (err: any) {
+      console.warn('Auto-Apply slot charge failed:', err?.message);
+    }
+  }
+
+  private static async generateJourneyDocuments(
     userId: string,
     jobApp: any,
     context: ApplyJobContext
@@ -874,12 +1013,12 @@ export class UnifiedApplyService {
   }
 
   /**
-   * Build user profile from user document and master CV
+   * Build user profile from user document and profile CV
    */
   private static buildUserProfile(user: any, cv: any) {
     return {
       name: user?.firstName ? `${user.firstName} ${user.lastName}` : cv?.basics?.name || 'Candidate',
-      email: user?.email || cv?.basics?.email || '',
+      email: user?.stalwartEmail || user?.email || cv?.basics?.email || '',
       phone: user?.phone || cv?.basics?.phone || '',
       location: user?.location || cv?.basics?.location?.address || '',
       experienceYears: this.calculateExperienceYears(cv?.experience || []),
@@ -1056,7 +1195,7 @@ export class UnifiedApplyService {
 
         // Fill fields with candidate data
         const user = await User.findById(userId).lean() as any;
-        const primaryCv: any = await CV.findOne({ userId, 'metadata.isMaster': true }).lean();
+        const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
 
         // The tailored CV as a PDF, so the form is submitted with a resume attached.
         const resume = await resolveResumeAttachment(jobApp._id.toString(), userId, jobApp);
@@ -1074,7 +1213,7 @@ export class UnifiedApplyService {
         const fillResult = await fillGreenhouseFields(page, detection.fields, {
           firstName: user?.firstName || primaryCv?.basics?.name?.split(' ')[0] || '',
           lastName: user?.lastName || primaryCv?.basics?.name?.split(' ').slice(1).join(' ') || '',
-          email: user?.email || primaryCv?.basics?.email || '',
+          email: user?.stalwartEmail || user?.email || primaryCv?.basics?.email || '',
           phone: user?.phone || primaryCv?.basics?.phone || '',
           linkedin: primaryCv?.basics?.url || '',
           resumePdf: resume?.buffer,
@@ -1228,7 +1367,7 @@ export class UnifiedApplyService {
         });
 
         const user = await User.findById(userId).lean() as any;
-        const primaryCv: any = await CV.findOne({ userId, 'metadata.isMaster': true }).lean();
+        const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
 
         // The tailored CV as a PDF, so the form is submitted with a resume attached.
         const resume = await resolveResumeAttachment(jobApp._id.toString(), userId, jobApp);
@@ -1245,7 +1384,7 @@ export class UnifiedApplyService {
 
         const fillResult = await fillLeverFields(page, detection.fields, {
           fullName: user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : primaryCv?.basics?.name || '',
-          email: user?.email || primaryCv?.basics?.email || '',
+          email: user?.stalwartEmail || user?.email || primaryCv?.basics?.email || '',
           phone: user?.phone || primaryCv?.basics?.phone || '',
           linkedin: primaryCv?.basics?.url || '',
           resumePdf: resume?.buffer,
@@ -1365,7 +1504,7 @@ export class UnifiedApplyService {
         });
 
         const user = await User.findById(userId).lean() as any;
-        const primaryCv: any = await CV.findOne({ userId, 'metadata.isMaster': true }).lean();
+        const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
 
         // The tailored CV as a PDF, so the form is submitted with a resume attached.
         const resume = await resolveResumeAttachment(jobApp._id.toString(), userId, jobApp);
@@ -1382,7 +1521,7 @@ export class UnifiedApplyService {
 
         const fillResult = await fillAshbyFields(page, detection.fields, {
           fullName: user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : primaryCv?.basics?.name || '',
-          email: user?.email || primaryCv?.basics?.email || '',
+          email: user?.stalwartEmail || user?.email || primaryCv?.basics?.email || '',
           phone: user?.phone || primaryCv?.basics?.phone || '',
           linkedin: primaryCv?.basics?.url || '',
           resumePdf: resume?.buffer,
@@ -1502,7 +1641,7 @@ export class UnifiedApplyService {
         });
 
         const user = await User.findById(userId).lean() as any;
-        const primaryCv: any = await CV.findOne({ userId, 'metadata.isMaster': true }).lean();
+        const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
 
         // The tailored CV as a PDF, so the form is submitted with a resume attached.
         const resume = await resolveResumeAttachment(jobApp._id.toString(), userId, jobApp);
@@ -1519,7 +1658,7 @@ export class UnifiedApplyService {
 
         const fillResult = await fillWorkableFields(page, detection.fields, {
           fullName: user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : primaryCv?.basics?.name || '',
-          email: user?.email || primaryCv?.basics?.email || '',
+          email: user?.stalwartEmail || user?.email || primaryCv?.basics?.email || '',
           phone: user?.phone || primaryCv?.basics?.phone || '',
           resumePdf: resume?.buffer,
           resumeFileName: resume?.fileName,

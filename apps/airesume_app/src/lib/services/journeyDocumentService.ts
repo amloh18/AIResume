@@ -36,6 +36,7 @@ import {
   resolveAtsSafeTemplateId,
 } from '@/lib/templates/template-utils';
 import { reportApplicationProgress } from '@/lib/applications/progress-reporter';
+import { masterCVFilter } from '@/lib/cv/master-cv';
 
 export interface CreateJourneyDocumentsResult {
   success: boolean;
@@ -48,7 +49,7 @@ export interface CreateJourneyDocumentsResult {
 /**
  * Fields on `CV.metadata` that describe a *specific scoring run* or a
  * *specific document's lifecycle*. They must never be inherited by a derived
- * document: a freshly generated Journey CV that carries the Master CV's
+ * document: a freshly generated Journey CV that carries the Profile CV's
  * `atsScore` would display a score it was never measured against.
  */
 const NON_INHERITABLE_CV_METADATA = [
@@ -89,14 +90,14 @@ function getTrackerCvGenerationReason(options: {
   tailoringRequested: boolean;
 }) {
   if (options.wasTailored) {
-    return 'Generated from tracker prompt using Master CV and job description';
+    return 'Generated from tracker prompt using Profile CV and job description';
   }
 
   if (options.tailoringRequested) {
-    return 'Generated from Master CV after tailored generation could not be completed';
+    return 'Generated from Profile CV after tailored generation could not be completed';
   }
 
-  return 'Generated as a non-tailored fallback from Master CV';
+  return 'Generated as a non-tailored fallback from Profile CV';
 }
 
 function getTrackerCoverLetterGenerationReason(options: {
@@ -111,7 +112,7 @@ function getTrackerCoverLetterGenerationReason(options: {
     return 'Created as a fallback draft after tailored cover letter generation could not be completed';
   }
 
-  return 'Created as a non-tailored fallback draft with header only from Master CV context';
+  return 'Created as a non-tailored fallback draft with header only from Profile CV context';
 }
 
 /**
@@ -155,7 +156,7 @@ export async function createJourneyDocuments(
         Idempotency used to be unconditional: once a journey had a CV and a
         letter, every later call returned those ids and nothing was ever
         rewritten. A journey whose first generation fell back to a copy of the
-        Master CV was therefore stuck with it forever — the retry returned the
+        Profile CV was therefore stuck with it forever — the retry returned the
         same untailored document and reported success. Only short-circuit when
         the linked CV was actually tailored; otherwise fall through so the
         repair pass below can tailor it in place (once — it is marked after).
@@ -251,7 +252,7 @@ export async function createJourneyDocuments(
       Repair an existing, untailored journey CV in place. This is the other half
       of the idempotency fix above: the fall-through arrives here with `cvId`
       already set, so the creation branch below is skipped and the document
-      would otherwise stay a copy of the Master CV. It is gated on the same
+      would otherwise stay a copy of the Profile CV. It is gated on the same
       `generationMode !== 'tailored'` marker, so a document the user has edited
       after a successful tailoring is never overwritten.
     */
@@ -297,20 +298,14 @@ export async function createJourneyDocuments(
 
     // ─── JOB-LANDING INTELLIGENCE LAYER ──────────────────────────────
     // Build structured intelligence to guide document generation.
-    // This replaces the pattern of sending raw Master CV JSON to AI.
+    // This replaces the pattern of sending raw Profile CV JSON to AI.
     let generationContext: GenerationContext | null = null;
     if (shouldTailorDocuments) {
       try {
-        // Find master CV for evidence extraction
-        const masterCVForIntel = await CV.findOne({
-          userId: new mongoose.Types.ObjectId(userId),
-          $or: [
-            { 'metadata.isMaster': true },
-            { 'metadata.isMaster': 'true' },
-            { isMaster: true },
-            { isMaster: 'true' }
-          ]
-        });
+        // Find profile CV for evidence extraction
+        const masterCVForIntel = await CV.findOne(
+          masterCVFilter({ userId: new mongoose.Types.ObjectId(userId) })
+        );
 
         if (masterCVForIntel?.cvData) {
           generationContext = await buildGenerationContext({
@@ -371,16 +366,10 @@ export async function createJourneyDocuments(
     }
 
     if (!cvId) {
-      // Find master CV
-      const masterCVQuery: Record<string, any> = {
+      // Find profile CV
+      const masterCVQuery: Record<string, any> = masterCVFilter({
         userId: new mongoose.Types.ObjectId(userId),
-        $or: [
-          { 'metadata.isMaster': true },
-          { 'metadata.isMaster': 'true' },
-          { isMaster: true },
-          { isMaster: 'true' }
-        ]
-      };
+      });
 
       const masterCV = await CV.findOne(masterCVQuery);
 
@@ -395,12 +384,12 @@ export async function createJourneyDocuments(
           cvId = finalCheck._id.toString();
           log.info('✅ Journey Document Service - CV found in final check (race condition prevented):', { cvId });
         } else {
-          // Duplicate master CV
+          // Duplicate profile CV
           const cvTitle = `${currentJourney.company}_${currentJourney.jobTitle} | CV`;
 
           // ─── TEMPLATE PINNING ────────────────────────────────────────
           // Journey CVs are applied to real jobs, so they must be parseable
-          // by ATS software. A Master CV is a personal design choice — if it
+          // by ATS software. A Profile CV is a personal design choice — if it
           // uses a multi-column/sidebar/creative layout, inheriting it would
           // silently cap every generated document. We therefore only inherit
           // the Master template when it is already ATS-safe, and otherwise
@@ -474,15 +463,15 @@ export async function createJourneyDocuments(
                 }
               }
             } catch (tailorError) {
-              log.error('⚠️ Journey Document Service - Failed to tailor CV content, using master CV content:', tailorError as Error);
+              log.error('⚠️ Journey Document Service - Failed to tailor CV content, using profile CV content:', tailorError as Error);
               usedFallbackContent = true;
             }
           } else {
-            log.info('ℹ️ Journey Document Service - Creating non-tailored CV fallback from master CV');
+            log.info('ℹ️ Journey Document Service - Creating non-tailored CV fallback from profile CV');
           }
 
           if (duplicatedCvData && !duplicatedCvData.structure) {
-            log.info('⚠️ Journey Document Service - Master CV missing structure, will be initialized in studio');
+            log.info('⚠️ Journey Document Service - Profile CV missing structure, will be initialized in studio');
           }
 
           const duplicatedCV = new CV({
@@ -538,8 +527,8 @@ export async function createJourneyDocuments(
           // Note: Thumbnail will be generated when CV is opened in studio and exited
         }
       } else {
-        // EDGE CASE 5: No Master CV - Fallback to standalone CV or create basic structure
-        log.warn('⚠️ Journey Document Service - Master CV not found, checking for standalone CVs...');
+        // EDGE CASE 5: No Profile CV - Fallback to standalone CV or create basic structure
+        log.warn('⚠️ Journey Document Service - Profile CV not found, checking for standalone CVs...');
 
         // Check for standalone CVs (most recently modified)
         const standaloneCVs = await CV.find({
@@ -597,7 +586,7 @@ export async function createJourneyDocuments(
           usedFallbackContent = true;
         } else {
           // EDGE CASE 5: No source CV exists - Create basic CV structure
-          log.error('❌ Journey Document Service - No master CV or standalone CV found');
+          log.error('❌ Journey Document Service - No profile CV or standalone CV found');
           log.error('❌ Journey Document Service - Creating basic CV structure as fallback');
 
           const basicTemplateResolution = resolveAtsSafeTemplateId(null);
@@ -792,7 +781,7 @@ export async function createJourneyDocuments(
           const recipientName = job?.contactDetails?.name || currentJourney.contactPerson || 'Hiring Manager';
           body = `Dear ${recipientName},
 
-I am writing to express my interest in the ${currentJourney.jobTitle} position at ${currentJourney.company}. This version is based on my existing Master CV and is intended as a solid starting point for this application.
+I am writing to express my interest in the ${currentJourney.jobTitle} position at ${currentJourney.company}. This version is based on my existing Profile CV and is intended as a solid starting point for this application.
 
 My background includes relevant experience and strengths that I can bring to the role, and I would welcome the opportunity to explain how that experience could support your team.
 
@@ -1069,7 +1058,7 @@ async function tailorCVContent(
       maxTokens: 8000,
       responseMimeType: 'application/json',
       /**
-       * Journey generation must not hand back the Master CV with a new
+       * Journey generation must not hand back the Profile CV with a new
        * timestamp. A local model that echoes the input produces valid JSON, so
        * validity alone is not enough: this checks that real content changed in
        * the sections a tailored CV is made of. A rejected answer makes
@@ -1087,7 +1076,7 @@ async function tailorCVContent(
         const changed = diffCVData(cvData, candidate).filter(
           (entry) => entry.path !== 'metadata' && !entry.path.endsWith('.id')
         );
-        if (changed.length < 4) return 'model returned the Master CV unchanged';
+        if (changed.length < 4) return 'model returned the Profile CV unchanged';
         const tailoredAreas = changed.filter((entry) =>
           /^(basics\.(summary|label)|work|experience|projects|skills|volunteer)/.test(entry.path)
         );
@@ -1107,7 +1096,7 @@ async function tailorCVContent(
 
       /*
         `applyDeterministicAtsPass` can only ADD pinned keywords. Nothing so far
-        has compared the model's output against the Master CV, so every section,
+        has compared the model's output against the Profile CV, so every section,
         entry and bullet the model omitted was silently lost — which is how a
         submission-ready CV ended up with education entries carrying no bullet
         points. `repairTailoredCv` restores those deterministically; see

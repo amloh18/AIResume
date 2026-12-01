@@ -31,7 +31,7 @@ const CreateMasterCVCard: React.FC<CreateMasterCVCardProps> = ({ userId, onClose
   }, []);
 
   const handleCreateMasterCV = () => {
-    // Set flag to indicate user is creating master CV
+    // Set flag to indicate user is creating profile CV
     if (typeof window !== 'undefined') {
       sessionStorage.setItem('fromOnboarding', 'true');
       sessionStorage.setItem('welcomeDismissed', 'true');
@@ -62,7 +62,7 @@ const CreateMasterCVCard: React.FC<CreateMasterCVCardProps> = ({ userId, onClose
               <Plus className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h2 className="text-h3 font-bold text-white">Create Master CV</h2>
+              <h2 className="text-h3 font-bold text-white">Create Profile CV</h2>
               <p className="text-[#36D39B] font-medium text-small">Your Career Foundation</p>
             </div>
           </div>
@@ -78,7 +78,7 @@ const CreateMasterCVCard: React.FC<CreateMasterCVCardProps> = ({ userId, onClose
         {/* Content */}
         <div className="p-6 space-y-4">
           <p className="text-white/80 leading-relaxed">
-            Create your comprehensive Master CV that serves as the foundation for all your job applications.
+            Create your comprehensive Profile CV that serves as the foundation for all your job applications.
           </p>
 
           <div className="space-y-3">
@@ -111,7 +111,7 @@ const CreateMasterCVCard: React.FC<CreateMasterCVCardProps> = ({ userId, onClose
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
           >
-            Create Master CV
+            Create Profile CV
             <ArrowRight className="w-5 h-5" />
           </motion.button>
         </div>

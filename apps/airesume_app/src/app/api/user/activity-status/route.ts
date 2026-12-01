@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
       userId: new mongoose.Types.ObjectId(userId)
     });
 
-    // Check for standalone CVs (not master CVs)
+    // Check for standalone CVs (not profile CVs)
     const standaloneCVCount = await CV.countDocuments({
       userId: new mongoose.Types.ObjectId(userId),
       $or: [

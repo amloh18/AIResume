@@ -6,6 +6,7 @@ import {
   Sparkles, Loader2, RefreshCw, AlertTriangle, CheckCircle2, Award, Zap, FileText, ShieldAlert, ChevronDown, ChevronUp, Check, X, HelpCircle, Briefcase, Palette, LayoutTemplate, FileJson, ArrowRight
 } from 'lucide-react';
 import { toast } from '@/lib/hot-toast';
+import { toUserFacingAiError } from '@/lib/utils/ai-user-error';
 import guestCVService from '@/lib/services/guestCVService';
 import { SENIORITY_LEVELS, filterJobTitles, SeniorityLevel } from '@/lib/data/role-profiler-data';
 import { CHIP_INLINE, CHIP_TONES } from '@/components/ui/chip-styles';
@@ -530,7 +531,8 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
       }
     } catch (err: any) {
       console.error('Analysis error:', err);
-      toast.error('Failed to run analysis: ' + err.message);
+      // The provider's own words stay in the console above; the user gets one sentence.
+      toast.error(toUserFacingAiError(err, 'Analysis failed. Please try again.'), { duration: 7000 });
     } finally {
       setIsAnalyzing(false);
     }
@@ -656,7 +658,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
       }
     } catch (err: any) {
       console.error('Optimization error:', err);
-      toast.error('Failed to optimize CV: ' + err.message);
+      toast.error(toUserFacingAiError(err, 'Optimizing the CV failed. Please try again.'), { duration: 7000 });
     } finally {
       setIsOptimizing(false);
     }
@@ -718,7 +720,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
       }
     } catch (err: any) {
       console.error('Cover letter error:', err);
-      toast.error('Failed to generate cover letter: ' + err.message);
+      toast.error(toUserFacingAiError(err, 'Generating the cover letter failed. Please try again.'), { duration: 7000 });
     } finally {
       setIsGeneratingLetter(false);
     }
@@ -729,7 +731,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
     if (!report) return [];
     if (report.category_scores) return report.category_scores;
 
-    // Fallbacks if Master CV
+    // Fallbacks if Profile CV
     if (report.completeness_audit) {
       return [
         { name: 'Content completeness', score: report.completeness_audit.completeness_score || 0 },

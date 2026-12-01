@@ -79,7 +79,7 @@ const TOUR_FLAG_API = '/api/user/onboarding';
  * mean "no record of having seen it", so the tour runs. Failing closed would
  * silently cancel a first-run explainer, which is the worse of the two.
  *
- * Bounded on purpose: the endpoint loads the user's master CV and is not fast,
+ * Bounded on purpose: the endpoint loads the user's profile CV and is not fast,
  * and the tour must not sit behind it.
  */
 export async function hasCompletedTour(timeoutMs = 2500): Promise<boolean> {

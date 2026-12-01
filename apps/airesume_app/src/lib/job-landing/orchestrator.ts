@@ -27,7 +27,7 @@ import { evaluateCVReuse } from './cvReuseEngine';
 /**
  * Build the complete GenerationContext for a job application.
  *
- * This replaces the current pattern of sending raw Master CV JSON to AI.
+ * This replaces the current pattern of sending raw Profile CV JSON to AI.
  * Instead, it builds a structured intelligence layer that guides generation.
  */
 export async function buildGenerationContext(params: {
@@ -54,7 +54,7 @@ export async function buildGenerationContext(params: {
     location,
   });
 
-  // Step 2: Build Evidence Profile from Master CV
+  // Step 2: Build Evidence Profile from Profile CV
   const evidenceProfile = buildEvidenceProfile({
     cvData: masterCvData,
     masterCvId,

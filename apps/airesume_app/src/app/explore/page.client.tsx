@@ -4,10 +4,10 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation';
 import CardNav from '@/components/landing/CardNav';
 import Footer from '@/components/landing/Footer';
-import AnnouncementBanner from '@/components/landing/AnnouncementBanner';
 import { heroTopPaddingClass } from '@/components/landing/announcementBannerConfig';
 import { navLinks } from '@/data/navigation';
 import CVBuilderProAdapter from '@/components/cv-builder-pro/CVBuilderProAdapter';
+import UtilityPanelRail, { type UtilityPanelId } from '@/components/resume-enhancer/components/UtilityPanelRail';
 import { TemplateLibraryGrid } from '@/components/cv-builder-pro/components/TemplateLibraryGrid';
 import { EditableField, CanvasContext } from '@/components/cv-builder-pro/components/CoreUI';
 import { CANVAS_TEMPLATES, SNIPPETS, TEMPLATE_CATEGORIES, TITLE_STYLES } from '@/components/cv-builder-pro/registry';
@@ -240,10 +240,10 @@ const AUTO_TOUR_STEPS = [
 
 export default function ExploreStudioClient() {
   const router = useRouter();
-  const [bannerActive, setBannerActive] = useState(false);
 
   // Studio Active States
-  const [activeSidebarTab, setActiveSidebarTab] = useState<'templates' | 'snippets' | 'styles' | 'personas'>('templates');
+  const [activeUtilityPanel, setActiveUtilityPanel] = useState<UtilityPanelId | null>(null);
+  const [activeDoc, setActiveDoc] = useState<'cv' | 'cover-letter'>('cv');
   const [activePersonaKey, setActivePersonaKey] = useState<string>('tech');
   const [selectedSnippetCategory, setSelectedSnippetCategory] = useState<string>('Header');
   const [accentColor, setAccentColor] = useState<string>('#013f2e');
@@ -265,7 +265,23 @@ export default function ExploreStudioClient() {
       _id: raw.id,
       name: raw.name,
       type: raw.type,
-      zones: JSON.parse(JSON.stringify(raw.zones)),
+      zones: {
+        main: [
+          'header-minimal',
+          'summary-clean',
+          'experience-standard',
+          'education-standard',
+          'projects-standard',
+          'skills-category-inline',
+          'certifications-standard',
+          'awards-standard',
+          'publications-standard',
+          'volunteer-standard',
+          'languages-comma',
+          'interests-pills',
+          'references-standard',
+        ],
+      },
       titleStyle: raw.titleStyle,
       sidebarTitleStyle: (raw as any).sidebarTitleStyle || 'sidebar-default',
       globalStyles: {
@@ -401,62 +417,81 @@ export default function ExploreStudioClient() {
     return Object.values(SNIPPETS).filter((s) => s.category === selectedSnippetCategory);
   }, [selectedSnippetCategory]);
 
+  // Wire UtilityPanelRail window events to the studio drawer
+  useEffect(() => {
+    const onOpenTemplates = () => {
+      handleUserIntervention();
+      setActiveUtilityPanel('layout');
+    };
+    const onOpenAnalysis = () => {
+      handleUserIntervention();
+      setActiveUtilityPanel('analysis');
+    };
+    const onOpenMori = () => {
+      handleUserIntervention();
+      setActiveUtilityPanel('mori');
+    };
+    const onSetSidebar = (e: Event) => {
+      handleUserIntervention();
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail === 'sections') setActiveUtilityPanel('sections');
+      else if (detail === 'data') setActiveUtilityPanel('json');
+      else setActiveUtilityPanel('design');
+    };
+    const onClosePanel = () => {
+      setActiveUtilityPanel(null);
+    };
+    const onNextStep = () => {
+      router.push(`/welcome?template=${activeTemplate.id || activeTemplate._id}`);
+    };
+
+    window.addEventListener('open-templates', onOpenTemplates);
+    window.addEventListener('open-analysis-panel', onOpenAnalysis);
+    window.addEventListener('open-mori-panel', onOpenMori);
+    window.addEventListener('set-builder-sidebar', onSetSidebar);
+    window.addEventListener('close-utility-panel', onClosePanel);
+    window.addEventListener('editor-next-step', onNextStep);
+    return () => {
+      window.removeEventListener('open-templates', onOpenTemplates);
+      window.removeEventListener('open-analysis-panel', onOpenAnalysis);
+      window.removeEventListener('open-mori-panel', onOpenMori);
+      window.removeEventListener('set-builder-sidebar', onSetSidebar);
+      window.removeEventListener('close-utility-panel', onClosePanel);
+      window.removeEventListener('editor-next-step', onNextStep);
+    };
+  }, [activeTemplate, router, handleUserIntervention]);
+
   return (
     <div className="min-h-screen bg-[#0f140c] text-white selection:bg-[#013f2e] selection:text-black">
-      {/* Announcement Banner */}
-      <AnnouncementBanner onDismiss={() => setBannerActive(false)} />
-
       {/* Main Landing Navbar */}
       <CardNav
         logo="AIResume"
         links={navLinks}
-        withBanner={bannerActive}
+        withBanner={false}
         onCtaClick={() => router.push('/sign-in')}
       />
 
       {/* Hero Header */}
-      <section className={`${heroTopPaddingClass(bannerActive)} pb-6 px-4 sm:px-6 max-w-7xl mx-auto text-center transition-[padding] duration-300`}>
-        {/* Auto / Manual Status Indicator Badge */}
-        <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-[#013f2e]/10 border border-[#013f2e]/30 text-xs font-bold uppercase tracking-wider mb-3">
-          {isAutoDemo ? (
-            <>
-              <span className="w-2 h-2 rounded-full bg-[#013f2e] animate-ping" />
-              <span className="text-[#013f2e] flex items-center gap-1.5">
-                <Play className="w-3 h-3 fill-current" />
-                Auto-Demo Tour Playing · Hover or click to interact
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="w-2 h-2 rounded-full bg-yellow-400" />
-              <span className="text-yellow-400 flex items-center gap-1.5">
-                <MousePointerClick className="w-3.5 h-3.5" />
-                Manual Interactive Mode · Auto-resumes when idle
-              </span>
-            </>
-          )}
-
-          <button
-            onClick={() => {
-              if (isAutoDemo) {
-                setIsAutoDemo(false);
-                setUserIntervened(true);
-              } else {
-                setIsAutoDemo(true);
-                setUserIntervened(false);
-              }
-            }}
-            className="ml-2 px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white text-[10px] uppercase font-extrabold transition-colors cursor-pointer"
-          >
-            {isAutoDemo ? 'Pause Tour' : 'Resume Tour'}
-          </button>
+      <section className={`${heroTopPaddingClass(false)} pb-8 px-4 sm:px-6 max-w-[1700px] mx-auto text-left transition-[padding] duration-300`}>
+        <div className="mb-5 flex justify-start">
+          <svg width="48" height="24" viewBox="0 0 48 24" fill="none" className="text-[#36D39B]">
+            <path
+              d="M2 12C8 4 12 20 18 12C24 4 28 20 34 12C40 4 46 12 46 12"
+              stroke="currentColor"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          </svg>
         </div>
 
-        <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-tight">
-          Step 3 Visual Editor Studio & Templates
+        <h1 className="tablet:!text-[2.5rem] desktop:!text-[3rem] font-extrabold text-[#F5F7F7] tracking-tighter max-w-5xl mb-4 text-left text-4xl! tracking-normal!">
+          Visual Editor{' '}
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#36D39B] via-[#4DDCB0] to-[#86E8D1]">
+            Studio &amp; Templates.
+          </span>
         </h1>
 
-        <p className="mt-2 text-sm sm:text-base text-gray-400 max-w-2xl mx-auto">
+        <p className="text-base sm:text-lg text-gray-300 font-normal max-w-3xl leading-relaxed text-left">
           Explore our live canvas architecture with real section toolbars, hover handles, modular snippet gravity, and live layout thumbnails.
         </p>
       </section>
@@ -468,401 +503,328 @@ export default function ExploreStudioClient() {
         onMouseLeave={handleMouseLeaveStudio}
         className="px-3 sm:px-6 pb-20 max-w-[1700px] mx-auto"
       >
-        <div className="bg-[#12180e] border border-white/15 rounded-3xl overflow-hidden shadow-2xl grid grid-cols-1 lg:grid-cols-12 h-[820px]">
-          
-          {/* LEFT SIDEBAR: Step 3 Template Thumbnails & Snippet Switcher (4.5 Cols) */}
-          <div className="lg:col-span-5 xl:col-span-4 border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col bg-[#10150d] overflow-hidden">
-            
-            {/* Sidebar Tab Header */}
-            <div className="p-2 border-b border-white/10 bg-black/30 flex items-center gap-1 overflow-x-auto scrollbar-hide">
-              {[
-                { id: 'templates', label: '1. Templates', icon: LayoutTemplate },
-                { id: 'snippets', label: '2. Snippets', icon: Layers },
-                { id: 'styles', label: '3. Colors & Styles', icon: Palette },
-                { id: 'personas', label: '4. Personas', icon: User },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                const active = activeSidebarTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => {
-                      handleUserIntervention();
-                      setActiveSidebarTab(tab.id as any);
-                    }}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-[#013f2e] text-white shadow-sm font-extrabold'
-                        : 'text-gray-400 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Sidebar Scrollable Body */}
-            <div className="flex-1 p-4 overflow-y-auto max-h-[780px] custom-scrollbar space-y-4">
-              
-              {/* TAB 1: LIVE TEMPLATE LIBRARY THUMBNAILS (Using Step 3 TemplateLibraryGrid) */}
-              {activeSidebarTab === 'templates' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between pb-1 border-b border-white/10">
-                    <span className="text-xs font-extrabold uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
-                      <LayoutTemplate className="w-3.5 h-3.5 text-[#013f2e]" />
-                      Live Template Thumbnails
-                    </span>
-                    <span className="text-[10px] text-gray-500 font-mono">
-                      {CANVAS_TEMPLATES.length} Layouts
-                    </span>
+        <div className="dark bg-[#141810] border border-white/15 rounded-3xl overflow-hidden shadow-2xl flex flex-col md:flex-row h-[820px]">
+          {/* LEFT: Live CV / Cover Letter Preview (Dashboard Editor style, filled with mock details) */}
+          <div className="flex-1 min-w-0 min-h-0 h-full flex flex-col bg-[#141810] overflow-hidden">
+            {activeDoc === 'cv' ? (
+              <div className="flex-1 min-h-0 w-full h-full overflow-auto">
+                <CVBuilderProAdapter
+                  cvData={cvData}
+                  template={activeTemplate}
+                  theme={canvasTheme}
+                  readOnly={false}
+                  onDataChange={(updated) => {
+                    handleUserIntervention();
+                    setCvData(updated);
+                  }}
+                  onTemplateChange={(updatedTpl) => {
+                    handleUserIntervention();
+                    setActiveTemplate(updatedTpl);
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="flex-1 min-h-0 w-full h-full overflow-auto flex items-start justify-center p-6 sm:p-10 bg-[#141810]">
+                <div className="w-full max-w-[680px] bg-white text-gray-900 rounded-xl shadow-2xl p-8 sm:p-12 space-y-5 text-sm leading-relaxed">
+                  <div className="flex items-start justify-between border-b border-gray-200 pb-4">
+                    <div>
+                      <h2 className="text-xl font-extrabold text-gray-900">
+                        {cvData.basics?.name || 'Alex Morgan'}
+                      </h2>
+                      <p className="text-xs font-semibold text-[#013f2e] mt-0.5">
+                        {cvData.basics?.label || 'Senior Full Stack & AI Architect'}
+                      </p>
+                    </div>
+                    <div className="text-right text-xs text-gray-500">
+                      <p>{cvData.basics?.email || 'alex.morgan@example.com'}</p>
+                      <p>{cvData.basics?.location?.city || 'San Francisco, CA'}</p>
+                    </div>
                   </div>
-
-                  {/* Render the exact Step 3 TemplateLibraryGrid wrapped in CanvasContext
-                      so EditableField (ReadOnlyWrapper) can read field values via ctx.cvData */}
-                  <CanvasContext.Provider value={{ cvData: canvasData }}>
-                    <TemplateLibraryGrid
-                      compact
-                      useSampleData
-                      activeTemplateId={activeTemplate.id || activeTemplate._id}
-                      onSelect={handleSelectTemplate}
-                      cvData={canvasData}
-                      ReadOnlyWrapper={ReadOnlyWrapper}
-                      design={{ accentColor, fontFamily: 'Inter' }}
-                    />
-                  </CanvasContext.Provider>
+                  <p className="text-gray-700">Dear Hiring Manager,</p>
+                  <p className="text-gray-700">
+                    I am excited to apply for the Senior Full Stack &amp; AI Architect position. With over 7 years of experience architecting high-throughput distributed microservices, LLM pipelines, and real-time Next.js platforms, I have consistently reduced latency by up to 45% and scaled products to millions of active users.
+                  </p>
+                  <p className="text-gray-700">
+                    At TechNova Solutions, I designed modular Kafka data pipelines and led cross-functional engineering teams to deliver 25% higher operational efficiency. I would welcome the opportunity to bring this same product rigor and technical depth to your team.
+                  </p>
+                  <p className="text-gray-700 pt-2">
+                    Best regards,
+                    <br />
+                    <strong className="text-gray-900">{cvData.basics?.name || 'Alex Morgan'}</strong>
+                  </p>
                 </div>
-              )}
-
-              {/* TAB 2: MODULAR SNIPPET SWITCHER */}
-              {activeSidebarTab === 'snippets' && (
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5 mb-1">
-                      <Layers className="w-3.5 h-3.5 text-[#013f2e]" />
-                      <span>Modular Section Snippets</span>
-                    </h3>
-                    <p className="text-[11px] text-gray-400">
-                      Click any snippet to instantly swap that block style into the live resume.
-                    </p>
-                  </div>
-
-                  {/* Category Grid */}
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {SNIPPET_GROUPS.map((grp) => {
-                      const Icon = grp.icon;
-                      const active = selectedSnippetCategory === grp.id;
-                      return (
-                        <button
-                          key={grp.id}
-                          onClick={() => {
-                            handleUserIntervention();
-                            setSelectedSnippetCategory(grp.id);
-                          }}
-                          className={`p-2 rounded-xl text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
-                            active
-                              ? 'bg-[#013f2e] text-white font-extrabold shadow-sm'
-                              : 'bg-white/5 text-gray-300 border border-white/10 hover:bg-white/10'
-                          }`}
-                        >
-                          <Icon className="w-3.5 h-3.5" />
-                          <span className="truncate">{grp.id}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Snippet Variations */}
-                  <div className="space-y-2 pt-2">
-                    <div className="text-xs font-bold text-gray-300 flex items-center justify-between">
-                      <span>{selectedSnippetCategory} Variations:</span>
-                      <span className="text-[10px] text-[#013f2e] font-bold">{snippetsInCategory.length} styles</span>
-                    </div>
-
-                    <div className="space-y-2">
-                      {snippetsInCategory.map((snip) => (
-                        <div
-                          key={snip.id}
-                          className="p-3 rounded-2xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20 transition-all flex items-center justify-between gap-3 group"
-                        >
-                          <div>
-                            <div className="text-xs font-bold text-white group-hover:text-[#013f2e] transition-colors">
-                              {snip.name}
-                            </div>
-                            <div className="text-[10px] text-gray-400 font-mono">
-                              ID: {snip.id}
-                            </div>
-                          </div>
-
-                          <button
-                            onClick={() => handleSwapSnippet(snip.id, snip.category)}
-                            className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-[#013f2e] text-white hover:text-white text-xs font-bold transition-all shrink-0 flex items-center gap-1 cursor-pointer"
-                          >
-                            <span>Swap</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 3: STYLES & COLOR PALETTES */}
-              {activeSidebarTab === 'styles' && (
-                <div className="space-y-5">
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-gray-300 block">
-                      Accent Color Theme:
-                    </label>
-                    <div className="grid grid-cols-4 gap-2">
-                      {ACCENT_COLORS.map((col) => (
-                        <button
-                          key={col.id}
-                          onClick={() => {
-                            handleUserIntervention();
-                            setAccentColor(col.color);
-                            setActiveTemplate({
-                              ...activeTemplate,
-                              globalStyles: {
-                                ...activeTemplate.globalStyles,
-                                primaryColor: col.color,
-                              }
-                            });
-                          }}
-                          className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
-                            accentColor === col.color
-                              ? 'border-[#013f2e] bg-white/10 shadow-sm'
-                              : 'border-white/10 bg-white/[0.02] hover:border-white/20'
-                          }`}
-                        >
-                          <div className={`w-5 h-5 rounded-full ${col.bg} border border-white/20`} />
-                          <span className="text-[10px] text-gray-300 font-medium truncate w-full text-center">
-                            {col.name}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 pt-2 border-t border-white/10">
-                    <label className="text-xs font-bold text-gray-300 block">
-                      Section Heading Typography:
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { id: 'minimal', label: 'Minimalist Clean' },
-                        { id: 'standard', label: 'Standard Line' },
-                        { id: 'accent', label: 'Accent Border' },
-                        { id: 'lines', label: 'Double Lines' },
-                        { id: 'designer', label: 'Designer Modern' },
-                        { id: 'harvard', label: 'Harvard Academic' },
-                      ].map((st) => (
-                        <button
-                          key={st.id}
-                          onClick={() => {
-                            handleUserIntervention();
-                            setActiveTemplate({
-                              ...activeTemplate,
-                              titleStyle: st.id,
-                            });
-                          }}
-                          className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition-all cursor-pointer ${
-                            activeTemplate.titleStyle === st.id
-                              ? 'border-[#013f2e] bg-[#013f2e]/10 text-[#013f2e]'
-                              : 'border-white/10 bg-white/[0.02] text-gray-300 hover:bg-white/[0.05]'
-                          }`}
-                        >
-                          {st.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 4: PERSONAS & ATS VERIFICATION */}
-              {activeSidebarTab === 'personas' && (
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-gray-300 block">
-                      Choose Persona Profile:
-                    </label>
-                    <div className="space-y-2">
-                      {Object.entries(MOCK_PERSONAS).map(([key, p]) => (
-                        <button
-                          key={key}
-                          onClick={() => {
-                            handleUserIntervention();
-                            setActivePersonaKey(key);
-                            setCvData(p.data);
-                          }}
-                          className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between transition-all cursor-pointer ${
-                            activePersonaKey === key
-                              ? 'border-[#013f2e] bg-[#013f2e]/10 text-white'
-                              : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05] text-gray-300'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <span className="text-lg">{p.icon}</span>
-                            <div>
-                              <div className="text-xs font-bold">{p.label}</div>
-                              <div className="text-[10px] text-gray-400">{p.role}</div>
-                            </div>
-                          </div>
-                          {activePersonaKey === key && (
-                            <Check className="w-4 h-4 text-[#013f2e]" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="p-4 rounded-2xl bg-[#013f2e]/10 border border-[#013f2e]/30 text-center space-y-2 mt-4">
-                    <div className="w-10 h-10 rounded-full bg-[#013f2e]/20 text-[#013f2e] font-black text-sm flex items-center justify-center mx-auto">
-                      96%
-                    </div>
-                    <div className="text-xs font-bold text-white">ATS Compatibility Verified</div>
-                    <p className="text-[11px] text-gray-300 leading-snug">
-                      Greenhouse, Workday & Lever validated semantic tokens.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Bottom CTA in Sidebar */}
-            <div className="p-3 border-t border-white/10 bg-black/40">
-              <button
-                onClick={() => router.push(`/welcome?template=${activeTemplate.id || activeTemplate._id}`)}
-                className="w-full py-3 rounded-2xl bg-[#013f2e] hover:bg-[#6ed600] text-white font-extrabold text-xs uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(1, 63, 46,0.25)] flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Build Resume With This Template</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
+              </div>
+            )}
           </div>
 
-          {/* RIGHT VIEWPORT: Live Step 3 CV Canvas Engine with Section Toolbars (7.5 Cols) */}
-          <div className="lg:col-span-7 xl:col-span-8 flex flex-col bg-[#0b0e09] relative overflow-hidden">
-            
-            {/* Canvas Engine Toolbar */}
-            <div className="h-14 border-b border-white/10 bg-[#10150d] px-4 flex items-center justify-between gap-3 shrink-0">
-              {/* Template Name Badge */}
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold text-white">
-                  {activeTemplate.name}
-                </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#013f2e]/15 text-[#013f2e] border border-[#013f2e]/30">
-                  {activeTemplate.type}
-                </span>
-                {isAutoDemo && (
-                  <span className="text-[11px] text-gray-400 ml-2 hidden sm:inline-block">
-                    Showing: <strong className="text-white">{AUTO_TOUR_STEPS[tourIndex]?.desc}</strong>
-                  </span>
-                )}
-              </div>
+          {/* RIGHT: Collapsible Utility Panel + Side Tiles Rail (matching Dashboard Editor) */}
+          <div className="flex flex-col-reverse md:flex-row items-stretch shrink-0 p-2 md:p-3 gap-2 bg-[#141810] border-t md:border-t-0 md:border-l border-white/[0.06]">
+            {activeUtilityPanel && (
+              <div className="w-full md:w-[340px] h-[340px] md:h-full rounded-2xl border border-white/10 bg-[#10150d] flex flex-col overflow-hidden">
+                <div className="flex-1 p-4 overflow-y-auto custom-scrollbar space-y-4">
+                  {activeUtilityPanel === 'layout' && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between pb-1 border-b border-white/10">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
+                          <LayoutTemplate className="w-3.5 h-3.5 text-emerald-400" />
+                          Live Template Thumbnails
+                        </span>
+                        <span className="text-[10px] text-gray-500 font-mono">
+                          {CANVAS_TEMPLATES.length} Layouts
+                        </span>
+                      </div>
+                      <CanvasContext.Provider value={{ cvData: canvasData }}>
+                        <TemplateLibraryGrid
+                          compact
+                          useSampleData
+                          activeTemplateId={activeTemplate.id || activeTemplate._id}
+                          onSelect={handleSelectTemplate}
+                          cvData={canvasData}
+                          ReadOnlyWrapper={ReadOnlyWrapper}
+                          design={{ accentColor, fontFamily: 'Inter' }}
+                        />
+                      </CanvasContext.Provider>
+                    </div>
+                  )}
 
-              {/* Viewport Zoom & Theme Controls */}
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setCanvasTheme(t => t === 'light' ? 'dark' : 'light')}
-                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 text-xs font-semibold mr-2 transition-colors cursor-pointer"
-                >
-                  {canvasTheme === 'light' ? '☀️ Paper' : '🌙 Dark'}
-                </button>
+                  {activeUtilityPanel === 'sections' && (
+                    <div className="space-y-4">
+                      <div>
+                        <h3 className="text-xs font-extrabold uppercase tracking-wider text-white flex items-center gap-1.5 mb-1">
+                          <Layers className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Modular Section Snippets</span>
+                        </h3>
+                        <p className="text-[11px] text-gray-400">
+                          Click any snippet to swap that block style into the live resume.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {SNIPPET_GROUPS.map((grp) => {
+                          const Icon = grp.icon;
+                          const active = selectedSnippetCategory === grp.id;
+                          return (
+                            <button
+                              key={grp.id}
+                              onClick={() => {
+                                handleUserIntervention();
+                                setSelectedSnippetCategory(grp.id);
+                              }}
+                              className={`p-2 rounded-xl text-[11px] font-bold flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-[#013f2e] text-white font-extrabold shadow-sm'
+                                  : 'bg-white/5 text-gray-300 border border-white/10 hover:bg-white/10'
+                              }`}
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                              <span className="truncate">{grp.id}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="space-y-2 pt-2">
+                        <div className="text-xs font-bold text-gray-300 flex items-center justify-between">
+                          <span>{selectedSnippetCategory} Variations:</span>
+                          <span className="text-[10px] text-emerald-400 font-bold">{snippetsInCategory.length} styles</span>
+                        </div>
+                        <div className="space-y-2">
+                          {snippetsInCategory.map((snip) => (
+                            <div
+                              key={snip.id}
+                              className="p-3 rounded-2xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] transition-all flex items-center justify-between gap-3"
+                            >
+                              <div>
+                                <div className="text-xs font-bold text-white">{snip.name}</div>
+                                <div className="text-[10px] text-gray-400 font-mono">ID: {snip.id}</div>
+                              </div>
+                              <button
+                                onClick={() => handleSwapSnippet(snip.id, snip.category)}
+                                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-[#013f2e] text-white text-xs font-bold transition-all shrink-0 flex items-center gap-1 cursor-pointer"
+                              >
+                                <span>Swap</span>
+                                <ArrowRight className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
-                <button
-                  onClick={() => setZoomLevel((z) => Math.max(0.6, Number((z - 0.08).toFixed(2))))}
-                  className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 text-xs transition-colors cursor-pointer"
-                  title="Zoom Out"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-xs font-mono text-gray-400 min-w-[38px] text-center">
-                  {Math.round(zoomLevel * 100)}%
-                </span>
-                <button
-                  onClick={() => setZoomLevel((z) => Math.min(1.3, Number((z + 0.08).toFixed(2))))}
-                  className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 text-xs transition-colors cursor-pointer"
-                  title="Zoom In"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setZoomLevel(0.92)}
-                  className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 text-xs transition-colors ml-0.5 cursor-pointer"
-                  title="Reset Zoom"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
+                  {activeUtilityPanel === 'design' && (
+                    <div className="space-y-5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-gray-300">Canvas Theme</span>
+                        <button
+                          onClick={() => setCanvasTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                          className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-gray-200 text-xs font-semibold cursor-pointer"
+                        >
+                          {canvasTheme === 'light' ? '☀️ Paper' : '🌙 Dark'}
+                        </button>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold text-gray-300 block">
+                          Accent Color Theme:
+                        </label>
+                        <div className="grid grid-cols-4 gap-2">
+                          {ACCENT_COLORS.map((col) => (
+                            <button
+                              key={col.id}
+                              onClick={() => {
+                                handleUserIntervention();
+                                setAccentColor(col.color);
+                                setActiveTemplate({
+                                  ...activeTemplate,
+                                  globalStyles: {
+                                    ...activeTemplate.globalStyles,
+                                    primaryColor: col.color,
+                                  },
+                                });
+                              }}
+                              className={`p-2 rounded-xl border flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
+                                accentColor === col.color
+                                  ? 'border-emerald-400 bg-white/10 shadow-sm'
+                                  : 'border-white/10 bg-white/[0.02] hover:border-white/20'
+                              }`}
+                            >
+                              <div className={`w-5 h-5 rounded-full ${col.bg} border border-white/20`} />
+                              <span className="text-[10px] text-gray-300 font-medium truncate w-full text-center">
+                                {col.name}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-2 pt-2 border-t border-white/10">
+                        <label className="text-xs font-bold text-gray-300 block">
+                          Section Heading Typography:
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            { id: 'minimal', label: 'Minimalist Clean' },
+                            { id: 'standard', label: 'Standard Line' },
+                            { id: 'accent', label: 'Accent Border' },
+                            { id: 'lines', label: 'Double Lines' },
+                            { id: 'designer', label: 'Designer Modern' },
+                            { id: 'harvard', label: 'Harvard Academic' },
+                          ].map((st) => (
+                            <button
+                              key={st.id}
+                              onClick={() => {
+                                handleUserIntervention();
+                                setActiveTemplate({
+                                  ...activeTemplate,
+                                  titleStyle: st.id,
+                                });
+                              }}
+                              className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition-all cursor-pointer ${
+                                activeTemplate.titleStyle === st.id
+                                  ? 'border-emerald-400 bg-emerald-500/10 text-emerald-300'
+                                  : 'border-white/10 bg-white/[0.02] text-gray-300 hover:bg-white/[0.05]'
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
-            {/* Real Step 3 Canvas Viewport */}
-            <div className="flex-1 overflow-auto bg-[#0b0e09]">
-              <div className="min-h-full flex items-start justify-center p-4 sm:p-6">
-                {/*
-                  Layout trick: transform: scale() doesn't change layout space.
-                  So we give the OUTER div explicit scaled dimensions (794 * zoom, 1123 * zoom),
-                  then position the INNER full-size canvas absolutely within it.
-                  This way the flex container measures the correct scaled footprint.
-                */}
-                <div
-                  style={{
-                    width: `${Math.round(794 * zoomLevel)}px`,
-                    height: `${Math.round(1123 * zoomLevel)}px`,
-                    position: 'relative',
-                    flexShrink: 0,
-                    transition: 'width 0.15s ease-out, height 0.15s ease-out',
-                  }}
-                >
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '794px',
-                      transformOrigin: 'top left',
-                      transform: `scale(${zoomLevel})`,
-                      transition: 'transform 0.15s ease-out',
-                    }}
-                    className="shadow-2xl rounded-lg overflow-hidden border border-white/15 bg-white"
+                  {activeUtilityPanel === 'analysis' && (
+                    <div className="space-y-4">
+                      <div className="p-4 rounded-2xl bg-[#013f2e]/25 border border-emerald-500/30 text-center space-y-2">
+                        <div className="w-11 h-11 rounded-full bg-emerald-500/20 text-emerald-300 font-black text-sm flex items-center justify-center mx-auto">
+                          96%
+                        </div>
+                        <div className="text-xs font-bold text-white">ATS Compatibility Verified</div>
+                        <p className="text-[11px] text-gray-300 leading-snug">
+                          Greenhouse, Workday &amp; Lever validated semantic tokens.
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold text-gray-300 block">
+                          Switch Demo Persona:
+                        </label>
+                        {Object.entries(MOCK_PERSONAS).map(([key, p]) => (
+                          <button
+                            key={key}
+                            onClick={() => {
+                              handleUserIntervention();
+                              setActivePersonaKey(key);
+                              setCvData(p.data);
+                            }}
+                            className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between transition-all cursor-pointer ${
+                              activePersonaKey === key
+                                ? 'border-emerald-400 bg-emerald-500/10 text-white'
+                                : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05] text-gray-300'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span className="text-lg">{p.icon}</span>
+                              <div>
+                                <div className="text-xs font-bold">{p.label}</div>
+                                <div className="text-[10px] text-gray-400">{p.role}</div>
+                              </div>
+                            </div>
+                            {activePersonaKey === key && (
+                              <Check className="w-4 h-4 text-emerald-400" />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeUtilityPanel === 'mori' && (
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
+                        <Sparkles className="w-3.5 h-3.5 text-lime-400" />
+                        <span>Mori AI Co-Pilot</span>
+                      </div>
+                      <p className="text-[11px] text-gray-400">
+                        In the full editor, Mori rewrites bullets, injects ATS keywords, and tailors your CV to any job description in one click.
+                      </p>
+                      <button
+                        onClick={() => router.push(`/welcome?template=${activeTemplate.id || activeTemplate._id}`)}
+                        className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        Try Mori AI in Full Editor →
+                      </button>
+                    </div>
+                  )}
+
+                  {activeUtilityPanel === 'json' && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-gray-300">
+                        Live Unified CV JSON
+                      </div>
+                      <pre className="text-[10px] font-mono text-emerald-300 bg-black/50 border border-white/10 rounded-xl p-3 overflow-x-auto max-h-[600px]">
+                        {JSON.stringify(cvData, null, 2)}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 border-t border-white/10 bg-black/40">
+                  <button
+                    onClick={() => router.push(`/welcome?template=${activeTemplate.id || activeTemplate._id}`)}
+                    className="w-full py-2.5 rounded-xl bg-[#013f2e] hover:bg-[#02523c] text-white font-extrabold text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    <CVBuilderProAdapter
-                      cvData={cvData}
-                      template={activeTemplate}
-                      theme={canvasTheme}
-                      readOnly={false}
-                      onDataChange={(updated) => {
-                        handleUserIntervention();
-                        setCvData(updated);
-                      }}
-                      onTemplateChange={(updatedTpl) => {
-                        handleUserIntervention();
-                        setActiveTemplate(updatedTpl);
-                      }}
-                    />
-                  </div>
+                    <span>Build Resume With This Template</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* Bottom floating hint */}
-            <div className="p-3 border-t border-white/10 bg-[#10150d]/95 backdrop-blur-md flex items-center justify-between text-xs text-gray-400">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-[#013f2e] animate-pulse" />
-                <span>Hover any block on canvas to see section toolbars, drag handles & inline edit mode.</span>
-              </div>
-              <button
-                onClick={() => router.push('/welcome')}
-                className="text-[#013f2e] hover:underline font-bold text-xs flex items-center gap-1 cursor-pointer"
-              >
-                <span>Launch Full App</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-            </div>
+            <UtilityPanelRail
+              activePanel={activeUtilityPanel}
+              activeDocument={activeDoc}
+              onActiveDocumentChange={setActiveDoc}
+              documentSwitchEnabled={true}
+              hasCoverLetter={true}
+              disabledPanels={activeDoc === 'cover-letter' ? ['json'] : undefined}
+            />
           </div>
         </div>
       </section>

@@ -3,7 +3,7 @@
  *
  * Extracts a structured candidate matching profile from the database.
  * Primary source: JobSearchProfile (canonical model)
- * Fallback: legacy onboardingPreferences/careerPreferences + Master CV
+ * Fallback: legacy onboardingPreferences/careerPreferences + Profile CV
  *
  * Classifies constraints as:
  * - Hard: remoteOnly, minSalary, locations (if explicitly restricted), visa
@@ -90,7 +90,7 @@ export async function extractCandidateProfile(db: Db, userId: string): Promise<C
     // Collection might not exist
   }
 
-  // ── Extract skills from Master CV ──────────────────────────────────────
+  // ── Extract skills from Profile CV ──────────────────────────────────────
   const cvSkills: string[] = [];
   try {
     const masterCv = await cvsColl.findOne({

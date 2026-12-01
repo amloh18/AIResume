@@ -18,10 +18,10 @@ export default function CVCheckRedirect({ children }: CVCheckRedirectProps) {
   const { user, loading: authLoading, isAuthenticated } = useUnifiedAuth();
   const hasCheckedRef = useRef(false);
 
-  // Listen for Master CV creation events
+  // Listen for Profile CV creation events
   useEffect(() => {
     const handleMasterCVCreated = () => {
-      console.log('🔄 Master CV created detected via custom event, updating state');
+      console.log('🔄 Profile CV created detected via custom event, updating state');
       setHasMasterCV(true);
       setIsChecking(false);
       // Reset the check flag so we can re-check if needed
@@ -35,16 +35,16 @@ export default function CVCheckRedirect({ children }: CVCheckRedirectProps) {
       // Force a re-check by resetting state
       setHasMasterCV(false);
       setIsChecking(false);
-      // Hide the master CV card when dismissed
+      // Hide the profile CV card when dismissed
       setShowMasterCVCard(false);
     };
 
-    // The user just deleted their Master CV / profile. The server no longer
+    // The user just deleted their Profile CV / profile. The server no longer
     // reports a master (see /api/cvs/master), so reflect that here immediately
     // and offer to rebuild the profile instead of leaving the dashboard in a
     // state that still assumes one exists.
     const handleMasterCVDeleted = () => {
-      console.log('🔄 Master CV deleted, dropping hasMasterCV and prompting rebuild');
+      console.log('🔄 Profile CV deleted, dropping hasMasterCV and prompting rebuild');
       setHasMasterCV(false);
       setIsChecking(false);
       setShowMasterCVCard(true);
@@ -54,7 +54,7 @@ export default function CVCheckRedirect({ children }: CVCheckRedirectProps) {
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === 'masterCVCreated' && e.newValue === 'true') {
-        console.log('🔄 Master CV created detected via storage event, updating state');
+        console.log('🔄 Profile CV created detected via storage event, updating state');
         setHasMasterCV(true);
         setIsChecking(false);
         // Reset the check flag so we can re-check if needed
@@ -213,7 +213,7 @@ export default function CVCheckRedirect({ children }: CVCheckRedirectProps) {
          * redirect ignored it.
          *
          * So the decision is now made on ANY CV existing. A missing master is
-         * still reported (the Create Master CV card), but it is not a reason to
+         * still reported (the Create Profile CV card), but it is not a reason to
          * drag someone away from their dashboard.
          */
         console.log('🔍 CVCheckRedirect - Fetching all CVs for user...');
@@ -236,7 +236,7 @@ export default function CVCheckRedirect({ children }: CVCheckRedirectProps) {
             return;
           }
 
-          // Check if any CV is a master CV
+          // Check if any CV is a profile CV
           const hasMaster = cvs.some((cv: any) => {
             const isMasterAtRoot = cv.isMaster === true;
             const isMasterInMetadata = cv.metadata?.isMaster === true;
@@ -247,13 +247,13 @@ export default function CVCheckRedirect({ children }: CVCheckRedirectProps) {
           });
 
           if (hasMaster) {
-            console.log('✅ Master CV found in CV list, staying on dashboard');
+            console.log('✅ Profile CV found in CV list, staying on dashboard');
           } else {
             console.log('✅ CVs exist without a master marker — staying on dashboard, offering the master card');
             setShowMasterCVCard(true);
           }
           setHasMasterCV(true);
-          // Clear any onboarding flags since user has master CV
+          // Clear any onboarding flags since user has profile CV
           if (typeof window !== 'undefined') {
             sessionStorage.removeItem('fromOnboarding');
             sessionStorage.removeItem('needsCVSetup');
@@ -263,20 +263,20 @@ export default function CVCheckRedirect({ children }: CVCheckRedirectProps) {
         }
 
         // The list call itself failed (not "no CVs" — that case returned above).
-        // Verify against the master CV endpoint before deciding anything.
-        console.log('🔍 CVCheckRedirect - CV list unusable, checking master CV API directly...');
+        // Verify against the profile CV endpoint before deciding anything.
+        console.log('🔍 CVCheckRedirect - CV list unusable, checking profile CV API directly...');
         try {
           const masterCVResponse = await fetch(`/api/cvs/master?userId=${user.id}`);
           const masterCVResult = await masterCVResponse.json();
 
           if (masterCVResult.success && masterCVResult.data?.masterCV) {
-            console.log('✅ Master CV found via master CV API, staying on dashboard');
+            console.log('✅ Profile CV found via profile CV API, staying on dashboard');
             setHasMasterCV(true);
             setIsChecking(false);
             return;
           }
         } catch (masterCVError) {
-          console.log('⚠️ Master CV API call failed:', masterCVError);
+          console.log('⚠️ Profile CV API call failed:', masterCVError);
         }
 
         /* Still unknown — neither call could tell us anything reliable.
@@ -327,7 +327,7 @@ export default function CVCheckRedirect({ children }: CVCheckRedirectProps) {
       {/* Always render children - they handle their own loading states */}
       {children}
 
-      {/* Conditionally show master CV card if needed */}
+      {/* Conditionally show profile CV card if needed */}
       {!isChecking && !hasMasterCV && user?.id && showMasterCVCard && (
         <CreateMasterCVCard
           userId={user.id}

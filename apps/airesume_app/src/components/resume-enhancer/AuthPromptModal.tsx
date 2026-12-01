@@ -22,23 +22,32 @@ export default function AuthPromptModal({
   const router = useRouter();
   const [isRedirecting, setIsRedirecting] = useState(false);
 
+  const getCallbackUrl = () => {
+    const isOnboarding =
+      typeof window !== 'undefined' &&
+      (new URLSearchParams(window.location.search).get('fromOnboarding') === 'true' ||
+        sessionStorage.getItem('fromOnboarding') === 'true' ||
+        sessionStorage.getItem('onboardingReturnUrl') !== null);
+    return `/editor?restoreDraft=true&step=${currentStep}${isOnboarding ? '&fromOnboarding=true' : ''}`;
+  };
+
   const handleSignUp = () => {
     setIsRedirecting(true);
     // Save current state before redirect
-    const callbackUrl = `/editor?restoreDraft=true&step=${currentStep}`;
+    const callbackUrl = getCallbackUrl();
     router.push(`/sign-up?callbackUrl=${encodeURIComponent(callbackUrl)}`);
   };
 
   const handleSignIn = () => {
     setIsRedirecting(true);
     // Save current state before redirect
-    const callbackUrl = `/editor?restoreDraft=true&step=${currentStep}`;
+    const callbackUrl = getCallbackUrl();
     router.push(`/sign-in?callbackUrl=${encodeURIComponent(callbackUrl)}`);
   };
 
   const handleGoogleSignIn = async () => {
     setIsRedirecting(true);
-    const callbackUrl = `/editor?restoreDraft=true&step=${currentStep}`;
+    const callbackUrl = getCallbackUrl();
     await signIn('google', {
       callbackUrl: callbackUrl,
       redirect: true

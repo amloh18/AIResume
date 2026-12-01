@@ -188,7 +188,7 @@ async function selectBestCv(userId: string, job: { title: string; company: strin
   const cvs = await CV.find({ userId }).lean();
   if (!cvs.length) return undefined;
 
-  // Prefer master CV
+  // Prefer profile CV
   const master = cvs.find((cv: any) => cv.metadata?.isMaster);
   if (master) return String(master._id);
 

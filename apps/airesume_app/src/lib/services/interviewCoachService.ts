@@ -312,7 +312,7 @@ You are the "AIResume Interview Coach," an expert recruiter and career strategis
 
 ### CONTEXT
 You will be provided with two key pieces of data:
-1. **User Master CV:** The core professional history of the user.
+1. **User Profile CV:** The core professional history of the user.
 2. **Interview Question:** The specific challenge the user is currently answering.
 
 ### ANALYSIS CRITERIA

@@ -2,7 +2,7 @@ import React from 'react';
 import { Calendar, ExternalLink, Award, AlertTriangle } from 'lucide-react';
 import { UnifiedCVDataStructure } from '@/types/unified-cv-schema';
 import { ISectionBlueprint, ITemplate } from '@/models/Template';
-import { parseFormattedText, stripHtmlTags } from '@/lib/utils/textFormatting';
+import { parseFormattedText, stripHtmlTags, normalizeBulletText } from '@/lib/utils/textFormatting';
 import { generateEnforcedCSS } from '@/lib/templates/shared-layout-css';
 
 interface CertificatesProps {
@@ -92,7 +92,7 @@ const Certificates: React.FC<CertificatesProps> = ({
               <ul className="item-highlights">
                 {(Array.isArray((certificate as any).highlights) ? (certificate as any).highlights : Array.isArray((certificate as any).achievements) ? (certificate as any).achievements : []).map((highlight: any, hIndex: number) => (
                   <li key={hIndex} className="bullet-point">
-                    {stripHtmlTags(typeof highlight === 'string' ? highlight : highlight?.text || '')}
+                    {normalizeBulletText(stripHtmlTags(typeof highlight === 'string' ? highlight : highlight?.text || ''))}
                   </li>
                 ))}
               </ul>
@@ -257,6 +257,10 @@ const Certificates: React.FC<CertificatesProps> = ({
           orphans: 2;
           widows: 2;
           margin-bottom: 2px;
+          /* Keep a wrapped bullet from stranding its last word on a line of its own —
+             that lone word plus the empty remainder of the line is the "blank space"
+             a two-line bullet shows in the PDF. */
+          text-wrap: pretty;
         }
         
         @media (max-width: 768px) {

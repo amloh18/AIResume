@@ -8,6 +8,7 @@ import { getAuthenticatedUser } from '@/lib/auth-helpers';
 import { getTemplateById, isHardcodedTemplate, getAllTemplates, migrateLegacyTemplateId } from '@/lib/templates/template-utils';
 import mongoose from 'mongoose';
 import usageLimitsService from '@/lib/services/usageLimitsService';
+import { isMasterCV } from '@/lib/cv/master-cv';
 
 // GET - List CVs for a user with comprehensive filtering
 export async function GET(request: NextRequest) {
@@ -233,12 +234,20 @@ export async function GET(request: NextRequest) {
         }
         : cv.metadata;
 
-      // Determine cvType - prioritize explicit cvType field from database
-      // Check if cvType exists and is a valid value (not null, undefined, or empty string)
+      /*
+        Determine cvType.
+
+        The profile flag wins over a stale typed field. `/api/cvs/set-master` used to
+        write only `metadata.isMaster`, so accounts whose profile was switched once
+        carry `cvType: 'standalone'` on the real profile — and the "Profile CV"
+        filter (which matches on cvType) then showed an empty library while the CV
+        itself was still there. Deriving the type from the flag repairs those rows on
+        read instead of requiring a data migration.
+      */
       const dbCvType = cv.cvType && cv.cvType.trim() ? cv.cvType.trim() : null;
-      const inferredCvType = cv.journeyId ? 'journey' : (cv.metadata?.isMaster || cv.isMaster) ? 'master' : 'standalone';
-      // Only use inferred if dbCvType is not a valid value
-      const finalCvType = (dbCvType && ['master', 'journey', 'standalone'].includes(dbCvType)) ? dbCvType : inferredCvType;
+      const flaggedAsMaster = isMasterCV(cv as any);
+      const inferredCvType = cv.journeyId ? 'journey' : flaggedAsMaster ? 'master' : 'standalone';
+      const finalCvType = cv.journeyId ? 'journey' : flaggedAsMaster ? 'master' : inferredCvType;
 
       console.log(`🔍 CV API - CV Type determination for ${cv._id}:`, {
         rawCvType: cv.cvType,
@@ -267,7 +276,9 @@ export async function GET(request: NextRequest) {
         id: cv._id,
         title: cv.title,
         status: cv.status,
-        isMaster: cv.metadata?.isMaster || cv.isMaster || false, // Handle both formats
+        // Any of the three stored representations counts, so the list agrees with the
+        // filters and with the rest of the app (see lib/cv/master-cv).
+        isMaster: flaggedAsMaster,
         starred: cv.metadata?.starred || false,
         lastModified: cv.metadata?.lastModified || cv.updatedAt,
         viewCount: cv.metadata?.viewCount || 0,
@@ -476,13 +487,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check if trying to create Master CV - limit to 1 per user
+    // Check if trying to create Profile CV - limit to 1 per user
     const isCreatingMasterCV = isMaster === true ||
       isMaster === 'true' ||
       metadata?.isMaster === true ||
       metadata?.isMaster === 'true';
 
-    // Check if this is user's first CV - first CV automatically becomes Master CV
+    // Check if this is user's first CV - first CV automatically becomes Profile CV
     const cvCount = await CV.countDocuments({
       userId: new mongoose.Types.ObjectId(userId)
     });
@@ -492,9 +503,9 @@ export async function POST(request: NextRequest) {
     let finalCvType = cvType || 'standalone';
     if (!cvType) {
       if (isFirstCV) {
-        // First CV = Master CV automatically
+        // First CV = Profile CV automatically
         finalCvType = 'master';
-        console.log('✅ CV POST API - First CV detected, setting as Master CV');
+        console.log('✅ CV POST API - First CV detected, setting as Profile CV');
       } else if (isCreatingMasterCV) {
         finalCvType = 'master';
       } else if (journeyId) {
@@ -502,10 +513,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // VALIDATION: Ensure user has a Master CV before creating journey/standalone CVs
+    // VALIDATION: Ensure user has a Profile CV before creating journey/standalone CVs
     // Exception: First CV can be any type (but will be forced to master below)
     if (!isFirstCV && (finalCvType === 'journey' || finalCvType === 'standalone')) {
-      // Check if user has a Master CV
+      // Check if user has a Profile CV
       const hasMasterCV = await CV.findOne({
         userId: new mongoose.Types.ObjectId(userId),
         $or: [
@@ -517,21 +528,21 @@ export async function POST(request: NextRequest) {
       });
 
       if (!hasMasterCV) {
-        console.log('❌ CV POST API - Cannot create journey/standalone CV without Master CV');
+        console.log('❌ CV POST API - Cannot create journey/standalone CV without Profile CV');
         return NextResponse.json(
           {
             success: false,
-            error: 'Please create your Master CV first before creating journey or standalone CVs',
+            error: 'Please create your Profile CV first before creating journey or standalone CVs',
             requiresMasterCV: true,
             redirectTo: '/editor?mode=create&type=master',
-            suggestedAction: 'Create Master CV'
+            suggestedAction: 'Create Profile CV'
           },
           { status: 409 } // 409 Conflict
         );
       }
     }
 
-    // Override: If first CV, force master CV type
+    // Override: If first CV, force profile CV type
     // Create a new metadata object to avoid reassigning const
     const finalMetadata = metadata ? { ...metadata } : {};
     if (isFirstCV) {
@@ -539,7 +550,7 @@ export async function POST(request: NextRequest) {
       // Also set isMaster flag
       finalMetadata.isMaster = true;
       finalMetadata.isFirstCV = true;
-      console.log('✅ CV POST API - First CV: Forcing Master CV type');
+      console.log('✅ CV POST API - First CV: Forcing Profile CV type');
     }
 
     // Check if this is from cv-builder-pro
@@ -572,7 +583,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (isCreatingMasterCV) {
-      // Check if Master CV already exists (additional check for non-free users)
+      // Check if Profile CV already exists (additional check for non-free users)
       const existingMasterCV = await CV.findOne({
         userId: new mongoose.Types.ObjectId(userId),
         $or: [
@@ -584,11 +595,11 @@ export async function POST(request: NextRequest) {
       });
 
       if (existingMasterCV) {
-        console.log('❌ CV POST API - Master CV already exists for user');
+        console.log('❌ CV POST API - Profile CV already exists for user');
         return NextResponse.json(
           {
             success: false,
-            error: 'Master CV already exists. You can only have one Master CV. Please edit your existing Master CV instead.',
+            error: 'Profile CV already exists. You can only have one Profile CV. Please edit your existing Profile CV instead.',
             existingMasterCVId: existingMasterCV._id.toString()
           },
           { status: 409 } // 409 Conflict
@@ -768,7 +779,7 @@ export async function POST(request: NextRequest) {
           // 1. Draft saved (deduplicated — one email per user, not per save)
           await sendAutomationEmail('draft_saved', recipient);
 
-          // 2. Guide to Master CV (if first CV)
+          // 2. Guide to Profile CV (if first CV)
           if (isFirstCV) {
             await sendAutomationEmail('master_cv_guide', recipient);
           }
@@ -820,7 +831,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Spend credit for CV creation (for free users)
-    // Only spend credit for master CVs and standalone CVs from cv-builder-pro
+    // Only spend credit for profile CVs and standalone CVs from cv-builder-pro
     // Journey CVs don't need credit spending as they're created with jobs (credit already spent)
     if (isFromResumeEnhancer || finalCvType === 'standalone' || isCreatingMasterCV || finalCvType === 'master') {
       const User = (await import('@/models/User')).default;

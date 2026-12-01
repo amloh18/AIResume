@@ -79,7 +79,7 @@ export default function AIResumeBuilderPage() {
     {
       icon: Zap,
       title: 'Tailored Job-Specific Variants',
-      description: 'Create unlimited tailored resume versions derived from your Master CV. Optimize each variant for specific industries, seniorities, or specialized roles.'
+      description: 'Create unlimited tailored resume versions derived from your Profile CV. Optimize each variant for specific industries, seniorities, or specialized roles.'
     },
     {
       icon: Bot,
@@ -229,7 +229,7 @@ export default function AIResumeBuilderPage() {
               </div>
               <h3 className="text-2xl font-bold text-white mb-3">1. Your Authentic Career Narrative</h3>
               <p className="text-white/70 leading-relaxed mb-6">
-                No algorithm knows your triumphs, projects, and leadership moments better than you do. You control your Master CV, your career highlights, and the trajectory of your journey.
+                No algorithm knows your triumphs, projects, and leadership moments better than you do. You control your Profile CV, your career highlights, and the trajectory of your journey.
               </p>
               <ul className="space-y-3 text-sm text-white/80">
                 <li className="flex items-center gap-2.5">
@@ -498,7 +498,7 @@ export default function AIResumeBuilderPage() {
                 Ready to Accelerate Your Career?
               </h3>
               <p className="text-base sm:text-lg text-white/75 mb-8">
-                Build your ATS-optimized master resume, tailor it to your dream roles, and manage your applications with complete confidence.
+                Build your ATS-optimized profile CV, tailor it to your dream roles, and manage your applications with complete confidence.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                 <Link

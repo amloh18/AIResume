@@ -431,7 +431,7 @@ const CVPairThumbnail: React.FC<CVPairThumbnailProps> = ({
 
             {/* Subtitle / Role */}
             <p className={`font-semibold text-gray-600 dark:text-gray-300 line-clamp-1 mt-0.5 ${compact ? 'text-[9px] sm:text-[10px] mb-1' : 'text-[10px] sm:text-xs mb-1.5'}`}>
-              {cv.targetRole || (cv.cvType === 'master' ? 'Primary Profile' : 'Resume')}
+              {cv.targetRole || (cv.cvType === 'master' ? 'Profile CV' : 'Resume')}
             </p>
 
             {/* Metadata Row: Date & ATS Score */}
@@ -622,7 +622,7 @@ const CVPairThumbnail: React.FC<CVPairThumbnailProps> = ({
 
 interface Step1DashboardProps {
   onComplete: (cvData: UnifiedCVDataStructure, isExistingCV?: boolean) => void;
-  /** Check if user already has a Master CV */
+  /** Check if user already has a Profile CV */
   userHasMasterCV?: boolean;
   /** Current mode of the enhancer */
   mode?: 'create' | 'edit' | 'edit-master' | 'journey';
@@ -759,7 +759,7 @@ export default function Step1Dashboard({
         method: 'DELETE',
       });
       if (response.ok) {
-        // Was this the user's Master CV / profile? If so the rest of the app has
+        // Was this the user's Profile CV / profile? If so the rest of the app has
         // to stop believing a profile exists — otherwise tailoring, autofill and
         // the dashboard keep pointing at a document that no longer exists.
         const wasMaster = existingCVs.some(
@@ -1353,11 +1353,20 @@ export default function Step1Dashboard({
       */
       if (filterType === 'journey') return isJourneyCv(cv);
       if (isJourneyCv(cv)) return false;
+      /*
+        The profile is identified by `cvType` *or* the master flag. A CV whose profile
+        flag was set by the old "make primary" flow kept `cvType: 'standalone'`, so
+        filtering on the type alone produced an empty "Profile CV" view even though
+        the profile existed (and the KPI above still counted it).
+      */
+      const isMaster = cv.cvType === 'master' || (cv.metadata as any)?.isMaster === true;
+      if (filterType === 'master') return isMaster;
       if (filterType === 'all' || filterType === 'cv') return true;
       if (filterType === 'interview-ready') {
         const score = getScoreForCV(cv);
         return score !== undefined && score >= 70;
       }
+      if (isMaster) return false;
       return cv.cvType === filterType;
     });
   }, [existingCVs, filterType, getScoreForCV]);
@@ -1431,7 +1440,8 @@ export default function Step1Dashboard({
 
   // Handle editing an existing CV - navigate to editor with full fetch
   const handleEditExistingCV = (cv: ExistingCV) => {
-    const editMode = cv.cvType === 'master' ? 'edit-master' : 'edit';
+    // The profile flag is authoritative — a profile can carry a stale `cvType`.
+    const editMode = cv.cvType === 'master' || (cv.metadata as any)?.isMaster === true ? 'edit-master' : 'edit';
     const originalCvId = cv.id || cv._id;
     if (originalCvId) {
       router.push(`/editor?mode=${editMode}&cvId=${originalCvId}`);
@@ -1441,9 +1451,11 @@ export default function Step1Dashboard({
   };
 
   const handleDuplicatePrimary = async () => {
-    const masterCV = existingCVs.find(cv => cv.cvType === 'master');
+    const masterCV = existingCVs.find(
+      cv => cv.cvType === 'master' || (cv.metadata as any)?.isMaster === true
+    );
     if (!masterCV) {
-      toast.error("No Primary (Master) CV found to duplicate.");
+      toast.error("No Profile CV found to duplicate.");
       return;
     }
     
@@ -1469,7 +1481,7 @@ export default function Step1Dashboard({
         throw new Error(result.message || 'Failed to duplicate CV');
       }
     } catch (error) {
-      console.error('Error duplicating master CV:', error);
+      console.error('Error duplicating profile CV:', error);
       toast.error('Error duplicating CV. Please try again.');
     } finally {
       setIsDuplicating(false);
@@ -1635,7 +1647,7 @@ export default function Step1Dashboard({
       setIsCreatingBlank(true);
       try {
         const payload = {
-          title: cvType === 'master' ? 'Primary Profile' : 'Standalone CV',
+          title: cvType === 'master' ? 'Profile CV' : 'Standalone CV',
           cvData: freshCvData,
           cvType: cvType,
           status: 'draft',
@@ -1831,7 +1843,7 @@ export default function Step1Dashboard({
                     Documents
                   </h1>
                   <p className="mt-1 text-small text-gray-600 dark:text-gray-400">
-                    Your master CV, tailored CVs &amp; cover letters
+                    Your profile CV, tailored CVs &amp; cover letters
                   </p>
                 </div>
 
@@ -1988,7 +2000,7 @@ export default function Step1Dashboard({
                         <option value="cover-letter">Cover Letters Only</option>
                         <option value="journey">Job Based</option>
                         <option value="interview-ready">Interview Ready (≥70%)</option>
-                        <option value="master">Primary Profile</option>
+                        <option value="master">Profile CV</option>
                         <option value="standalone">Custom</option>
                         <option value="archived">Archived</option>
                       </select>
@@ -2495,17 +2507,21 @@ export default function Step1Dashboard({
                                       >
                                         <Copy className="w-3.5 h-3.5" />
                                       </IconButton>
-                                      {cv.cvType !== 'master' && (
-                                        <IconButton
-                                          variant="danger"
-                                          size="sm"
-                                          aria-label="Delete"
-                                          tooltip="Delete"
-                                          onClick={(e) => handleDeleteCV(cv.id || cv._id || '', e)}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </IconButton>
-                                      )}
+                                      {/*
+                                        Deletable like any other document. The profile used to hide this
+                                        button, which left users with a profile they could never remove —
+                                        the API has always supported deleting it (and clears the dangling
+                                        onboarding pointer when it is the profile).
+                                      */}
+                                      <IconButton
+                                        variant="danger"
+                                        size="sm"
+                                        aria-label="Delete"
+                                        tooltip="Delete"
+                                        onClick={(e) => handleDeleteCV(cv.id || cv._id || '', e)}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </IconButton>
                                     </div>
                                   </td>
                                 </tr>

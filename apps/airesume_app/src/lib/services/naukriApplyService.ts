@@ -20,7 +20,7 @@ export interface ScreeningAnswer {
 export class NaukriApplyService {
   /**
    * Generates AI-assisted answers for recruiter screening questions
-   * based on the user's profile and master CV.
+   * based on the user's profile and profile CV.
    */
   public static async answerScreeningQuestions(
     userId: string,

@@ -8,7 +8,7 @@ import User from '@/models/User';
 import mongoose from 'mongoose';
 
 /**
- * Convert temporary CV draft to Master CV after authentication
+ * Convert temporary CV draft to Profile CV after authentication
  */
 export async function POST(request: NextRequest) {
   try {
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
       templateId = body.templateId;
     } catch (error) {
       // Request body is empty or invalid - this is fine for Flow 1/2
-      console.log('🔍 Convert to Master CV - No request body, will check for existing master CV');
+      console.log('🔍 Convert to Profile CV - No request body, will check for existing profile CV');
     }
 
     // Find the draft for this user
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     }
 
     // CRITICAL: Log draft data BEFORE processing to debug data loss
-    console.log('🔍 Convert to Master CV - Draft data BEFORE processing:', {
+    console.log('🔍 Convert to Profile CV - Draft data BEFORE processing:', {
       draftId: draft._id.toString(),
       hasCvData: !!draft.cvData,
       cvDataType: typeof draft.cvData,
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     const missingSections = requiredSections.filter(section => !draftCVData[section]);
     
     if (missingSections.length > 0) {
-      console.error('❌ Convert to Master CV: Missing required sections:', missingSections);
+      console.error('❌ Convert to Profile CV: Missing required sections:', missingSections);
       console.error('📋 Draft CV data structure:', {
         hasBasics: !!draftCVData.basics,
         hasWork: !!draftCVData.work,
@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
     };
 
     // Log section counts for debugging BEFORE save
-    console.log('🔄 Converting draft to Master CV with sections:', {
+    console.log('🔄 Converting draft to Profile CV with sections:', {
       work: Array.isArray(validatedCVData.work) ? validatedCVData.work.length : (validatedCVData.work === null ? 'null' : 'not array'),
       education: Array.isArray(validatedCVData.education) ? validatedCVData.education.length : (validatedCVData.education === null ? 'null' : 'not array'),
       skills: Array.isArray(validatedCVData.skills) ? validatedCVData.skills.length : (validatedCVData.skills === null ? 'null' : 'not array'),
@@ -216,12 +216,12 @@ export async function POST(request: NextRequest) {
     }
 
     // CRITICAL: Explicit Master ID for Update (Flow 3)
-    // If masterCVId is provided, explicitly update that specific master CV (guaranteed UPDATE operation)
+    // If masterCVId is provided, explicitly update that specific profile CV (guaranteed UPDATE operation)
     let existingMasterCV = null;
     
     if (masterCVId) {
-      // Flow 3: Explicit master CV update - find by ID
-      console.log('🔍 Convert to Master CV - Explicit masterCVId provided, updating specific master CV:', masterCVId);
+      // Flow 3: Explicit profile CV update - find by ID
+      console.log('🔍 Convert to Profile CV - Explicit masterCVId provided, updating specific profile CV:', masterCVId);
       existingMasterCV = await CV.findOne({
         _id: masterCVId,
         userId: user._id,
@@ -235,14 +235,14 @@ export async function POST(request: NextRequest) {
       
       if (!existingMasterCV) {
         return NextResponse.json(
-          { success: false, error: 'Master CV not found or does not belong to user' },
+          { success: false, error: 'Profile CV not found or does not belong to user' },
           { status: 404 }
         );
       }
       
-      console.log('✅ Convert to Master CV - Found master CV for explicit update:', existingMasterCV._id.toString());
+      console.log('✅ Convert to Profile CV - Found profile CV for explicit update:', existingMasterCV._id.toString());
     } else {
-      // Flow 1/2: Check if Master CV already exists (created via ai-career-report)
+      // Flow 1/2: Check if Profile CV already exists (created via ai-career-report)
       existingMasterCV = await CV.findOne({
         userId: user._id,
         $or: [
@@ -251,16 +251,16 @@ export async function POST(request: NextRequest) {
         ]
       });
 
-      // FALLBACK: If no ai-career-report master CV, use oldest CV by creation date
+      // FALLBACK: If no ai-career-report profile CV, use oldest CV by creation date
       if (!existingMasterCV) {
-        console.log('🔍 Convert to Master CV - No ai-career-report master CV found, checking for oldest CV as fallback');
+        console.log('🔍 Convert to Profile CV - No ai-career-report profile CV found, checking for oldest CV as fallback');
         const allCVs = await CV.find({
           userId: user._id
         }).sort({ createdAt: 1 }); // Sort ascending (oldest first)
 
         if (allCVs && allCVs.length > 0) {
           existingMasterCV = allCVs[0]; // Get the oldest CV
-          console.log('🔍 Convert to Master CV - Using oldest CV as master CV fallback:', {
+          console.log('🔍 Convert to Profile CV - Using oldest CV as profile CV fallback:', {
             id: existingMasterCV._id,
             title: existingMasterCV.title,
             createdAt: existingMasterCV.createdAt
@@ -271,7 +271,7 @@ export async function POST(request: NextRequest) {
 
     if (existingMasterCV) {
       // CRITICAL FIX: Use markModified to ensure Mongoose saves the Mixed type field
-      // Update existing Master CV instead of creating new one with validated data
+      // Update existing Profile CV instead of creating new one with validated data
       // Ensure ALL sections including basics are fully preserved with all fields (including null)
       // Create complete CV data with all sections explicitly set
       const completeCVDataForUpdate = {
@@ -291,7 +291,7 @@ export async function POST(request: NextRequest) {
         references: Array.isArray(validatedCVData.references) ? validatedCVData.references : []
       };
 
-      console.log('🔍 Convert to Master CV - Updating existing master CV with sections:', {
+      console.log('🔍 Convert to Profile CV - Updating existing profile CV with sections:', {
         workCount: completeCVDataForUpdate.work.length,
         educationCount: completeCVDataForUpdate.education.length,
         skillsCount: completeCVDataForUpdate.skills.length,
@@ -302,7 +302,7 @@ export async function POST(request: NextRequest) {
       existingMasterCV.markModified('cvData'); // Tell Mongoose the Mixed field changed
       if (templateId) {
         existingMasterCV.templateId = templateId;
-        console.log('✅ Convert to Master CV - Setting templateId:', templateId);
+        console.log('✅ Convert to Profile CV - Setting templateId:', templateId);
       }
       existingMasterCV.metadata = {
         ...existingMasterCV.metadata,
@@ -320,7 +320,7 @@ export async function POST(request: NextRequest) {
       const updateData: any = {
         cvData: completeCVDataForUpdate,
         metadata: existingMasterCV.metadata,
-        title: `${validatedBasics.name || 'User'}'s Master CV`
+        title: `${validatedBasics.name || 'User'}'s Profile CV`
       };
       if (templateId) {
         updateData.templateId = templateId;
@@ -332,16 +332,16 @@ export async function POST(request: NextRequest) {
             $set: updateData
           }
         );
-        console.log('✅ Convert to Master CV - Direct MongoDB update (existing) successful');
+        console.log('✅ Convert to Profile CV - Direct MongoDB update (existing) successful');
       } catch (updateError) {
-        console.error('❌ Convert to Master CV - Direct update failed, trying Mongoose save:', updateError);
+        console.error('❌ Convert to Profile CV - Direct update failed, trying Mongoose save:', updateError);
         // Fallback to Mongoose save
         await existingMasterCV.save();
       }
 
     // Verify data was saved correctly by re-fetching
     const verifyCV = await CV.findById(existingMasterCV._id).lean<any>();
-    console.log('✅ Verification after save - Master CV sections:', {
+    console.log('✅ Verification after save - Profile CV sections:', {
       work: verifyCV?.cvData?.work?.length || 0,
       education: verifyCV?.cvData?.education?.length || 0,
       skills: verifyCV?.cvData?.skills?.length || 0,
@@ -385,8 +385,8 @@ export async function POST(request: NextRequest) {
     }
 
     const actionMessage = masterCVId 
-      ? 'Master CV updated successfully (explicit update)' 
-      : 'Master CV updated successfully';
+      ? 'Profile CV updated successfully (explicit update)' 
+      : 'Profile CV updated successfully';
     
     return NextResponse.json({
       success: true,
@@ -396,7 +396,7 @@ export async function POST(request: NextRequest) {
     });
     }
 
-    // Create new Master CV with validated data
+    // Create new Profile CV with validated data
     // CRITICAL: Ensure ALL sections are fully preserved - create complete cvData object
     const completeCVData = {
       ...validatedCVData,
@@ -415,7 +415,7 @@ export async function POST(request: NextRequest) {
       references: Array.isArray(validatedCVData.references) ? validatedCVData.references : []
     };
 
-    console.log('🔍 Convert to Master CV - Complete CV data BEFORE save:', {
+    console.log('🔍 Convert to Profile CV - Complete CV data BEFORE save:', {
       workCount: completeCVData.work.length,
       educationCount: completeCVData.education.length,
       skillsCount: completeCVData.skills.length,
@@ -426,21 +426,21 @@ export async function POST(request: NextRequest) {
 
     // Use selected template or default
     const finalTemplateId = templateId || 'default';
-    console.log('✅ Convert to Master CV - Using templateId:', finalTemplateId);
+    console.log('✅ Convert to Profile CV - Using templateId:', finalTemplateId);
 
     let masterCV = new CV({
       userId: user._id,
-      title: `${validatedBasics.name || 'User'}'s Master CV`,
+      title: `${validatedBasics.name || 'User'}'s Profile CV`,
       cvData: completeCVData, // Use complete CV data with all sections
       templateId: finalTemplateId,
       status: 'draft',
       metadata: {
-        // CRITICAL: Master CV is identified by both createdVia AND isMaster flag for compatibility
+        // CRITICAL: Profile CV is identified by both createdVia AND isMaster flag for compatibility
         isMaster: true, // Set isMaster flag for studio/canvas compatibility
         tags: ['master-cv', 'ai-career-report'],
         isPublic: false,
         aiAnalysis: draft.aiAnalysis,
-        createdVia: 'ai-career-report', // Primary identifier for master CV
+        createdVia: 'ai-career-report', // Primary identifier for profile CV
         lastModified: new Date(),
         viewCount: 0,
         downloadCount: 0,
@@ -454,7 +454,7 @@ export async function POST(request: NextRequest) {
       // Save the CV using direct MongoDB insert to avoid Mongoose Mixed type issues
       const cvDoc = {
         userId: user._id,
-        title: `${validatedBasics.name || 'User'}'s Master CV`,
+        title: `${validatedBasics.name || 'User'}'s Profile CV`,
         cvData: completeCVData,
         templateId: finalTemplateId,
         status: 'draft',
@@ -475,24 +475,24 @@ export async function POST(request: NextRequest) {
       };
       
       const insertResult = await CV.collection.insertOne(cvDoc);
-      console.log('✅ Convert to Master CV - Direct MongoDB insert successful');
+      console.log('✅ Convert to Profile CV - Direct MongoDB insert successful');
       
       // Fetch the saved CV to return
       const savedCV = await CV.findById(insertResult.insertedId).lean<any>();
       masterCV = savedCV as any;
     } catch (insertError) {
-      console.error('❌ Convert to Master CV - Direct insert failed, trying Mongoose save:', insertError);
+      console.error('❌ Convert to Profile CV - Direct insert failed, trying Mongoose save:', insertError);
       // Fallback: Use Mongoose save with markModified
       masterCV.markModified('cvData');
       masterCV.markModified('metadata');
       await masterCV.save();
-      console.log('✅ Convert to Master CV - Mongoose save (fallback) successful');
+      console.log('✅ Convert to Profile CV - Mongoose save (fallback) successful');
     }
 
     // Verify data was saved correctly by re-fetching
     const cvIdToVerify = masterCV._id || (masterCV as any).id || (masterCV as any)._id;
     let verifyCV = await CV.findById(cvIdToVerify).lean<any>();
-    console.log('✅ Verification after save - Master CV sections:', {
+    console.log('✅ Verification after save - Profile CV sections:', {
       work: verifyCV?.cvData?.work?.length || 0,
       education: verifyCV?.cvData?.education?.length || 0,
       skills: verifyCV?.cvData?.skills?.length || 0,
@@ -536,7 +536,7 @@ export async function POST(request: NextRequest) {
       
       // Re-fetch after recovery and update verifyCV
       verifyCV = await CV.findById(cvIdToVerify).lean<any>();
-      console.log('✅ After recovery - Master CV sections:', {
+      console.log('✅ After recovery - Profile CV sections:', {
         work: verifyCV?.cvData?.work?.length || 0,
         education: verifyCV?.cvData?.education?.length || 0,
         skills: verifyCV?.cvData?.skills?.length || 0,
@@ -574,7 +574,7 @@ export async function POST(request: NextRequest) {
     }
 
     const finalCvId = cvIdToVerify || masterCV._id || (masterCV as any).id;
-    console.log('✅ Converted draft to Master CV:', {
+    console.log('✅ Converted draft to Profile CV:', {
       draftId: draft._id.toString(),
       cvId: finalCvId?.toString(),
       userId: user._id.toString(),
@@ -587,14 +587,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       cv: finalCV || masterCV,
-      message: 'Master CV created successfully',
+      message: 'Profile CV created successfully',
       action: 'created'
     });
 
   } catch (error: any) {
-    console.error('❌ Convert to Master CV error:', error);
+    console.error('❌ Convert to Profile CV error:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to convert draft to Master CV' },
+      { success: false, error: error.message || 'Failed to convert draft to Profile CV' },
       { status: 500 }
     );
   }

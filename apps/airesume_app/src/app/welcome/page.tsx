@@ -433,7 +433,7 @@ function WelcomePageContent() {
     return CAREER_PATHWAYS.find(p => p.id === selectedPathway) || CAREER_PATHWAYS[0];
   }, [selectedPathway]);
 
-  // Extract personalized details from parsed CV or Master CV profile
+  // Extract personalized details from parsed CV or Profile CV profile
   const candidateName = useMemo(() => {
     if (parsedCVData?.basics?.name) {
       return parsedCVData.basics.name.trim().split(' ')[0];
@@ -709,7 +709,7 @@ function WelcomePageContent() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: title || 'Primary Profile',
+            title: title || 'Profile CV',
             cvData: cvData,
             cvType: 'master',
             isMaster: true,
@@ -756,7 +756,7 @@ function WelcomePageContent() {
           cvData: cvData,
           currentStep: 2,
           completedSteps: [],
-          cvTitle: title || 'Primary Profile',
+          cvTitle: title || 'Profile CV',
         });
         
         if (draftResult.success) {
@@ -802,7 +802,7 @@ function WelcomePageContent() {
               cvData: cvData,
               currentStep: 2,
               completedSteps: [],
-              cvTitle: title || 'Primary Profile',
+              cvTitle: title || 'Profile CV',
               aiAnalysis: {
                 score: analysisData.data.healthIndex || 0,
                 scoreReport: scoreReport

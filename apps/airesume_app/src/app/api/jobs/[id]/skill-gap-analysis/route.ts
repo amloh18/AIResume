@@ -85,7 +85,7 @@ export async function GET(
       );
     }
 
-    // Fetch master CV
+    // Fetch profile CV
     let masterCV = await CV.findOne({
       userId: normalizedUserId,
       $or: [
@@ -97,7 +97,7 @@ export async function GET(
       ]
     }).sort({ createdAt: -1 }).lean() as any;
 
-    // Fallback: use oldest CV if no master CV found
+    // Fallback: use oldest CV if no profile CV found
     if (!masterCV) {
       masterCV = await CV.findOne({
         userId: normalizedUserId
@@ -106,7 +106,7 @@ export async function GET(
 
     if (!masterCV || !masterCV.cvData) {
       return NextResponse.json(
-        { success: false, error: 'Master CV not found. Please create a master CV first.' },
+        { success: false, error: 'Profile CV not found. Please create a profile CV first.' },
         { status: 404 }
       );
     }
@@ -140,7 +140,7 @@ export async function GET(
       job.company
     );
 
-    // Add master CV timestamp for cache validation
+    // Add profile CV timestamp for cache validation
     analysis.masterCVUpdatedAt = masterCVUpdatedAt;
 
     // Update job application with analysis

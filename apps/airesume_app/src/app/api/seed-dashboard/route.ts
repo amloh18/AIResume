@@ -58,13 +58,13 @@ export async function POST(request: NextRequest) {
 
         const userId = user._id;
 
-        // 2. Ensure Master CV exists
+        // 2. Ensure Profile CV exists
         let masterCV = await CV.findOne({ userId, 'metadata.isMaster': true });
         if (!masterCV) {
-            console.log('Creating Master CV...');
+            console.log('Creating Profile CV...');
             masterCV = await CV.create({
                 userId,
-                title: 'Master CV',
+                title: 'Profile CV',
                 cvType: 'master',
                 status: 'published',
                 cvData: {

@@ -3,7 +3,7 @@
  * 
  * This module provides comprehensive data transformation between different CV data formats:
  * 1. CV Parsing output (from AI parser)
- * 2. Master CV Onboarding data
+ * 2. Profile CV Onboarding data
  * 3. Database CV JSON structure
  * 4. Studio structure sections
  * 5. Template rendering data
@@ -97,7 +97,7 @@ export interface ParsedCVData {
   }>;
 }
 
-// Master CV Onboarding data format
+// Profile CV Onboarding data format
 export interface MasterCVOnboardingData {
   fullName: string;
   professionalTitle: string;
@@ -382,7 +382,7 @@ export function adaptParsedCVToUnified(parsedData: ParsedCVData): UnifiedCVDataS
 }
 
 /**
- * Convert master CV onboarding data to unified CV structure
+ * Convert profile CV onboarding data to unified CV structure
  */
 export function adaptMasterCVToUnified(masterData: MasterCVOnboardingData): UnifiedCVDataStructure {
   return {

@@ -157,7 +157,8 @@
   border: 1px solid transparent;
 }
 
-.nav-link:hover {
+.nav-link:hover,
+.nav-link-wrapper.hovered .nav-link {
   color: #84cc16;
 }
 
@@ -223,6 +224,15 @@
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
+}
+
+.submenu-dropdown::before {
+  content: '';
+  position: absolute;
+  top: -24px;
+  left: 0;
+  right: 0;
+  height: 24px;
 }
 
 .submenu-main {

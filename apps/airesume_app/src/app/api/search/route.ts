@@ -213,7 +213,7 @@ export async function GET(request: NextRequest) {
       return {
         id: cvIdStr,
         type: 'cv',
-        title: cv.title || (isMaster ? 'Master CV (Profile)' : 'Untitled CV'),
+        title: cv.title || (isMaster ? 'Profile CV' : 'Untitled CV'),
         isMaster,
         updatedAt: cv.updatedAt || cv.createdAt || new Date().toISOString(),
         journeyId: journey?.journeyId || cv.journeyId || undefined,

@@ -472,7 +472,7 @@ export default function GlobalCommandBar() {
   const hasSearchResults =
     results.jobs.length > 0 || results.cvs.length > 0 || results.coverLetters.length > 0;
 
-  // Separate master CVs from tailored CVs for clean grouping
+  // Separate profile CVs from tailored CVs for clean grouping
   const masterCVs = results.cvs.filter((cv) => cv.isMaster);
   const tailoredCVs = results.cvs.filter((cv) => !cv.isMaster);
 
@@ -587,11 +587,11 @@ export default function GlobalCommandBar() {
                       </div>
                     )}
 
-                    {/* Master CV (Profile) Section */}
+                    {/* Profile CV Section */}
                     {masterCVs.length > 0 && (
                       <div>
                         <div className="text-[10px] font-bold text-emerald-700 dark:text-lime-400 uppercase tracking-widest px-1 mb-2 flex items-center gap-1.5">
-                          <Crown className="w-3 h-3" /> Master Profile
+                          <Crown className="w-3 h-3" /> Profile CV
                         </div>
                         <div className="space-y-1.5">
                           {masterCVs.map((cv: any) => (
@@ -610,12 +610,12 @@ export default function GlobalCommandBar() {
                                       {cv.title}
                                     </span>
                                     <span className="text-[11px] text-gray-500 dark:text-gray-400 block truncate">
-                                      Primary Master CV • Click to preview in sidebar
+                                      Profile CV • Click to preview in sidebar
                                     </span>
                                   </div>
                                 </div>
                                 <span className="text-[10px] px-2.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-lime-400 border border-emerald-200 dark:border-emerald-800 rounded-full font-bold shrink-0">
-                                  Master Profile
+                                  Profile CV
                                 </span>
                               </div>
                             </div>

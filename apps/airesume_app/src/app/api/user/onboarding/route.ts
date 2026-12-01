@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
     const isNewUser = user.createdAt ? user.createdAt > fiveMinutesAgo : false;
     
-    // Find master CV / Profile for this user
+    // Find profile CV / Profile for this user
     const masterCV = await CV.findOne({ 
       userId: user._id, 
       $or: [{ 'metadata.isMaster': true }, { isMaster: true }, { cvType: 'master' }]
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     const hasMasterCV = !!masterCV;
     const hasSeenWelcome = (user.settings as any)?.hasSeenWelcome || false;
 
-    // Extract personalized name and role from Master CV / Profile or user record
+    // Extract personalized name and role from Profile CV / Profile or user record
     const profileName = masterCV?.cvData?.basics?.name || 
                         masterCV?.cvData?.personalInfo?.fullName || 
                         user.onboarding?.candidate_name ||
@@ -103,7 +103,7 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
-    // CV onboarding checklist dismissal ("never show again" once the master CV
+    // CV onboarding checklist dismissal ("never show again" once the profile CV
     // reaches a good score, or when the user manually dismisses it)
     if (onboardingData.cv_checklist_dismissed !== undefined) {
       updateFields['onboarding.cv_checklist_dismissed'] = onboardingData.cv_checklist_dismissed;

@@ -33,22 +33,22 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({
     allowVideoCall: profile.allowVideoCall
   });
 
-  // Fetch Master CV data and populate form if user hasn't modified fields
+  // Fetch Profile CV data and populate form if user hasn't modified fields
   useEffect(() => {
     const fetchMasterCV = async () => {
       try {
-        console.log('🔍 ProfileEditor - Fetching master CV data for profile population');
+        console.log('🔍 ProfileEditor - Fetching profile CV data for profile population');
         
         const response = await fetch('/api/cvs/master');
         if (response.ok) {
           const data = await response.json();
-          console.log('🔍 ProfileEditor - Master CV API response:', data);
+          console.log('🔍 ProfileEditor - Profile CV API response:', data);
           
           if (data.success && data.data?.masterCV) {
             const masterCV = data.data.masterCV;
             setMasterCVData(masterCV);
             
-            console.log('🔍 ProfileEditor - Master CV data:', masterCV);
+            console.log('🔍 ProfileEditor - Profile CV data:', masterCV);
             
             // Only update fields that haven't been manually modified by user
             const updatedFormData = { ...formData };
@@ -56,7 +56,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({
             // Populate job title from label
             if (!hasUserModified.jobTitle && masterCV.cvData?.basics?.label) {
               updatedFormData.jobTitle = masterCV.cvData.basics.label.trim();
-              console.log('🔍 ProfileEditor - Populated job title from master CV:', updatedFormData.jobTitle);
+              console.log('🔍 ProfileEditor - Populated job title from profile CV:', updatedFormData.jobTitle);
             }
             
             // Populate location
@@ -67,38 +67,38 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({
               if (location.region) locationParts.push(location.region);
               if (location.address) locationParts.push(location.address);
               updatedFormData.location = locationParts.join(', ');
-              console.log('🔍 ProfileEditor - Populated location from master CV:', updatedFormData.location);
+              console.log('🔍 ProfileEditor - Populated location from profile CV:', updatedFormData.location);
             }
             
             // Populate professional summary
             if (!hasUserModified.professionalSummary && masterCV.cvData?.basics?.summary) {
               updatedFormData.professionalSummary = masterCV.cvData.basics.summary.trim();
-              console.log('🔍 ProfileEditor - Populated professional summary from master CV');
+              console.log('🔍 ProfileEditor - Populated professional summary from profile CV');
             }
             
             setFormData(updatedFormData);
-            console.log('✅ ProfileEditor - Successfully populated profile from master CV');
+            console.log('✅ ProfileEditor - Successfully populated profile from profile CV');
           } else {
-            console.log('⚠️ ProfileEditor - No master CV found or API returned no data');
+            console.log('⚠️ ProfileEditor - No profile CV found or API returned no data');
           }
         } else if (response.status !== 404) {
-          console.error('❌ ProfileEditor - Failed to fetch master CV:', response.status, response.statusText);
-          toast.error("Couldn't load your Master CV to pre-fill your profile.", { id: 'profile-master-cv' });
+          console.error('❌ ProfileEditor - Failed to fetch profile CV:', response.status, response.statusText);
+          toast.error("Couldn't load your Profile CV to pre-fill your profile.", { id: 'profile-master-cv' });
         }
       } catch (error) {
-        console.error('❌ ProfileEditor - Error fetching Master CV:', error);
-        toast.error("Couldn't load your Master CV to pre-fill your profile.", { id: 'profile-master-cv' });
+        console.error('❌ ProfileEditor - Error fetching Profile CV:', error);
+        toast.error("Couldn't load your Profile CV to pre-fill your profile.", { id: 'profile-master-cv' });
       }
     };
 
     fetchMasterCV();
   }, []); // Only run once on mount
 
-  // Function to refresh data from Master CV
+  // Function to refresh data from Profile CV
   const refreshFromMasterCV = async () => {
     if (!masterCVData) return;
     
-    console.log('🔄 ProfileEditor - Refreshing profile data from master CV');
+    console.log('🔄 ProfileEditor - Refreshing profile data from profile CV');
     
     const updatedFormData = { ...formData };
     
@@ -121,13 +121,13 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({
     }
     
     setFormData(updatedFormData);
-    console.log('✅ ProfileEditor - Profile refreshed from master CV');
+    console.log('✅ ProfileEditor - Profile refreshed from profile CV');
   };
 
   const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
     
-    // Mark field as user-modified to prevent Master CV from overriding it
+    // Mark field as user-modified to prevent Profile CV from overriding it
     setHasUserModified(prev => ({ ...prev, [field]: true }));
   };
 
@@ -181,7 +181,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({
                     ? 'bg-blue-600 hover:bg-blue-700 text-white' 
                     : 'bg-gray-600 text-gray-400 cursor-not-allowed'
                 }`}
-                title={masterCVData ? "Sync profile data from your Master CV" : "No Master CV found"}
+                title={masterCVData ? "Sync profile data from your Profile CV" : "No Profile CV found"}
               >
                 <RefreshCw size={16} />
                 Sync

@@ -946,7 +946,7 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         }
 
         // Use cache-aware analysis to avoid unnecessary AI token usage
-        // Pass cvType to ensure master CVs get grammar/format fixes
+        // Pass cvType to ensure profile CVs get grammar/format fixes
         const result = await CVSurgeonService.analyzeCVWithCache(
           state.cvData,
           roleForAnalysis,
@@ -1071,9 +1071,9 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         return;
       }
 
-      // Edge case: Master CV - don't create job tracking
-      // ALLOW conversion for Master CV as per new requirements
-      // We will create a new Journey CV from this Master CV
+      // Edge case: Profile CV - don't create job tracking
+      // ALLOW conversion for Profile CV as per new requirements
+      // We will create a new Journey CV from this Profile CV
 
       try {
         // Try to extract company name from JD
@@ -1120,7 +1120,7 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         const journeyId = jobResult.data?.journey?._id;
         if (!jobId) throw new Error('Failed to create job application');
 
-        // If Master CV, we might want to CLONE it instead of converting?
+        // If Profile CV, we might want to CLONE it instead of converting?
         // But for now, assuming conversion in place is okay or API handles it.
         // Actually, requirement says "Convert to Journey" or "Create New".
         // If we "Convert", we change type.
@@ -1172,7 +1172,7 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         const sanitizedCompany = sanitizeErrorMessage(companyName || 'company');
         toast.success(`Job tracking created! Now tracking: ${sanitizedRole} at ${sanitizedCompany}`);
 
-        // If we provided a text override for Master CV, enable JD input show
+        // If we provided a text override for Profile CV, enable JD input show
         if (typeof arg === 'string') {
           setJdText(text);
           setShowJobParserDialog(true);

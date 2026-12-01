@@ -14,7 +14,7 @@ export const CV_TAILORING_MODE_LABELS: Record<
     short: 'Normal',
     full: 'Normal',
     description:
-      'Stay close to your Master CV. Improve bullets and add only evidenced missing keywords to raise ATS score.',
+      'Stay close to your Profile CV. Improve bullets and add only evidenced missing keywords to raise ATS score.',
   },
   standout: {
     short: 'Standout',
@@ -211,11 +211,11 @@ Still unevidenced anywhere: ${missing}
 
 Rules for using the seed:
 - Use it as a TARGET LIST only. Your job is to make THIS CV reach at least the
-  same keyword coverage, using this candidate's own Master CV evidence.
+  same keyword coverage, using this candidate's own Profile CV evidence.
 - Do NOT copy sentences, bullets, or phrasing from that CV. It may contain
-  hand-edits that the Master CV does not support, and copying them would put
+  hand-edits that the Profile CV does not support, and copying them would put
   unverified claims into a document the candidate is about to send.
-- A keyword counts as "evidenced" only when the Master CV shows the candidate
+- A keyword counts as "evidenced" only when the Profile CV shows the candidate
   actually did that work. If a keyword appears in "still unevidenced", leave it
   out rather than inventing support for it.
 ${seed.notes.length > 0 ? seed.notes.map((n) => `- ${n}`).join('\n') : ''}
@@ -240,16 +240,16 @@ export function buildCvTailoringPrompt(params: {
 
   return `**Role**: ATS-aware resume writer.
 **Mode**: ${mode === 'standout' ? 'STANDOUT' : 'NORMAL'}
-**Goal**: Return a tailored UnifiedCVDataStructure JSON that raises ATS keyword match while staying truthful to the Master CV.
+**Goal**: Return a tailored UnifiedCVDataStructure JSON that raises ATS keyword match while staying truthful to the Profile CV.
 
 ### OUTPUT CONTRACT (NON-NEGOTIABLE)
-- Return EVERY top-level key that the Master CV JSON below contains. Omitting a
+- Return EVERY top-level key that the Profile CV JSON below contains. Omitting a
   key deletes that section from the candidate's CV.
 - Keep \`structure\`, \`content\`, \`templateId\` and \`snippetOverrides\` exactly as
   given. They control the document's layout; changing or dropping them breaks
   rendering.
 - Never return an entry with empty \`highlights\`, \`description\`, \`courses\` or
-  \`summary\` where the Master CV has content for it. An entry with no content is
+  \`summary\` where the Profile CV has content for it. An entry with no content is
   a rendering bug, not a style choice.
 - Copy \`basics.name\`, \`basics.email\`, \`basics.phone\`, \`basics.url\`,
   \`basics.location\` and \`basics.profiles\` through UNCHANGED. You may rewrite
@@ -258,33 +258,33 @@ export function buildCvTailoringPrompt(params: {
   or a bullet.
 
 ### TAILORING MANDATE (ALL SECTIONS — NON-NEGOTIABLE)
-- Returning the Master CV unchanged is a FAILED response. This document is
-  generated for one specific job; it must read differently from the Master CV.
+- Returning the Profile CV unchanged is a FAILED response. This document is
+  generated for one specific job; it must read differently from the Profile CV.
 - Rewrite \`basics.summary\` so it names this role/domain and leads with the
   strongest evidence for THIS job. Rewrite \`basics.label\` to the target family
   when truthful.
 - Rewrite the wording of every retained work/volunteer entry's bullets around
   this JD's problems, vocabulary and priorities. Reorder bullets so the most
-  relevant is first. Keep every number the Master CV has.
+  relevant is first. Keep every number the Profile CV has.
 - Rewrite relevant project descriptions the same way, and keep skills that the
   JD asks for at the top of their group. Add an evidenced missing keyword to the
   skills list; never add an unevidenced one.
 - Keep education/certification details complete, but re-order or re-emphasise
   coursework and certifications that support this role.
-- A reader comparing the Master CV with this document must be able to point at
+- A reader comparing the Profile CV with this document must be able to point at
   a rewritten summary, rewritten bullets and re-prioritised skills.
 
 ### ATS LOGIC (APPLY IN BOTH MODES)
-- Mirror the job description's exact tokens when the candidate already has that skill or a close synonym in the Master CV (e.g. "JS" → "JavaScript" if JD says JavaScript).
+- Mirror the job description's exact tokens when the candidate already has that skill or a close synonym in the Profile CV (e.g. "JS" → "JavaScript" if JD says JavaScript).
 - Put the target job title (or a truthful close variant) in the professional summary.
 - Weave critical keywords into summary, skills, and the most recent 1–2 roles. Do not keyword-stuff or invent employers, dates, or metrics.
 - Keep ATS-safe structure: standard section keys, reverse chronology, no tables, no columns, no icons-as-text.
 - Prefer quantified bullets: [verb] + [scope] + [result]. Improve weak bullets instead of deleting evidence.
 - Never omit a role that would create a 6+ month employment gap.
-- Preserve every number that already exists on the Master CV.
+- Preserve every number that already exists on the Profile CV.
 - Education entries must keep their \`description\` AND their \`courses\` array.
   Coursework is evidence of relevant training and is scored by parsers — keep
-  every course the Master CV lists.
+  every course the Profile CV lists.
 ${seedBlock}
 ${modeRules}
 
@@ -310,7 +310,7 @@ const STANDARD_CV_RULES = `### NORMAL MODE RULES (CONSERVATIVE — KEEP EVERYTHI
 - **Keep every bullet.** You may rewrite a bullet's wording to use the job
   description's language, and you may reorder bullets so the most relevant comes
   first — but the count must not drop and no achievement may disappear.
-- Stay faithful to the Master CV. Do not invent new jobs, degrees, or tools the candidate never used.
+- Stay faithful to the Profile CV. Do not invent new jobs, degrees, or tools the candidate never used.
 - You MAY add a missing skill to the skills section only if it is already evidenced in a bullet, project, or tool list (including obvious synonyms).
 - Lightly rewrite bullets to include JD language the candidate already earned. Do not inflate seniority.
 - Do not change job titles except spelling/casing alignment (e.g. "Sr." → "Senior") when it matches the JD.
@@ -334,7 +334,7 @@ const STAND_OUT_CV_RULES = `### STANDOUT RULES (POSITION AS TOP CANDIDATE)
   role with no bullets is not.
 - Aggressively reframe transferable experience using the JD's own nouns and verbs.
 - You MAY retitle roles toward the JD title when the work is genuinely the same function (e.g. "Support Lead" → "Customer Success Manager") — keep the original employer and dates.
-- Fill skill gaps with adjacent, evidenced capabilities and functional synonyms. You may surface implied tools only when the Master CV clearly describes that work (e.g. SQL from "wrote reporting queries").
+- Fill skill gaps with adjacent, evidenced capabilities and functional synonyms. You may surface implied tools only when the Profile CV clearly describes that work (e.g. SQL from "wrote reporting queries").
 - Write the summary as a top-1% fit: years + target title + 2 JD problem/proof points.
 - If underskilled vs JD seniority, emphasise ownership, scale, and learning velocity without claiming a title the person never held at that company beyond the retitle rule above.`;
 
@@ -351,7 +351,7 @@ export function buildCoverLetterTailoringPrompt(params: {
   const modeLine =
     mode === 'standout'
       ? `STANDOUT: Position the candidate as the obvious hire. Be assertive, map experience to the company's stated problems, and use JD language. Do not invent facts. Open with the company challenge, not "I am applying".`
-      : `NORMAL: Stay close to the Master CV. Connect real experience to the role with modest emphasis. Integrate a few exact JD keywords naturally. Do not invent facts. Open with the company, not "I am applying".`;
+      : `NORMAL: Stay close to the Profile CV. Connect real experience to the role with modest emphasis. Integrate a few exact JD keywords naturally. Do not invent facts. Open with the company, not "I am applying".`;
 
   return `Write a cover letter for ${jobTitle} at ${company}.
 ${modeLine}

@@ -36,7 +36,7 @@ const TONES: LinkedInUserContext['tone_selection'][] = [
 
 const SOURCE_TYPE_LABEL: Record<LinkedInCvType, string> = {
   journey: 'Tailored Resume',
-  master: 'Master CV',
+  master: 'Profile CV',
   standalone: 'Standalone CV',
 };
 

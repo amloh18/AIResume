@@ -797,8 +797,8 @@ export async function PUT(
               type: 'documents_ready',
               title: 'Generating Your Documents',
               message: generationEntitlement.mode === 'tailored'
-                ? `We're generating a tailored CV and cover letter for ${job.jobTitle} at ${job.company} using your Master CV and this job description.`
-                : `We're generating a non-tailored CV and cover letter for ${job.jobTitle} at ${job.company} based on your Master CV because tailored generation is unavailable right now.`,
+                ? `We're generating a tailored CV and cover letter for ${job.jobTitle} at ${job.company} using your Profile CV and this job description.`
+                : `We're generating a non-tailored CV and cover letter for ${job.jobTitle} at ${job.company} based on your Profile CV because tailored generation is unavailable right now.`,
               actionType: 'review_job',
               actionData: {
                 jobId: job._id.toString(),
@@ -1267,7 +1267,7 @@ export async function DELETE(
     // cvId / coverLetterId — and in practice those links are what exist while the
     // journey's own fields stay empty. That is why deleting an applied job left
     // its tailored CV and cover letter behind in Documents. Sweep every
-    // reference, never a Master CV.
+    // reference, never a Profile CV.
     const journeyIds = journeys.flatMap((journey: any) => [
       journey._id,
       journey._id?.toString(),
@@ -1304,7 +1304,7 @@ export async function DELETE(
 
     let sweptCVs = 0;
     try {
-      // Guard: a Master CV is never job-scoped, and deleting a profile as a side
+      // Guard: a Profile CV is never job-scoped, and deleting a profile as a side
       // effect of removing a tracker row would be catastrophic.
       const cvFilter: Record<string, any> = {
         userId: { $in: [new mongoose.Types.ObjectId(userIdStr), userIdStr] },

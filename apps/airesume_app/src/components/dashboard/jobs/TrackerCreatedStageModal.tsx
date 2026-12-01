@@ -54,8 +54,8 @@ export default function TrackerCreatedStageModal({
     : 'You’re on Free Plan';
 
   const fallbackSummary = preview?.entitlementReasonCode === 'ai_credits_exhausted'
-    ? 'Your tailored generation allowance is exhausted right now. We can still create fallback documents from your Master CV.'
-    : 'Your documents will still be created from your Master CV, but they won’t be tailored until you upgrade.';
+    ? 'Your tailored generation allowance is exhausted right now. We can still create fallback documents from your Profile CV.'
+    : 'Your documents will still be created from your Profile CV, but they won’t be tailored until you upgrade.';
 
   const handleConfirm = async () => {
     if (dontShowAgainToday) {
@@ -93,7 +93,7 @@ export default function TrackerCreatedStageModal({
       <div className="mt-3 space-y-1.5 rounded-lg bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/20 p-3">
         <div className="flex items-start gap-2 text-[12px] text-amber-800 dark:text-amber-200/80">
           <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-          <span>CV will be created as a non-tailored copy of your Master CV.</span>
+          <span>CV will be created as a non-tailored copy of your Profile CV.</span>
         </div>
         <div className="flex items-start gap-2 text-[12px] text-amber-800 dark:text-amber-200/80">
           <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />

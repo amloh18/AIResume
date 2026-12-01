@@ -124,17 +124,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Block ATS check for Master CV
+    // Block ATS check for Profile CV
     const isMasterCV = cv.isMaster === true ||
       cv.metadata?.isMaster === true ||
       cv.metadata?.isMaster === 'true';
 
     if (isMasterCV) {
-      console.log('❌ ATS Calculate Score API - ATS check blocked for Master CV');
+      console.log('❌ ATS Calculate Score API - ATS check blocked for Profile CV');
       return NextResponse.json(
         {
           success: false,
-          error: 'ATS check is not available for Master CV. Please use a job-specific CV.'
+          error: 'ATS check is not available for Profile CV. Please use a job-specific CV.'
         },
         { status: 403 }
       );

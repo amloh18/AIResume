@@ -148,7 +148,7 @@ const PublicationsSection: React.FC<PublicationsSectionProps> = ({
             <div>
               <label className="block text-white/80 text-sm font-medium mb-2">Release Date</label>
               <input
-                type="month"
+                type="text"
                 value={publication.releaseDate || ''}
                 onChange={(e) => updatePublication(index, 'releaseDate', e.target.value)}
                 className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-none text-white placeholder-white/50 focus:outline-none focus:border-[#013f2e] focus:bg-white/15 transition-colors"

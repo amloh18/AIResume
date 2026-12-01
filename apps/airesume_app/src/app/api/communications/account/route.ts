@@ -130,6 +130,45 @@ export async function GET(request: NextRequest) {
   }
 }
 
+/**
+ * Update application-mailbox behaviour.
+ *
+ * Only `autoReply` for now: the acknowledgement sent to employers is on by default, and this is
+ * how a user (or an operator acting for them) turns it off without a database write.
+ */
+export async function PATCH(request: NextRequest) {
+  try {
+    await getConnection();
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const { autoReply } = body || {};
+
+    if (typeof autoReply !== 'boolean') {
+      return NextResponse.json(
+        { success: false, error: 'autoReply must be a boolean' },
+        { status: 400 }
+      );
+    }
+
+    await User.updateOne(
+      { _id: session.user.id },
+      { $set: { 'applicationEmail.autoReply': autoReply } }
+    );
+
+    return NextResponse.json({ success: true, autoReply });
+  } catch (error: any) {
+    console.error('Communications account PATCH error:', error);
+    return NextResponse.json(
+      { success: false, error: error.message || 'Internal server error' },
+      { status: 500 }
+    );
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     await getConnection();

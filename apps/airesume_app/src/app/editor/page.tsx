@@ -55,7 +55,7 @@ function ResumeEnhancerPageContent() {
   const docParam = searchParams.get('doc');
   const [isRedirecting, setIsRedirecting] = useState(docParam === 'master-cv' && !cvId);
 
-  // Synchronize fromOnboarding URL parameter to sessionStorage for consistent master CV context
+  // Synchronize fromOnboarding URL parameter to sessionStorage for consistent profile CV context
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const fromOnboarding = searchParams.get('fromOnboarding') === 'true';
@@ -65,7 +65,7 @@ function ResumeEnhancerPageContent() {
     }
   }, [searchParams]);
 
-  // Intercept doc=master-cv query parameter and fetch user's Master CV (only if cvId not already supplied)
+  // Intercept doc=master-cv query parameter and fetch user's Profile CV (only if cvId not already supplied)
   useEffect(() => {
     const handleMasterCVRedirect = async () => {
       if (authLoading || cvId) {
@@ -96,7 +96,7 @@ function ResumeEnhancerPageContent() {
             router.replace(`/editor?${currentParams.toString()}`);
           }
         } catch (error) {
-          console.error('Error fetching master CV for redirect:', error);
+          console.error('Error fetching profile CV for redirect:', error);
           const currentParams = new URLSearchParams(searchParams.toString());
           currentParams.delete('doc');
           currentParams.set('mode', 'create');

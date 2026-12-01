@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
     if (!cv) {
       // Fetch CV data from internal API
       const baseUrl = process.env.NEXTAUTH_URL || 'http://localhost:3000';
-      // Journey & standalone CVs are fetched by their document id; the master CV
+      // Journey & standalone CVs are fetched by their document id; the profile CV
       // has a dedicated endpoint that resolves the canonical master document.
       const endpoint =
         resolvedCvType === 'master'
@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
 
       const data = await cvResponse.json();
       if (resolvedCvType === 'master') {
-        // Master CV response: { success, data: { masterCV: { cvData: {...} } } }
+        // Profile CV response: { success, data: { masterCV: { cvData: {...} } } }
         cv = data.data?.masterCV?.cvData || data.data?.masterCV || data.masterCv;
         if (data.data?.masterCV?._id) {
           fetchedCvId = data.data.masterCV._id;

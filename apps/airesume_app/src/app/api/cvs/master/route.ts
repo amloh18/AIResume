@@ -5,14 +5,14 @@ import { createErrorResponse } from '@/lib/db-utils';
 import { getAuthenticatedUser } from '@/lib/auth-helpers';
 import mongoose from 'mongoose';
 
-// GET - Get user's master CV
+// GET - Get user's profile CV
 export async function GET(request: NextRequest) {
   try {
     await getConnection();
 
     // Resolve the user from the authenticated session. The userId query
     // parameter is intentionally ignored: it was previously trusted verbatim,
-    // allowing any caller to read another user's master CV if they knew an _id.
+    // allowing any caller to read another user's profile CV if they knew an _id.
     // All legitimate callers are the authenticated user themselves.
     const authResult = await getAuthenticatedUser();
     if (!authResult) {
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     }
     const userId = authResult.userId;
 
-    // First, try to find the master CV created via ai-career-report (the authoritative source)
+    // First, try to find the profile CV created via ai-career-report (the authoritative source)
     // or explicitly marked as master
     const masterCV = await CV.findOne({
       userId: new mongoose.Types.ObjectId(userId),
@@ -40,21 +40,21 @@ export async function GET(request: NextRequest) {
 
     // NO FALLBACK.
     //
-    // This endpoint used to promote a user's *oldest* CV to "the master CV"
+    // This endpoint used to promote a user's *oldest* CV to "the profile CV"
     // whenever no explicit master marker existed. That made the application
     // unable to observe a genuinely missing profile: after a user deleted their
-    // Master CV from Documents, the surviving journey/standalone CVs were
+    // Profile CV from Documents, the surviving journey/standalone CVs were
     // silently reported as the master, so every gate (`hasMasterCV`, the
     // dashboard profile prompts, tailoring source resolution) kept believing a
     // profile existed — even across sign-out/sign-in, because the fabrication
     // happened fresh on every request.
     //
-    // A master CV is now only what is explicitly marked as one. When none exists
+    // A profile CV is now only what is explicitly marked as one. When none exists
     // the answer is honestly "no profile", which is what makes the UI prompt the
     // user to rebuild it. (A CV that should be master can be promoted through
     // POST /api/cvs/set-master, and CV creation already forces the first CV to
     // be the master, so this cannot strand new users.)
-    console.log('🔍 Master CV API - Query executed, result:', {
+    console.log('🔍 Profile CV API - Query executed, result:', {
       found: !!masterCV,
       masterCVId: masterCV?._id,
       masterCVUserId: masterCV?.userId,
@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
     if (!masterCV) {
       return NextResponse.json({
         success: false,
-        message: 'No master CV found for this user',
+        message: 'No profile CV found for this user',
         data: { masterCV: null }
       });
     }
@@ -83,14 +83,14 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: 'Master CV retrieved successfully',
+      message: 'Profile CV retrieved successfully',
       data: {
         masterCV: {
           id: cv._id,
           title: cv.title,
           cvData: cv.cvData,
           status: cv.status,
-          // CRITICAL: Master CV is identified ONLY by createdVia, not isMaster flag
+          // CRITICAL: Profile CV is identified ONLY by createdVia, not isMaster flag
           createdAt: cv.createdAt,
           updatedAt: cv.updatedAt,
           templateId: cv.templateId,
@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
     });
 
   } catch (error: any) {
-    console.error('Get master CV error:', error);
+    console.error('Get profile CV error:', error);
     const errorResponse = createErrorResponse(error);
 
     return NextResponse.json(
@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST - Duplicate master CV for a job
+// POST - Duplicate profile CV for a job
 export async function POST(request: NextRequest) {
   try {
     await getConnection();
@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
     // Use new authentication system
     const authResult = await getAuthenticatedUser();
     if (!authResult) {
-      console.log('❌ Master CV POST API - No valid authentication found');
+      console.log('❌ Profile CV POST API - No valid authentication found');
       return NextResponse.json(
         { success: false, error: 'Unauthorized' },
         { status: 401 }
@@ -126,13 +126,13 @@ export async function POST(request: NextRequest) {
     }
 
     const userId = authResult.userId;
-    console.log('🔍 Master CV POST API - Using authenticated user:', authResult.userEmail);
+    console.log('🔍 Profile CV POST API - Using authenticated user:', authResult.userEmail);
 
     const body = await request.json();
     const { jobTitle, company, jobId } = body;
 
-    // CRITICAL: Master CV is ONLY identified by ai-career-report creation
-    // Find the master CV created via ai-career-report
+    // CRITICAL: Profile CV is ONLY identified by ai-career-report creation
+    // Find the profile CV created via ai-career-report
     const masterCV = await CV.findOne({
       userId: new mongoose.Types.ObjectId(userId),
       $or: [
@@ -141,13 +141,13 @@ export async function POST(request: NextRequest) {
       ]
     }).sort({ createdAt: -1 });
 
-    // No "oldest CV" fallback here either: duplicating a non-master CV as if it
+    // No "oldest CV" fallback here either: duplicating a non-profile CV as if it
     // were the profile produced a standalone copy of an arbitrary document
     // labelled as derived from the master (see the GET handler for the full
     // rationale).
     if (!masterCV) {
       return NextResponse.json(
-        { success: false, message: 'No master CV found to duplicate' },
+        { success: false, message: 'No profile CV found to duplicate' },
         { status: 404 }
       );
     }
@@ -213,7 +213,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: 'Master CV duplicated successfully',
+      message: 'Profile CV duplicated successfully',
       data: {
         cv: {
           id: duplicatedCV._id,
@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
     }, { status: 201 });
 
   } catch (error: any) {
-    console.error('Duplicate master CV error:', error);
+    console.error('Duplicate profile CV error:', error);
     const errorResponse = createErrorResponse(error);
 
     return NextResponse.json(

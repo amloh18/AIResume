@@ -273,7 +273,7 @@ export class UnifiedCVService {
   }
 
   /**
-   * Get master CV for a user
+   * Get profile CV for a user
    * Returns data in unified format - no transformation
    */
   static async getMasterCV(userId: string): Promise<UnifiedCVDocument | null> {
@@ -285,7 +285,7 @@ export class UnifiedCVService {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`Failed to fetch master CV: ${response.status} ${errorText}`);
+      throw new Error(`Failed to fetch profile CV: ${response.status} ${errorText}`);
     }
 
     const contentType = response.headers.get('content-type');
@@ -303,7 +303,7 @@ export class UnifiedCVService {
   }
 
   /**
-   * Set a CV as master CV
+   * Set a CV as profile CV
    */
   static async setMasterCV(cvId: string, userId: string): Promise<UnifiedCVDocument> {
     const response = await authenticatedFetch('/api/cvs/set-master', {
@@ -319,7 +319,7 @@ export class UnifiedCVService {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`Failed to set master CV: ${response.status} ${errorText}`);
+      throw new Error(`Failed to set profile CV: ${response.status} ${errorText}`);
     }
 
     const contentType = response.headers.get('content-type');
@@ -330,7 +330,7 @@ export class UnifiedCVService {
     const result: UnifiedCVAPIResponse = await response.json();
 
     if (!result.success || !result.data?.cv) {
-      throw new Error('Failed to set master CV');
+      throw new Error('Failed to set profile CV');
     }
 
     return result.data.cv;

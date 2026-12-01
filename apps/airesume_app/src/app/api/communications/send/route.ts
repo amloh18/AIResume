@@ -19,7 +19,31 @@ export async function POST(request: NextRequest) {
     const userId = session.user.id;
     const body = await request.json();
 
-    const { to, cc, bcc, subject, body: textBody, htmlBody, jobId, applicationId, inReplyTo, replyTo, threadId } = body;
+    const { cc, bcc, subject, body: textBody, htmlBody, jobId, applicationId, inReplyTo, replyTo, threadId } = body;
+
+    /*
+      Normalise and validate addresses here rather than trusting the client.
+
+      A typo used to reach nodemailer and come back as a 500 "Failed to send email", which
+      reads like a broken mailbox. A 400 naming the bad address is actionable.
+    */
+    const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const normalise = (value: unknown): string[] =>
+      (Array.isArray(value) ? value : typeof value === 'string' ? [value] : [])
+        .map((entry) => String(entry).trim())
+        .filter(Boolean);
+
+    const to = Array.from(new Set(normalise(body?.to)));
+    const ccList = Array.from(new Set(normalise(cc)));
+    const bccList = Array.from(new Set(normalise(bcc)));
+    const invalid = [...to, ...ccList, ...bccList].filter((email) => !EMAIL_PATTERN.test(email));
+
+    if (invalid.length) {
+      return NextResponse.json(
+        { success: false, error: `Invalid email address: ${invalid[0]}` },
+        { status: 400 }
+      );
+    }
 
     let resolvedThreadId = threadId;
     if (!resolvedThreadId && inReplyTo) {
@@ -56,8 +80,8 @@ export async function POST(request: NextRequest) {
       from: senderEmail,
       fromName: senderName,
       to,
-      cc: cc?.length ? cc : undefined,
-      bcc: bcc?.length ? bcc : undefined,
+      cc: ccList.length ? ccList : undefined,
+      bcc: bccList.length ? bccList : undefined,
       subject,
       textBody,
       htmlBody,
@@ -73,12 +97,8 @@ export async function POST(request: NextRequest) {
     }
 
     const recipients: Array<{ email: string; type: 'to' | 'cc' | 'bcc' }> = to.map((email: string) => ({ email, type: 'to' }));
-    if (cc?.length) {
-      cc.forEach((email: string) => recipients.push({ email, type: 'cc' }));
-    }
-    if (bcc?.length) {
-      bcc.forEach((email: string) => recipients.push({ email, type: 'bcc' }));
-    }
+    ccList.forEach((email) => recipients.push({ email, type: 'cc' }));
+    bccList.forEach((email) => recipients.push({ email, type: 'bcc' }));
 
     const communication = await Communication.create({
       userId,
@@ -109,6 +129,19 @@ export async function POST(request: NextRequest) {
       sentAt: new Date(),
       receivedAt: new Date(),
     });
+
+    /*
+      A brand-new message is its own thread root.
+
+      Nothing set `threadId` on a fresh compose, so the employer's reply was matched to a
+      thread of one and a follow-up from the same company landed as an unrelated entry.
+      Seeding it with the message's own id gives the reply lookup in this route (and the
+      ingestion matcher) something to join on.
+    */
+    if (!communication.threadId) {
+      communication.threadId = String(communication._id);
+      await communication.save();
+    }
 
     return NextResponse.json({ success: true, data: communication });
   } catch (error: any) {

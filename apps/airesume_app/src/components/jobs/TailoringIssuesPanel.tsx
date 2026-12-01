@@ -24,7 +24,7 @@ interface TailoringIssuesPanelProps {
   onResolveIssue?: (issue: TailoringIssue) => void;
   compact?: boolean;
   /**
-   * The Profile/Master CV is still being fetched.
+   * The Profile/Profile CV is still being fetched.
    *
    * The audit is synchronous and treats a missing CV as a set of blocking
    * issues, so rendering it before the fetch resolves showed "CV Requires
@@ -65,7 +65,7 @@ export const TailoringIssuesPanel: React.FC<TailoringIssuesPanelProps> = ({
       onResolveIssue(issue);
       return;
     }
-    // Default action navigates to master CV editor
+    // Default action navigates to profile CV editor
     router.push('/dashboard/resumes');
   };
 

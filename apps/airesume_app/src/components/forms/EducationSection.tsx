@@ -163,7 +163,7 @@ function SortableEducationItem({
         <div>
           <label className="block text-white/80 text-sm font-medium mb-2">Start Date</label>
           <input
-            type="month"
+            type="text"
             value={education.startDate || ''}
             onChange={(e) => onUpdate(index, 'startDate', e.target.value)}
             className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-none text-white placeholder-white/50 focus:outline-none focus:border-[#013f2e] focus:bg-white/15 transition-colors"
@@ -173,11 +173,11 @@ function SortableEducationItem({
         <div>
           <label className="block text-white/80 text-sm font-medium mb-2">End Date</label>
           <input
-            type="month"
+            type="text"
             value={education.endDate || ''}
             onChange={(e) => onUpdate(index, 'endDate', e.target.value)}
             className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-none text-white placeholder-white/50 focus:outline-none focus:border-[#013f2e] focus:bg-white/15 transition-colors"
-            placeholder="YYYY-MM"
+            placeholder="YYYY-MM or Present"
           />
         </div>
       </div>

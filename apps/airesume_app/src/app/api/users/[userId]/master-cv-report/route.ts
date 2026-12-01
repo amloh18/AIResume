@@ -29,7 +29,7 @@ export async function GET(
         const decoded = jwt.verify(token, process.env.NEXTAUTH_SECRET!) as MyJwtPayload;
         
         if (decoded.type !== 'extension') {
-          console.log('❌ Master CV Report API - Invalid token type');
+          console.log('❌ Profile CV Report API - Invalid token type');
           return NextResponse.json(
             { error: 'Invalid token type' },
             { status: 401 }
@@ -40,16 +40,16 @@ export async function GET(
         
         // Verify userId matches if paramUserId is provided
         if (paramUserId && userId !== paramUserId) {
-          console.log('❌ Master CV Report API - User ID mismatch');
+          console.log('❌ Profile CV Report API - User ID mismatch');
           return NextResponse.json(
             { error: 'Unauthorized' },
             { status: 403 }
           );
         }
         
-        console.log('✅ Master CV Report API - Extension token verified for user:', userId);
+        console.log('✅ Profile CV Report API - Extension token verified for user:', userId);
       } catch (error) {
-        console.log('❌ Master CV Report API - Invalid extension token:', error);
+        console.log('❌ Profile CV Report API - Invalid extension token:', error);
         return NextResponse.json(
           { error: 'Invalid token' },
           { status: 401 }
@@ -60,7 +60,7 @@ export async function GET(
       const authResult = await getAuthenticatedUser();
       
       if (!authResult) {
-        console.log('❌ Master CV Report API - No valid authentication found');
+        console.log('❌ Profile CV Report API - No valid authentication found');
         return NextResponse.json(
           { error: 'Unauthorized' },
           { status: 401 }
@@ -71,20 +71,20 @@ export async function GET(
       
       // Verify userId matches if paramUserId is provided
       if (paramUserId && userId !== paramUserId) {
-        console.log('❌ Master CV Report API - User ID mismatch');
+        console.log('❌ Profile CV Report API - User ID mismatch');
         return NextResponse.json(
           { error: 'Unauthorized' },
           { status: 403 }
         );
       }
       
-      console.log('✅ Master CV Report API - Web session verified for user:', userId);
+      console.log('✅ Profile CV Report API - Web session verified for user:', userId);
     }
     
     // Use paramUserId if provided, otherwise use authenticated userId
     const targetUserId = paramUserId || userId;
     
-    // Find master CV - support multiple identification methods for compatibility
+    // Find profile CV - support multiple identification methods for compatibility
     const masterCV = await CV.findOne({
       userId: new mongoose.Types.ObjectId(targetUserId),
       $or: [
@@ -101,14 +101,14 @@ export async function GET(
     
     if (!masterCV) {
       return NextResponse.json(
-        { error: 'Master CV not found. Please create a master CV on buildairesume.com' },
+        { error: 'Profile CV not found. Please create a profile CV on buildairesume.com' },
         { status: 404 }
       );
     }
     
     if (!masterCV.metadata?.aiAnalysis) {
       return NextResponse.json(
-        { error: 'Master CV or AI analysis not found. Please create a master CV with AI career report on buildairesume.com' },
+        { error: 'Profile CV or AI analysis not found. Please create a profile CV with AI career report on buildairesume.com' },
         { status: 404 }
       );
     }
@@ -177,7 +177,7 @@ export async function GET(
       cvData: masterCV.cvData
     });
   } catch (error: any) {
-    console.error('Error fetching master CV report:', error);
+    console.error('Error fetching profile CV report:', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

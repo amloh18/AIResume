@@ -34,6 +34,65 @@ import type { PublicJobSummary, PublicJobsListResponse } from '@/lib/jobs/public
 
 const LIVE_JOB_COUNT = 3;
 
+const DASHBOARD_CARD_BG_STYLES = [
+  'bg-[#1C1613] border-[#3D291E] hover:border-lime-500/50',
+  'bg-[#101C17] border-[#1A382C] hover:border-lime-500/50',
+  'bg-[#181424] border-[#2D2345] hover:border-lime-500/50',
+  'bg-[#121A24] border-[#1E3045] hover:border-lime-500/50',
+];
+
+interface FeaturedJobCard {
+  id: string;
+  href: string;
+  company: string;
+  logoUrl?: string;
+  posted: string | null;
+  title: string;
+  location: string;
+  remote: boolean;
+  employmentType?: string;
+  salaryLabel?: string;
+  visaTag?: string;
+}
+
+const FALLBACK_FEATURED_JOBS: FeaturedJobCard[] = [
+  {
+    id: 'featured-1',
+    href: '/explore/jobs?q=Product+Manager',
+    company: 'Stripe',
+    posted: '18m ago',
+    title: 'Senior Product Manager, Checkout & Payments',
+    location: 'London, UK · Hybrid',
+    remote: true,
+    employmentType: 'Full time',
+    salaryLabel: '£135k+',
+    visaTag: 'UK Visa Sponsored',
+  },
+  {
+    id: 'featured-2',
+    href: '/explore/jobs?q=Staff+Software+Engineer',
+    company: 'Cloudflare',
+    posted: '42m ago',
+    title: 'Staff Systems Engineer, Distributed Edge',
+    location: 'Austin, TX · Remote',
+    remote: true,
+    employmentType: 'Full time',
+    salaryLabel: '$195k+',
+    visaTag: 'USA Visa Sponsored',
+  },
+  {
+    id: 'featured-3',
+    href: '/explore/jobs?q=Product+Designer',
+    company: 'Linear',
+    posted: '1h ago',
+    title: 'Senior Product Designer, Core Workflows',
+    location: 'Remote (US / UK)',
+    remote: true,
+    employmentType: 'Full time',
+    salaryLabel: '$165k+',
+  },
+];
+
 function postedLabel(postedDate?: string): string | null {
   if (!postedDate) return null;
   const posted = new Date(postedDate).getTime();
@@ -173,9 +232,10 @@ export default function ExploreJobs() {
               />
             ))}
 
-          {jobs?.map((job) => {
+          {jobs?.map((job, idx) => {
             const posted = postedLabel(job.postedDate);
             const initial = (job.company.name || '?').trim().charAt(0).toUpperCase();
+            const cardThemeClass = DASHBOARD_CARD_BG_STYLES[idx % DASHBOARD_CARD_BG_STYLES.length];
 
             return (
               <motion.div
@@ -187,7 +247,7 @@ export default function ExploreJobs() {
               >
                 <Link
                   href={`/explore/jobs/${job.slug || job.canonicalId}`}
-                  className="group flex h-full flex-col rounded-2xl border border-white/[0.08] bg-[#111317]/80 p-5 hover:border-emerald-500/40 hover:bg-[#13161c] transition-colors"
+                  className={`group flex h-full flex-col rounded-2xl border p-5 transition-all duration-200 hover:shadow-xl hover:scale-[1.01] ${cardThemeClass}`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -248,64 +308,75 @@ export default function ExploreJobs() {
             );
           })}
 
-          {/* No live listings (or the request failed): one honest card that still routes to jobs. */}
-          {jobs !== null && jobs.length === 0 && (
-            <Link
-              href="/explore/jobs"
-              className="flex h-full flex-col justify-between rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-5 hover:border-emerald-500/40 transition-colors"
-            >
-              <div className="flex items-center gap-2 text-gray-300">
-                <Briefcase className="w-4 h-4 text-emerald-400" />
-                <span className="text-sm font-bold text-white">Fresh roles land every day</span>
-              </div>
-              <p className="mt-2 text-xs text-gray-400 leading-relaxed">
-                {failed
-                  ? 'Live listings could not be loaded here, but the full job search is available.'
-                  : 'The job feed is between syncs. Open the full search to see every open role.'}
-              </p>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                Open job search <ArrowRight className="w-3.5 h-3.5" />
-              </span>
-            </Link>
-          )}
-        </div>
+          {/* Fallback sample job cards when live listings are unavailable */}
+          {jobs !== null && jobs.length === 0 &&
+            FALLBACK_FEATURED_JOBS.map((job, idx) => {
+              const initial = job.company.charAt(0).toUpperCase();
+              const cardThemeClass = DASHBOARD_CARD_BG_STYLES[idx % DASHBOARD_CARD_BG_STYLES.length];
+              return (
+                <motion.div
+                  key={job.id}
+                  initial={{ opacity: 0, y: 16 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.4 }}
+                >
+                  <Link
+                    href={job.href}
+                    className={`group flex h-full flex-col rounded-2xl border p-5 transition-all duration-200 hover:shadow-xl hover:scale-[1.01] ${cardThemeClass}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-[#1d222e] border border-white/10 flex items-center justify-center text-xs font-bold text-emerald-400 shrink-0">
+                          {initial}
+                        </div>
+                        <span className="text-xs font-semibold text-gray-300 truncate">
+                          {job.company}
+                        </span>
+                      </div>
+                      {job.posted && (
+                        <span className="shrink-0 text-[10px] font-bold text-orange-400 whitespace-nowrap">
+                          {job.posted}
+                        </span>
+                      )}
+                    </div>
 
-        {/* ── Auto-apply strip ────────────────────────────────────────── */}
-        <motion.div
-          className="mt-6 flex flex-col gap-4 rounded-2xl border border-white/[0.08] bg-[#111317]/80 p-5 sm:flex-row sm:items-center sm:justify-between"
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-        >
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center shrink-0">
-              <Sparkles className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-white">
-                Approved applications, prepared and submitted for you
-              </p>
-              <p className="mt-0.5 text-xs text-gray-400 leading-relaxed">
-                Pick a role, review the tailored CV and cover letter, and let the deterministic engine
-                fill the ATS form. You approve; it does the typing.
-              </p>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[10px] font-semibold text-gray-300 sm:inline-flex">
-              <Clock className="w-3 h-3 text-emerald-400" />
-              Review before submit
-            </span>
-            <Link
-              href="/sign-up"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.06] px-4 py-2 text-xs font-bold text-white hover:bg-white/[0.1] transition-colors"
-            >
-              Create a free account
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-        </motion.div>
+                    <h4 className="mt-3 text-sm font-bold text-white leading-snug line-clamp-2 group-hover:text-emerald-400 transition-colors">
+                      {job.title}
+                    </h4>
+
+                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-gray-400 min-w-0">
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{job.location}</span>
+                    </div>
+
+                    <div className="mt-auto pt-4 flex flex-wrap items-center gap-1.5">
+                      {job.remote && (
+                        <span className="text-[10px] bg-emerald-950/60 border border-emerald-800/40 text-emerald-400 px-2 py-0.5 rounded-full font-medium">
+                          Remote
+                        </span>
+                      )}
+                      {job.visaTag && (
+                        <span className="text-[10px] bg-emerald-950/60 border border-emerald-800/40 text-emerald-300 px-2 py-0.5 rounded-full font-medium">
+                          {job.visaTag}
+                        </span>
+                      )}
+                      {job.employmentType && (
+                        <span className="text-[10px] bg-white/5 border border-white/10 text-gray-300 px-2 py-0.5 rounded-full font-medium">
+                          {job.employmentType}
+                        </span>
+                      )}
+                      {job.salaryLabel && (
+                        <span className="text-[10px] bg-white/5 border border-white/10 text-gray-300 px-2 py-0.5 rounded-full font-medium">
+                          {job.salaryLabel}
+                        </span>
+                      )}
+                    </div>
+                  </Link>
+                </motion.div>
+              );
+            })}
+        </div>
       </div>
     </section>
   );

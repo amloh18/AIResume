@@ -527,6 +527,128 @@ export class AutoApplyQuotaService {
   }
 
   /**
+   * Attach an application/queue item to a reservation WITHOUT consuming it.
+   *
+   * A slot is taken at enqueue time so two concurrent requests cannot exceed the
+   * plan, but it is not spent there: the spend happens when the tailored documents
+   * exist (see `consumeForApplication`). Linking is what lets the worker find and
+   * settle the right reservation later instead of charging a second time.
+   */
+  static async linkReservation(
+    reservationId: string,
+    links?: { applicationId?: string; journeyId?: string; queueItemId?: string }
+  ): Promise<void> {
+    await getConnection();
+
+    const update: any = {};
+    if (links?.applicationId) update.applicationId = links.applicationId;
+    if (links?.journeyId) update.journeyId = links.journeyId;
+    if (links?.queueItemId) update.queueItemId = links.queueItemId;
+    if (Object.keys(update).length === 0) return;
+
+    await AutoApplyReservation.findByIdAndUpdate(reservationId, { $set: update });
+  }
+
+  /**
+   * Spend one Auto-Apply slot for an application whose tailored documents now exist.
+   *
+   * This is the metering point the product promises: a slot is used when a tailored CV
+   * and/or cover letter is generated for a job, whether or not the application is ever
+   * submitted (a manual one, a `review_required` one, or one that later fails at the
+   * ATS). It used to be charged on the apply-button request, which meant a request that
+   * the decision engine skipped — or that was a duplicate of something already queued —
+   * burned a slot for documents that were never created.
+   *
+   * Idempotent per application: a consumed reservation for the application short-circuits,
+   * and a reservation still `reserved` from enqueue is consumed instead of taking a second
+   * slot (which would otherwise count both the reservation and the new charge).
+   */
+  static async consumeForApplication(
+    userId: string,
+    opts: {
+      applicationId?: string;
+      journeyId?: string;
+      queueItemId?: string;
+      reservationId?: string;
+    }
+  ): Promise<{ consumed: boolean; alreadyConsumed?: boolean; reservationId?: string; reason?: string }> {
+    await getConnection();
+
+    const applicationId = opts.applicationId;
+    if (!applicationId) {
+      return { consumed: false, reason: 'Application id is required to meter Auto-Apply usage' };
+    }
+
+    const uid = new mongoose.Types.ObjectId(userId);
+
+    const alreadyConsumed = await AutoApplyReservation.findOne({
+      userId: uid,
+      applicationId,
+      status: 'consumed',
+    }).select('_id').lean() as any;
+
+    if (alreadyConsumed) {
+      return { consumed: true, alreadyConsumed: true, reservationId: String(alreadyConsumed._id) };
+    }
+
+    // Prefer the slot taken when the application was queued.
+    const held =
+      (opts.reservationId
+        ? await AutoApplyReservation.findOne({ _id: opts.reservationId, userId: uid, status: 'reserved' }).lean()
+        : null) ??
+      (await AutoApplyReservation.findOne({ userId: uid, applicationId, status: 'reserved' }).lean());
+
+    if (held) {
+      await this.consumeReservation(String((held as any)._id), {
+        applicationId,
+        journeyId: opts.journeyId,
+        queueItemId: opts.queueItemId,
+      });
+      return { consumed: true, reservationId: String((held as any)._id) };
+    }
+
+    /*
+      No slot was held: the application was created somewhere other than the apply button
+      (the browser extension, a per-job manual apply, a backfill). Take one now — this is the
+      only path that can legitimately fail on quota, and the documents already exist, so the
+      caller only logs the shortfall.
+    */
+    const reservation = await this.reserve(userId, `doc_${userId}_${applicationId}`, { applicationId });
+    if (!reservation.success) {
+      return { consumed: false, reason: reservation.error || 'Quota exhausted' };
+    }
+
+    await this.consumeReservation(reservation.reservationId!, {
+      applicationId,
+      journeyId: opts.journeyId,
+      queueItemId: opts.queueItemId,
+    });
+
+    return { consumed: true, reservationId: reservation.reservationId };
+  }
+
+  /**
+   * Give back the slot held for an application whose documents were never produced.
+   */
+  static async releaseForApplication(
+    userId: string,
+    applicationId: string,
+    reason: string
+  ): Promise<void> {
+    await getConnection();
+
+    const held = await AutoApplyReservation.findOne({
+      userId: new mongoose.Types.ObjectId(userId),
+      applicationId,
+      status: 'reserved',
+    }).select('_id').lean() as any;
+
+    if (held) {
+      await this.releaseReservation(String(held._id), reason);
+    }
+  }
+
+  /**
    * Mark a reservation as consumed (operation completed successfully).
    */
   static async consumeReservation(
@@ -606,22 +728,45 @@ export class AutoApplyQuotaService {
     await getConnection();
 
     const cutoff = new Date(Date.now() - maxAgeMinutes * 60 * 1000);
+    /*
+      A reservation taken at enqueue stays `reserved` until the worker has produced the
+      documents, which can legitimately take longer than the generic 30 minutes when the
+      queue is backed up. Releasing it at the same cutoff would hand the slot back while
+      the application is still going to be charged, and the next request could then exceed
+      the plan. Linked reservations therefore get a much longer grace period; unlinked ones
+      (a request that died between reserve and enqueue) are released as before.
+    */
+    const linkedCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    const result = await AutoApplyReservation.updateMany(
-      {
-        status: 'reserved',
-        createdAt: { $lt: cutoff },
+    const release = {
+      $set: {
+        status: 'released',
+        releasedAt: new Date(),
+        releasedReason: 'auto_released_abandoned',
       },
-      {
-        $set: {
-          status: 'released',
-          releasedAt: new Date(),
-          releasedReason: 'auto_released_abandoned',
-        },
-      }
-    );
+    };
 
-    return result.modifiedCount;
+    const [unlinked, linked] = await Promise.all([
+      AutoApplyReservation.updateMany(
+        {
+          status: 'reserved',
+          createdAt: { $lt: cutoff },
+          queueItemId: { $exists: false },
+          applicationId: { $exists: false },
+        },
+        release
+      ),
+      AutoApplyReservation.updateMany(
+        {
+          status: 'reserved',
+          createdAt: { $lt: linkedCutoff },
+          $or: [{ queueItemId: { $exists: true } }, { applicationId: { $exists: true } }],
+        },
+        release
+      ),
+    ]);
+
+    return unlinked.modifiedCount + linked.modifiedCount;
   }
 
   /**

@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
  * The payload includes ONLY what's needed for the initial dashboard shell:
  * - User basics (name, email, avatar)
  * - Profile completion status
- * - Master CV existence
+ * - Profile CV existence
  * - Summary counts (jobs, applications, CVs, cover letters)
  * - Recent jobs (lightweight, first 5)
  * - Recent applications (lightweight, first 5)

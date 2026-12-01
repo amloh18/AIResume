@@ -268,7 +268,7 @@ export class CVSurgeonService {
     }
 
     /**
-     * Master CV Mode Analysis
+     * Profile CV Mode Analysis
      * Focus: Grammar, STAR method, impact verbs, completeness, formatting
      */
     static async analyzeMasterCV(
@@ -279,7 +279,7 @@ export class CVSurgeonService {
         // Use full analysis with grammar and STAR focus
         const result = await this.analyzeCV(cvData, targetRole, seniorityLevel);
 
-        // For master CVs, include grammar, formatting, impact, structure, and clarity fixes
+        // For profile CVs, include grammar, formatting, impact, structure, and clarity fixes
         // Don't filter too aggressively - include all relevant categories
         const masterFixes = result.fixes.filter(fix => {
             const category = (fix.category || 'other').toLowerCase();
@@ -290,7 +290,7 @@ export class CVSurgeonService {
                 'impact',
                 'structure',
                 'clarity',
-                'keywords', // Include keyword improvements for master CV
+                'keywords', // Include keyword improvements for profile CV
                 'style' // Include style improvements
             ].includes(category);
         });

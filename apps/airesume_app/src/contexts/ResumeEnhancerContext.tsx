@@ -65,12 +65,12 @@ export interface ResumeEnhancerState {
   currentCVHash?: string; // Hash of current CV to detect fundamental changes
   suppressedFixHashes: string[]; // List of suppressed fix signature hashes
 
-  // Career Ecosystem: Master CV & Fresher Mode
-  isUserMaster: boolean; // Is this THE user's single Master CV
+  // Career Ecosystem: Profile CV & Fresher Mode
+  isUserMaster: boolean; // Is this THE user's single Profile CV
   fresherMode: boolean; // Education/Projects first layout (no work experience)
-  hasMasterCV: boolean; // Does user already have a Master CV
+  hasMasterCV: boolean; // Does user already have a Profile CV
   isFirstCVCreation: boolean; // Is this the first CV the user is creating (0 CVs exist)
-  enforceMasterCVMode: boolean; // Lock UI to Master CV mode when creating first CV
+  enforceMasterCVMode: boolean; // Lock UI to Profile CV mode when creating first CV
 
   // Career Ecosystem: ATS Score & Template Cap
   atsScoreCap: number; // Template-based cap (default 100, creative = 70)
@@ -754,7 +754,7 @@ function resumeEnhancerReducer(
       return { ...state, isFirstCVCreation: action.payload };
 
     case 'SET_ENFORCE_MASTER_CV_MODE':
-      // When enforcing master CV mode, also set cvType to master
+      // When enforcing profile CV mode, also set cvType to master
       return {
         ...state,
         enforceMasterCVMode: action.payload,
@@ -1083,7 +1083,7 @@ export function ResumeEnhancerProvider({ children }: { children: ReactNode }) {
     if (state.jdText && state.jdWordCount >= 10) {
       return 'journey';
     }
-    // If user doesn't have a Master CV yet, make this the Master
+    // If user doesn't have a Profile CV yet, make this the Master
     if (!state.hasMasterCV) {
       return 'master';
     }

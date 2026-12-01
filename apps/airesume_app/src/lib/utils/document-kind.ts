@@ -47,7 +47,7 @@ export function isJourneyCv(cv: DocumentLike): boolean {
 }
 
 /**
- * The user's own CV — their Profile/Master CV, or one they created directly.
+ * The user's own CV — their Profile/Profile CV, or one they created directly.
  * These are the documents the dashboard CV table is for.
  */
 export function isUserOwnedCv(cv: DocumentLike): boolean {

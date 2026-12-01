@@ -167,7 +167,7 @@ const calculateCompletionPercentage = (cv: any): number => {
   return Math.max(0, Math.min(100, completionPercentage));
 };
 
-// 1. Combined CV Management Section - CV Health Score + Master CV Management + Quick Actions + Monthly Goal
+// 1. Combined CV Management Section - CV Health Score + Profile CV Management + Quick Actions + Monthly Goal
 const CVManagementSection: React.FC<{
   cvHealthScore: number;
   cvs: any[];
@@ -185,25 +185,25 @@ const CVManagementSection: React.FC<{
   jobs?: any[];
 }> = ({ cvHealthScore, cvs, drafts, onImproveScore, onCreateCV, onAddJob, onWriteCoverLetter, onCreateCoverLetter, onCreateJob, onSetMasterCV, predictions, onUpdateGoal, userId, jobs = [] }) => {
 
-  // Function to navigate to canvas page and open report sidepanel for master CV
+  // Function to navigate to canvas page and open report sidepanel for profile CV
   const router = useRouter();
   const handleShowATSAnalysis = () => {
     if (masterCV) {
-      // Navigate to editor in edit-master mode to view/edit the master CV
+      // Navigate to editor in edit-master mode to view/edit the profile CV
       router.push(`/editor?mode=edit-master&cvId=${masterCV.id}`);
     } else {
-      // If no master CV, navigate to editor step 1
+      // If no profile CV, navigate to editor step 1
       router.push('/editor');
     }
   };
 
-  // Function to navigate to edit Master CV
+  // Function to navigate to edit Profile CV
   const handleEditMasterCV = () => {
     if (masterCV) {
-      // Navigate to master CV mode for editing in Resume Enhancer
+      // Navigate to profile CV mode for editing in Resume Enhancer
       router.push(`/editor?mode=edit-master&cvId=${masterCV.id}`);
     } else {
-      // If no master CV, navigate to Resume Enhancer to create one
+      // If no profile CV, navigate to Resume Enhancer to create one
       router.push('/editor');
     }
   };
@@ -218,7 +218,7 @@ const CVManagementSection: React.FC<{
   const circumference = 2 * Math.PI * 44;
   const strokeDashoffset = circumference * (1 - cvHealthScore / 100);
 
-  // Find master CV - handle both old and new metadata formats
+  // Find profile CV - handle both old and new metadata formats
   const masterCV = cvs.find(cv => {
     const isMasterAtRoot = cv.isMaster === true;
     const isMasterInMetadata = cv.metadata?.isMaster === true;
@@ -232,7 +232,7 @@ const CVManagementSection: React.FC<{
     return !(isMasterAtRoot || isMasterInMetadata || isMasterInMetadataString);
   });
 
-  // Extract professional profile information from Master CV
+  // Extract professional profile information from Profile CV
   const getProfessionalProfile = () => {
     if (!masterCV) {
       return {
@@ -329,7 +329,7 @@ const CVManagementSection: React.FC<{
 
   const profile = getProfessionalProfile();
 
-  // If no master CV, show CTA to create one
+  // If no profile CV, show CTA to create one
   if (!masterCV) {
     const handleCreateMasterCV = () => {
       if (typeof window !== 'undefined') {
@@ -358,10 +358,10 @@ const CVManagementSection: React.FC<{
 
           <div className="space-y-2">
             <h3 className="text-h3 font-bold text-gray-900 dark:text-white">
-              Create Your Master CV
+              Create Your Profile CV
             </h3>
             <p className="text-gray-600 dark:text-white/70 text-small max-w-md mx-auto leading-relaxed">
-              Your Master CV acts as the foundation for all your tailored CVs and job tracking. Create it once, and we&apos;ll use it as a base for every job application you track.
+              Your Profile CV acts as the foundation for all your tailored CVs and job tracking. Create it once, and we&apos;ll use it as a base for every job application you track.
             </p>
           </div>
 
@@ -373,7 +373,7 @@ const CVManagementSection: React.FC<{
               whileTap={{ scale: 0.98 }}
             >
               <Plus size={18} />
-              Create Master CV
+              Create Profile CV
             </motion.button>
             <p className="text-small text-gray-500 dark:text-white/50">
               Required for tailored CVs and job tracking
@@ -419,13 +419,13 @@ const CVManagementSection: React.FC<{
                 </div>
               </div>
               <div className="flex items-center justify-center gap-2 mb-1">
-                <p className="text-gray-600 dark:text-white/60 text-small">{masterCV?.title || 'Master CV Health'}</p>
+                <p className="text-gray-600 dark:text-white/60 text-small">{masterCV?.title || 'Profile CV Health'}</p>
                 <motion.button
                   onClick={handleEditMasterCV}
                   className="text-gray-600 dark:text-white/60 hover:text-gray-900 dark:hover:text-white transition-colors"
                   whileHover={{ scale: 1.1 }}
                   whileTap={{ scale: 0.9 }}
-                  aria-label="Edit Master CV"
+                  aria-label="Edit Profile CV"
                 >
                   <Edit size={14} />
                 </motion.button>
@@ -864,7 +864,7 @@ export const IntelligenceDashboard: React.FC<{
     return predictions?.monthlyGoal || 20;
   });
 
-  // Extract user profile data from Master CV
+  // Extract user profile data from Profile CV
   const extractUserProfile = () => {
     const masterCV = cvs.find(cv => cv.isMaster === true || cv.metadata?.isMaster === true);
     if (!masterCV?.cvData) return null;
@@ -1672,7 +1672,7 @@ const Analytics: React.FC = () => {
         await refreshAll();
       }
     } catch (error) {
-      console.error('Error setting master CV:', error);
+      console.error('Error setting profile CV:', error);
     }
   };
 
@@ -1781,7 +1781,7 @@ const Analytics: React.FC = () => {
   };
 
   const calculateCVHealthScore = () => {
-    // Find master CV and calculate its completion percentage
+    // Find profile CV and calculate its completion percentage
     // Handle both old and new metadata formats
     const masterCV = cvs.find((cv: any) => {
       const isMasterAtRoot = cv.isMaster === true;
