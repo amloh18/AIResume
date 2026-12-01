@@ -1355,7 +1355,7 @@ export default function Step1Dashboard({
     setIsSettingMaster(true);
     try {
       const response = await fetch('/api/cvs/set-master', {
-        method: 'POST',
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cvId: selectedMasterCandidateId }),
       });
