@@ -1019,6 +1019,7 @@ const JobKanbanCard: React.FC<JobKanbanCardProps> = ({
             <LiveProgressBar
               progress={liveProgress}
               variant="compact"
+              jobUrl={job.jobUrl || (job as any).applyUrl || (job as any).sourceUrl}
               onAction={(actionId) => onAutomationAction?.(job, actionId)}
             />
           </div>

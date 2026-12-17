@@ -47,6 +47,8 @@ export const DEFAULT_GATEWAY_MODEL = 'gemini-4-hydrogen-medium';
 export const GATEWAY_FAST_MODEL = 'gemini-4-hydrogen-low';
 /** Deepest reasoning tier. */
 export const GATEWAY_HIGH_MODEL = 'gemini-4-hydrogen-high';
+/** Maximum reasoning tier. */
+export const GATEWAY_XHIGH_MODEL = 'gemini-4-hydrogen-xhigh';
 /** Free fallback tier (OpenCode CLI → OpenRouter free models). */
 export const GATEWAY_FREE_MODEL = 'opencode-free';
 
@@ -55,6 +57,7 @@ export const GATEWAY_MODELS = [
   GATEWAY_FAST_MODEL,
   DEFAULT_GATEWAY_MODEL,
   GATEWAY_HIGH_MODEL,
+  GATEWAY_XHIGH_MODEL,
   GATEWAY_FREE_MODEL,
 ] as const;
 
@@ -209,6 +212,36 @@ function extractContent(payload: any): string {
   return '';
 }
 
+const BRIDGE_ERROR_PREFIXES = [
+  '[Antigravity Error:',
+  '[Bridge Exception:',
+  '[OpenCode Error:',
+] as const;
+
+/**
+ * Legacy bridge versions returned HTTP 200 with error strings or the generic
+ * fallback `"I am operational."` inside assistant text. Detect both explicit
+ * `{ error }` envelopes and those sentinel strings so the router fails over.
+ */
+function detectGatewayPayloadError(payload: any, content: string): string | null {
+  if (payload?.error) {
+    const rawMsg =
+      typeof payload.error === 'string'
+        ? payload.error
+        : payload.error?.message || JSON.stringify(payload.error);
+    return truncate(String(rawMsg));
+  }
+  const trimmed = content.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed === 'I am operational.' ||
+    BRIDGE_ERROR_PREFIXES.some(prefix => trimmed.startsWith(prefix))
+  ) {
+    return truncate(trimmed);
+  }
+  return null;
+}
+
 async function readErrorBody(res: Response): Promise<string> {
   try {
     return truncate(await res.text());
@@ -254,8 +287,18 @@ export async function gatewayChat(options: GatewayChatOptions): Promise<GatewayC
     }
 
     const payload = await res.json();
+    const envelopeError = detectGatewayPayloadError(payload, '');
+    if (envelopeError) {
+      throw new Error(`Gateway returned an error: ${envelopeError}`);
+    }
+
     const content = extractContent(payload);
     if (!content) throw new Error('Gateway returned an empty completion');
+
+    const sentinelError = detectGatewayPayloadError(null, content);
+    if (sentinelError) {
+      throw new Error(`Gateway returned bridge error: ${sentinelError}`);
+    }
 
     // Some gateways echo the model as a string, some nest it; keep the id we
     // sent when the response is not a plain string.
@@ -310,6 +353,7 @@ export async function* gatewayChatStream(options: GatewayChatOptions): AsyncGene
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    let emittedAnyDelta = false;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -327,11 +371,29 @@ export async function* gatewayChatStream(options: GatewayChatOptions): AsyncGene
         const data = line.slice(5).trim();
         if (!data || data === '[DONE]') continue;
 
+        let parsed: any;
         try {
-          const delta = extractContent(JSON.parse(data));
-          if (delta) yield delta;
+          parsed = JSON.parse(data);
         } catch {
           // Ignore keep-alives and malformed frames rather than killing the stream.
+          continue;
+        }
+
+        const frameError = detectGatewayPayloadError(parsed, '');
+        if (frameError) {
+          throw new Error(`Gateway stream error: ${frameError}`);
+        }
+
+        const delta = extractContent(parsed);
+        if (delta) {
+          if (!emittedAnyDelta) {
+            const sentinelError = detectGatewayPayloadError(null, delta);
+            if (sentinelError) {
+              throw new Error(`Gateway stream bridge error: ${sentinelError}`);
+            }
+          }
+          emittedAnyDelta = true;
+          yield delta;
         }
       }
     }

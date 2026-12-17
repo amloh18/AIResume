@@ -183,6 +183,22 @@ export async function acquirePlaywrightBrowser(): Promise<{ browser: any; mode: 
 }
 
 /**
+ * Create an isolated browser context configured with stealth defaults for ATS forms.
+ */
+export async function createStealthContext(browser: any): Promise<any> {
+  const ctx = await browser.newContext({
+    userAgent:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    viewport: { width: 1366, height: 864 },
+    locale: 'en-US',
+  });
+  await ctx.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+  });
+  return ctx;
+}
+
+/**
  * Whether Puppeteer should `connect()` rather than `launch()`.
  * Returns the arguments for `puppeteer.connect()`, or null when there is no remote endpoint.
  */

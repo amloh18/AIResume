@@ -146,7 +146,18 @@ export async function POST(request: NextRequest) {
     }
 
     const PricingPlan = await getAdminPricingPlan();
-    const plan = await PricingPlan.findOne({ key: planKey, status: 'active' }).lean();
+    let plan: any = await PricingPlan.findOne({ key: planKey, status: 'active' }).lean();
+
+    if (!plan) {
+      // Fallback to canonical plan definitions so checkout doesn't 404 if PricingPlan isn't seeded
+      const fallbackPlans: Record<string, any> = {
+        starter_monthly: { _id: 'starter_monthly', key: 'starter_monthly', name: 'Starter Monthly', price_monthly: 0, status: 'active' },
+        starter_yearly: { _id: 'starter_yearly', key: 'starter_yearly', name: 'Starter Yearly', price_yearly: 19.99, status: 'active' },
+        focused_monthly: { _id: 'focused_monthly', key: 'focused_monthly', name: 'Focused Monthly', price_monthly: 9.99, status: 'active' },
+        focused_yearly: { _id: 'focused_yearly', key: 'focused_yearly', name: 'Focused Yearly', price_yearly: 79.99, status: 'active' },
+      };
+      plan = fallbackPlans[planKey] || null;
+    }
 
     if (!plan) {
       return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
@@ -164,9 +175,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, message: 'Free plan activated', planKey: 'free' });
     }
 
+    const requestOrigin = request.nextUrl.origin;
     const finalInterval = interval || (planKey.includes('monthly') ? 'monthly' : planKey.includes('yearly') ? 'yearly' : 'quarterly');
 
-    return await handleProPlanPayment(plan, user, finalInterval, billingDetails, returnUrl, regionInfo, couponDiscount);
+    return await handleProPlanPayment(plan, user, finalInterval, billingDetails, returnUrl, regionInfo, couponDiscount, requestOrigin);
 
   } catch (error) {
     console.error('Checkout session error:', error);
@@ -184,7 +196,8 @@ async function handleProPlanPayment(
   billingDetails: any,
   returnUrl?: string,
   regionInfo?: any,
-  couponDiscount?: any
+  couponDiscount?: any,
+  requestOrigin?: string
 ) {
   const planKey = plan.key as PaidPlanKey;
   const countryCode = regionInfo?.countryCode || 'US';
@@ -261,14 +274,22 @@ async function handleProPlanPayment(
     const activeProvider = await getActivePaymentProvider();
     const activeProviderName = await getActiveProviderName();
 
+    const originBase =
+      requestOrigin ||
+      process.env.NEXTAUTH_URL ||
+      'https://buildairesume.com';
+
     const successUrl = constructSuccessUrl(
-      returnUrl || `${process.env.NEXTAUTH_URL || ''}/dashboard`,
-      { success: 'true', session_id: '{CHECKOUT_SESSION_ID}' }
+      returnUrl || `${originBase}/dashboard?tab=billing`,
+      { success: 'true' },
+      originBase,
+      activeProviderName === 'stripe' ? { session_id: '{CHECKOUT_SESSION_ID}' } : undefined
     );
 
     const cancelUrl = constructSuccessUrl(
-      returnUrl || `${process.env.NEXTAUTH_URL || ''}/dashboard/settings?tab=billing`,
-      { cancelled: 'true' }
+      returnUrl || `${originBase}/dashboard/settings?tab=billing`,
+      { cancelled: 'true' },
+      originBase
     );
 
     const result = await activeProvider.createCheckoutSession({
@@ -281,7 +302,7 @@ async function handleProPlanPayment(
       cancelUrl,
       couponCode: couponDiscount?.code,
       metadata: {
-        planId: plan._id.toString(),
+        planId: String(plan._id || plan.key),
         region: countryCode,
         prorationCreditApplied: prorationCredit.toString(),
         transitionType: transition.type,
@@ -300,26 +321,53 @@ async function handleProPlanPayment(
 
   } catch (error) {
     console.error('Checkout Session error:', error);
-    return NextResponse.json({ error: 'Payment setup failed' }, { status: 500 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Payment setup failed' },
+      { status: 500 }
+    );
   }
 }
 
-// Helper to construct success URLs by safely appending query parameters without malforming paths
-function constructSuccessUrl(base: string, params: Record<string, string>): string {
+// Helper to construct absolute success/cancel URLs without percent-encoding Stripe template tokens
+function constructSuccessUrl(
+  base: string,
+  params: Record<string, string>,
+  fallbackOrigin = 'https://buildairesume.com',
+  rawParams?: Record<string, string>
+): string {
   try {
+    const cleanFallback = fallbackOrigin.replace(/\/+$/, '');
     const isRelative = !base.startsWith('http://') && !base.startsWith('https://');
-    const url = new URL(base, isRelative ? 'http://localhost' : undefined);
+    const url = new URL(base, cleanFallback);
 
     for (const [key, value] of Object.entries(params)) {
       url.searchParams.set(key, value);
     }
 
-    return isRelative ? `${url.pathname}${url.search}${url.hash}` : url.toString();
+    let finalUrl = url.toString();
+    if (isRelative && !finalUrl.startsWith('http')) {
+      finalUrl = `${cleanFallback}${finalUrl.startsWith('/') ? '' : '/'}${finalUrl}`;
+    }
+
+    if (rawParams) {
+      for (const [key, rawValue] of Object.entries(rawParams)) {
+        const sep = finalUrl.includes('?') ? '&' : '?';
+        finalUrl = `${finalUrl}${sep}${encodeURIComponent(key)}=${rawValue}`;
+      }
+    }
+
+    return finalUrl;
   } catch (e) {
     const separator = base.includes('?') ? '&' : '?';
     const queryStr = Object.entries(params)
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
       .join('&');
-    return `${base}${separator}${queryStr}`;
+    let result = `${base}${separator}${queryStr}`;
+    if (rawParams) {
+      for (const [k, v] of Object.entries(rawParams)) {
+        result += `&${encodeURIComponent(k)}=${v}`;
+      }
+    }
+    return result;
   }
 }

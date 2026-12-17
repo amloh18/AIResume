@@ -1125,20 +1125,36 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         // Actually, requirement says "Convert to Journey" or "Create New".
         // If we "Convert", we change type.
 
-        // Update CV with journeyId and cvType if CV exists
+        // Never mutate a Profile CV in place: clone it into a new Journey CV via convert-to-journey
+        let nextJourneyCvId = state.cvId;
         if (state.cvId) {
           try {
-            const cvUpdateResponse = await fetch(`/api/cvs/${state.cvId}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                journeyId: journeyId,
-                cvType: 'journey'
-              })
-            });
+            if (state.cvType === 'master') {
+              const convertRes = await fetch(`/api/cvs/${state.cvId}/convert-to-journey`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ jobId })
+              });
+              if (convertRes.ok) {
+                const convertData = await convertRes.json().catch(() => ({}));
+                if (convertData?.data?.cv?.id) {
+                  nextJourneyCvId = convertData.data.cv.id;
+                  dispatch({ type: 'SET_CV_ID', payload: nextJourneyCvId });
+                }
+              }
+            } else {
+              const cvUpdateResponse = await fetch(`/api/cvs/${state.cvId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  journeyId: journeyId,
+                  cvType: 'journey'
+                })
+              });
 
-            if (!cvUpdateResponse.ok) {
-              console.warn('Failed to update CV with journeyId, but job was created');
+              if (!cvUpdateResponse.ok) {
+                console.warn('Failed to update CV with journeyId, but job was created');
+              }
             }
           } catch (cvError) {
             console.error('Error updating CV:', cvError);
@@ -1160,7 +1176,7 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         try {
           const params = new URLSearchParams(searchParams.toString());
           params.set('mode', 'journey');
-          if (state.cvId) params.set('cvId', state.cvId);
+          if (nextJourneyCvId) params.set('cvId', nextJourneyCvId);
           params.set('journeyId', journeyId);
           router.replace(`${pathname}?${params.toString()}`);
         } catch (urlError) {

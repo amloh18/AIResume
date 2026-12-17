@@ -8,7 +8,7 @@ import JobApplication from '@/models/JobApplication';
 import ApplicationJourney from '@/models/ApplicationJourney';
 import CoverLetter from '@/models/CoverLetter';
 import { createJourneyDocuments } from '@/lib/services/journeyDocumentService';
-import { acquirePlaywrightBrowser } from '@/lib/services/browserService';
+import { acquirePlaywrightBrowser, createStealthContext } from '@/lib/services/browserService';
 import { decryptToken } from '@/lib/auth/token-encryption';
 import type { ApplicationStep, ATSType } from '@/types/automation-schema';
 import { sanitizeJobApplicationSource } from '@/lib/jobs/jobApplicationSource';
@@ -373,6 +373,114 @@ async function resolveCoverLetterAttachment(
     );
     return null;
   }
+}
+
+/**
+ * Assemble complete candidate profile & PDF attachments for ATS form filling.
+ */
+async function assembleCandidateProfile(
+  userId: string,
+  applicationId: string,
+  context: ApplyJobContext,
+  jobApp: any,
+  screeningAnswers: any[]
+) {
+  const { mixedIdFilter } = await import('@/lib/utils/mixed-id');
+  const user = (await User.findById(userId).lean()) as any;
+  const primaryCvDoc: any =
+    (await CV.findOne(masterCVFilter({ userId: mixedIdFilter(userId) })).lean()) ||
+    (await CV.findOne({ userId: mixedIdFilter(userId) }).sort({ updatedAt: -1 }).lean());
+
+  const cvData = primaryCvDoc?.cvData || primaryCvDoc || {};
+  const basics = cvData?.basics || {};
+  const work = Array.isArray(cvData?.work)
+    ? cvData.work
+    : Array.isArray(cvData?.experience)
+      ? cvData.experience
+      : [];
+  const education = Array.isArray(cvData?.education) ? cvData.education : [];
+
+  const rawName =
+    user?.firstName && user?.lastName
+      ? `${user.firstName} ${user.lastName}`
+      : user?.name || basics?.name || '';
+  const nameParts = String(rawName).trim().split(/\s+/).filter(Boolean);
+  const firstName = user?.firstName || nameParts[0] || '';
+  const lastName = user?.lastName || nameParts.slice(1).join(' ') || '';
+  const fullName = String(rawName).trim() || `${firstName} ${lastName}`.trim();
+
+  const email = user?.stalwartEmail || user?.email || basics?.email || '';
+  const phone = user?.phone || basics?.phone || '';
+
+  const resume = await resolveResumeAttachment(applicationId, userId, jobApp);
+
+  let coverLetterText: string | undefined;
+  try {
+    let coverLetterId: string | undefined = jobApp?.coverLetterId ? String(jobApp.coverLetterId) : undefined;
+    if (!coverLetterId) {
+      const journey: any = await ApplicationJourney.findOne({
+        $or: [
+          { jobId: applicationId },
+          { jobId: mixedIdFilter(applicationId) },
+        ],
+        userId: mixedIdFilter(userId),
+      }).lean();
+      coverLetterId = journey?.coverLetterId ? String(journey.coverLetterId) : undefined;
+    }
+    if (coverLetterId) {
+      const cl: any = await CoverLetter.findById(coverLetterId).lean();
+      if (cl?.content || cl?.body) {
+        coverLetterText = String(cl.content || cl.body);
+      }
+    }
+  } catch {
+    // Non-critical
+  }
+
+  const linkedin =
+    basics?.profiles?.find((p: any) => /linkedin/i.test(p?.network || '') || /linkedin/i.test(p?.url || ''))?.url ||
+    user?.linkedin ||
+    basics?.url ||
+    '';
+  const portfolio =
+    basics?.profiles?.find((p: any) => /portfolio|github|website/i.test(p?.network || ''))?.url ||
+    user?.portfolio ||
+    basics?.url ||
+    linkedin;
+
+  const city = basics?.location?.city?.split(',')?.[0]?.trim() || user?.city || '';
+  const country = basics?.location?.countryCode || basics?.location?.country || user?.country || '';
+  const location = context.location || basics?.location?.city || user?.location || [city, country].filter(Boolean).join(', ');
+
+  const candidateData = {
+    firstName,
+    lastName,
+    fullName,
+    email,
+    phone,
+    linkedin,
+    portfolio,
+    location,
+    city,
+    country,
+    currentCompany: work[0]?.name || work[0]?.company || '',
+    jobTitle: work[0]?.position || work[0]?.title || basics?.label || context.title || '',
+    degree: education[0]?.studyType || education[0]?.degree || '',
+    school: education[0]?.institution || '',
+    workAuthorization: user?.workAuthorization !== 'unauthorized',
+    visaSponsorship: Boolean(user?.visaSponsorship),
+    salaryExpectation: user?.salaryPreference || 'Negotiable',
+    noticePeriod: user?.naukriIntegration?.preferences?.noticePeriodDays
+      ? `${user.naukriIntegration.preferences.noticePeriodDays} days`
+      : 'Immediately',
+    yearsOfExperience: UnifiedApplyService['calculateExperienceYears'](work),
+    resumePdf: resume?.buffer,
+    resumeFileName: resume?.fileName,
+    coverLetterText,
+    screeningAnswers,
+  };
+
+  return { candidateData, resume, fullName };
 }
 
 export interface ApplyJobContext {
@@ -1150,9 +1258,7 @@ export class UnifiedApplyService {
         // Browser isolation: one context per application, whether the browser is remote (VPS CDP) or
         // local. `acquirePlaywrightBrowser()` never launches a browser inside a production container.
         browser = (await acquirePlaywrightBrowser()).browser;
-        ctx = await browser.newContext({
-          userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        });
+        ctx = await createStealthContext(browser);
         page = await ctx.newPage();
 
         // Navigate to the URL that actually serves the form. Company-hosted embeds must be rewritten
@@ -1193,31 +1299,18 @@ export class UnifiedApplyService {
           fields: detection.fields,
         });
 
-        // Fill fields with candidate data
-        const user = await User.findById(userId).lean() as any;
-        const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
-
-        // The tailored CV as a PDF, so the form is submitted with a resume attached.
-        const resume = await resolveResumeAttachment(jobApp._id.toString(), userId, jobApp);
-
-        // The tailored cover letter, when the journey has one. Resolves to null for jobs that never
-        // needed a letter, which must not block submission.
-        const coverLetter = await resolveCoverLetterAttachment(
-          jobApp._id.toString(),
+        // Assemble candidate profile & attachments
+        const { candidateData, resume, fullName } = await assembleCandidateProfile(
           userId,
-          user?.firstName && user?.lastName
-            ? `${user.firstName} ${user.lastName}`
-            : primaryCv?.basics?.name,
+          jobApp._id.toString(),
+          context,
+          jobApp,
+          screeningAnswers
         );
+        const coverLetter = await resolveCoverLetterAttachment(jobApp._id.toString(), userId, fullName);
 
         const fillResult = await fillGreenhouseFields(page, detection.fields, {
-          firstName: user?.firstName || primaryCv?.basics?.name?.split(' ')[0] || '',
-          lastName: user?.lastName || primaryCv?.basics?.name?.split(' ').slice(1).join(' ') || '',
-          email: user?.stalwartEmail || user?.email || primaryCv?.basics?.email || '',
-          phone: user?.phone || primaryCv?.basics?.phone || '',
-          linkedin: primaryCv?.basics?.url || '',
-          resumePdf: resume?.buffer,
-          resumeFileName: resume?.fileName,
+          ...candidateData,
           coverLetterPdf: coverLetter?.buffer,
           coverLetterFileName: coverLetter?.fileName,
         });
@@ -1266,14 +1359,22 @@ export class UnifiedApplyService {
         const submissionResult = await submitGreenhouseForm(page);
 
         if (submissionResult.hasCAPTCHA) {
+          const isSecurityCheck =
+            submissionResult.error?.includes('security verification') ||
+            submissionResult.error?.includes('security code');
           return {
             success: true,
             atsType: 'greenhouse',
             applicationId: jobApp._id.toString(),
             status: 'action_required',
-            message: `CAPTCHA detected during submission on Greenhouse. Manual completion required.`,
+            message:
+              submissionResult.error ||
+              `CAPTCHA detected during submission on Greenhouse. Manual completion required.`,
+            operatorDetail: submissionResult.error,
             screeningAnswers,
-            nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
+            nextStep: isSecurityCheck
+              ? 'Check your email for the Greenhouse security code to finalize submission'
+              : `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
           };
         }
 
@@ -1286,6 +1387,8 @@ export class UnifiedApplyService {
             status: 'applied',
             message: `Successfully submitted to ${context.title} at ${context.company} via Greenhouse${submissionResult.confirmationId ? ` (ID: ${submissionResult.confirmationId})` : ''}`,
             screeningAnswers,
+            confirmationId: submissionResult.confirmationId,
+            confirmationUrl: submissionResult.confirmationUrl,
           };
         }
 
@@ -1295,7 +1398,10 @@ export class UnifiedApplyService {
           atsType: 'greenhouse',
           applicationId: jobApp._id.toString(),
           status: 'action_required',
-          message: `Application form filled on Greenhouse but submission could not be verified. Please review and submit manually.`,
+          message:
+            submissionResult.error ||
+            `Application form filled on Greenhouse but submission could not be verified. Please review and submit manually.`,
+          operatorDetail: submissionResult.error,
           screeningAnswers,
           nextStep: `Review and submit at ${context.jobUrl}`,
         };
@@ -1329,9 +1435,7 @@ export class UnifiedApplyService {
 
       try {
         browser = (await acquirePlaywrightBrowser()).browser;
-        ctx = await browser.newContext({
-          userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        });
+        ctx = await createStealthContext(browser);
         page = await ctx.newPage();
 
         await page.goto(context.jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -1366,29 +1470,17 @@ export class UnifiedApplyService {
           fields: detection.fields,
         });
 
-        const user = await User.findById(userId).lean() as any;
-        const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
-
-        // The tailored CV as a PDF, so the form is submitted with a resume attached.
-        const resume = await resolveResumeAttachment(jobApp._id.toString(), userId, jobApp);
-
-        // The tailored cover letter, when the journey has one. Resolves to null for jobs that never
-        // needed a letter, which must not block submission.
-        const coverLetter = await resolveCoverLetterAttachment(
-          jobApp._id.toString(),
+        const { candidateData, fullName } = await assembleCandidateProfile(
           userId,
-          user?.firstName && user?.lastName
-            ? `${user.firstName} ${user.lastName}`
-            : primaryCv?.basics?.name,
+          jobApp._id.toString(),
+          context,
+          jobApp,
+          screeningAnswers
         );
+        const coverLetter = await resolveCoverLetterAttachment(jobApp._id.toString(), userId, fullName);
 
         const fillResult = await fillLeverFields(page, detection.fields, {
-          fullName: user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : primaryCv?.basics?.name || '',
-          email: user?.stalwartEmail || user?.email || primaryCv?.basics?.email || '',
-          phone: user?.phone || primaryCv?.basics?.phone || '',
-          linkedin: primaryCv?.basics?.url || '',
-          resumePdf: resume?.buffer,
-          resumeFileName: resume?.fileName,
+          ...candidateData,
           coverLetterPdf: coverLetter?.buffer,
           coverLetterFileName: coverLetter?.fileName,
         });
@@ -1466,9 +1558,7 @@ export class UnifiedApplyService {
 
       try {
         browser = (await acquirePlaywrightBrowser()).browser;
-        ctx = await browser.newContext({
-          userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        });
+        ctx = await createStealthContext(browser);
         page = await ctx.newPage();
 
         await page.goto(context.jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -1503,29 +1593,17 @@ export class UnifiedApplyService {
           fields: detection.fields,
         });
 
-        const user = await User.findById(userId).lean() as any;
-        const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
-
-        // The tailored CV as a PDF, so the form is submitted with a resume attached.
-        const resume = await resolveResumeAttachment(jobApp._id.toString(), userId, jobApp);
-
-        // The tailored cover letter, when the journey has one. Resolves to null for jobs that never
-        // needed a letter, which must not block submission.
-        const coverLetter = await resolveCoverLetterAttachment(
-          jobApp._id.toString(),
+        const { candidateData, fullName } = await assembleCandidateProfile(
           userId,
-          user?.firstName && user?.lastName
-            ? `${user.firstName} ${user.lastName}`
-            : primaryCv?.basics?.name,
+          jobApp._id.toString(),
+          context,
+          jobApp,
+          screeningAnswers
         );
+        const coverLetter = await resolveCoverLetterAttachment(jobApp._id.toString(), userId, fullName);
 
         const fillResult = await fillAshbyFields(page, detection.fields, {
-          fullName: user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : primaryCv?.basics?.name || '',
-          email: user?.stalwartEmail || user?.email || primaryCv?.basics?.email || '',
-          phone: user?.phone || primaryCv?.basics?.phone || '',
-          linkedin: primaryCv?.basics?.url || '',
-          resumePdf: resume?.buffer,
-          resumeFileName: resume?.fileName,
+          ...candidateData,
           coverLetterPdf: coverLetter?.buffer,
           coverLetterFileName: coverLetter?.fileName,
         });
@@ -1603,9 +1681,7 @@ export class UnifiedApplyService {
 
       try {
         browser = (await acquirePlaywrightBrowser()).browser;
-        ctx = await browser.newContext({
-          userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        });
+        ctx = await createStealthContext(browser);
         page = await ctx.newPage();
 
         await page.goto(context.jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -1640,28 +1716,17 @@ export class UnifiedApplyService {
           fields: detection.fields,
         });
 
-        const user = await User.findById(userId).lean() as any;
-        const primaryCv: any = await CV.findOne(masterCVFilter({ userId })).lean();
-
-        // The tailored CV as a PDF, so the form is submitted with a resume attached.
-        const resume = await resolveResumeAttachment(jobApp._id.toString(), userId, jobApp);
-
-        // The tailored cover letter, when the journey has one. Resolves to null for jobs that never
-        // needed a letter, which must not block submission.
-        const coverLetter = await resolveCoverLetterAttachment(
-          jobApp._id.toString(),
+        const { candidateData, fullName } = await assembleCandidateProfile(
           userId,
-          user?.firstName && user?.lastName
-            ? `${user.firstName} ${user.lastName}`
-            : primaryCv?.basics?.name,
+          jobApp._id.toString(),
+          context,
+          jobApp,
+          screeningAnswers
         );
+        const coverLetter = await resolveCoverLetterAttachment(jobApp._id.toString(), userId, fullName);
 
         const fillResult = await fillWorkableFields(page, detection.fields, {
-          fullName: user?.firstName && user?.lastName ? `${user.firstName} ${user.lastName}` : primaryCv?.basics?.name || '',
-          email: user?.stalwartEmail || user?.email || primaryCv?.basics?.email || '',
-          phone: user?.phone || primaryCv?.basics?.phone || '',
-          resumePdf: resume?.buffer,
-          resumeFileName: resume?.fileName,
+          ...candidateData,
           coverLetterPdf: coverLetter?.buffer,
           coverLetterFileName: coverLetter?.fileName,
         });

@@ -490,11 +490,11 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
         if (response.ok) {
           const data = await response.json();
           setProviderHealth({
-            activeProvider: data.activeProvider || 'razorpay',
+            activeProvider: data.activeProvider || 'stripe',
             healthy: data.health?.[data.activeProvider] ?? true,
           });
         } else {
-          setProviderHealth({ activeProvider: 'razorpay', healthy: true });
+          setProviderHealth({ activeProvider: 'stripe', healthy: true });
         }
       } catch (error: any) {
         if (error.name === 'AbortError') {
@@ -502,7 +502,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
         } else {
           console.error('Error checking payment provider:', error);
         }
-        setProviderHealth({ activeProvider: 'razorpay', healthy: true });
+        setProviderHealth({ activeProvider: 'stripe', healthy: true });
       } finally {
         setProviderHealthLoading(false);
       }
@@ -815,9 +815,11 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
             return;
           }
 
-          // Redirect to Stripe/Razorpay checkout
+          // Redirect to Stripe/Cashfree/Razorpay checkout
           if (data.url || data.redirect_url) {
             window.location.href = data.url || data.redirect_url;
+          } else {
+            throw new Error(data.error || 'Payment gateway did not return a checkout URL');
           }
 
         } else {

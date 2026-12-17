@@ -389,8 +389,14 @@ class SubscriptionService {
       }
 
       const PricingPlan = await getAdminPricingPlan();
-      const plan = await PricingPlan.findOne({ key: planKey, status: 'active' });
+      let plan = await PricingPlan.findOne({ key: planKey, status: 'active' });
       if (!plan) {
+        // Fallback to any matching plan record or canonical key so webhook activation
+        // never fails if the PricingPlan collection hasn't been seeded yet.
+        plan = await PricingPlan.findOne({ key: planKey });
+      }
+      const validFallbackKeys = ['starter_monthly', 'starter_yearly', 'focused_monthly', 'focused_quarterly', 'focused_yearly'];
+      if (!plan && !validFallbackKeys.includes(planKey)) {
         return { success: false, error: 'Plan not found' };
       }
 

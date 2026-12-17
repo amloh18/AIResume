@@ -2698,8 +2698,17 @@ export default function ResumeEnhancerContainer({
 
       const result = await response.json().catch(() => ({}));
 
-      // Handle 409 Conflict when Profile CV already exists
-      if (response.status === 409 && result.existingMasterCVId) {
+      // Handle 409 Conflict when Profile CV already exists:
+      // Only update the existing Profile CV if the user is explicitly in edit-master mode
+      // AND has non-empty CV data; never silently overwrite a populated Profile CV from create/standalone.
+      const hasNonEmptyContent = Boolean(
+        state.cvData?.basics?.name?.trim() ||
+          state.cvData?.basics?.email?.trim() ||
+          (Array.isArray(state.cvData?.work) && state.cvData.work.length > 0) ||
+          (Array.isArray((state.cvData as any)?.experience) && (state.cvData as any).experience.length > 0) ||
+          (Array.isArray(state.cvData?.education) && state.cvData.education.length > 0)
+      );
+      if (response.status === 409 && result.existingMasterCVId && mode === 'edit-master' && hasNonEmptyContent) {
         console.log('🔄 Layer 1 Defense: Profile CV already exists, retrying as PUT with ID:', result.existingMasterCVId);
         
         // Update state with the found ID
@@ -2969,8 +2978,22 @@ export default function ResumeEnhancerContainer({
         }
       }
 
-      // Handle 409 Conflict when Profile CV already exists
-      if (response.status === 409 && result.existingMasterCVId && apiMethod === 'POST') {
+      // Handle 409 Conflict when Profile CV already exists:
+      // Only update the existing Profile CV if explicitly editing the master CV with real content.
+      const hasNonEmptySaveContent = Boolean(
+        state.cvData?.basics?.name?.trim() ||
+          state.cvData?.basics?.email?.trim() ||
+          (Array.isArray(state.cvData?.work) && state.cvData.work.length > 0) ||
+          (Array.isArray((state.cvData as any)?.experience) && (state.cvData as any).experience.length > 0) ||
+          (Array.isArray(state.cvData?.education) && state.cvData.education.length > 0)
+      );
+      if (
+        response.status === 409 &&
+        result.existingMasterCVId &&
+        apiMethod === 'POST' &&
+        mode === 'edit-master' &&
+        hasNonEmptySaveContent
+      ) {
         console.log('🔄 Layer 1 Defense: Profile CV already exists, retrying as PUT with ID:', result.existingMasterCVId);
         
         // Update state with the found ID

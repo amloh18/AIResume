@@ -159,6 +159,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
   const [isJobDescriptionExpanded, setIsJobDescriptionExpanded] = useState(false);
   const [showEmailTemplate, setShowEmailTemplate] = useState(false);
   const [cvData, setCvData] = useState<any>(null);
+  const [masterCvData, setMasterCvData] = useState<any>(null);
   const [loadingCV, setLoadingCV] = useState(false);
   const [trackerGenerationPreview, setTrackerGenerationPreview] = useState<TrackerCreatedStagePreview | null>(null);
   const [showCreatedStageModal, setShowCreatedStageModal] = useState(false);
@@ -558,23 +559,27 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
 
     setLoadingCV(true);
     try {
-      // First try to get CV from journey if cvId provided
-      let targetCvId = cvId || (job as any).cvId;
-
-      // If no cvId from journey, try to get profile CV
-      if (!targetCvId) {
+      // Always fetch the user's real Profile/Master CV so TailoringIssuesPanel
+      // and fallback previews reflect the actual Profile CV (never a blank journey doc).
+      let resolvedMasterId: string | null = null;
+      try {
         const masterCVResponse = await authenticatedFetchWithUserId('/api/cvs/master', user.id);
         const masterCVResult = await masterCVResponse.json();
         if (masterCVResult.success && masterCVResult.data?.masterCV) {
-          targetCvId = masterCVResult.data.masterCV._id || masterCVResult.data.masterCV.id;
-          if (targetCvId) {
-            setFallbackMasterCvId(targetCvId);
+          resolvedMasterId = masterCVResult.data.masterCV._id || masterCVResult.data.masterCV.id || null;
+          setFallbackMasterCvId(resolvedMasterId);
+          if (masterCVResult.data.masterCV.cvData) {
+            setMasterCvData(masterCVResult.data.masterCV.cvData);
           }
         }
+      } catch (masterErr) {
+        console.warn('⚠️ Failed to fetch Profile CV:', masterErr);
       }
 
+      // First try to get CV from journey if cvId provided
+      const targetCvId = cvId || (job as any).cvId || resolvedMasterId;
+
       if (targetCvId) {
-        setFallbackMasterCvId(targetCvId);
         const cvResponse = await authenticatedFetchWithUserId(`/api/cvs/${targetCvId}`, user.id);
         const cvResult = await cvResponse.json();
         if (cvResult.success && cvResult.data?.cv) {
@@ -585,20 +590,6 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
       }
     } catch (error) {
       console.error('❌ Error loading CV data:', error);
-      // Try to get profile CV as fallback
-      try {
-        const masterCVResponse = await authenticatedFetchWithUserId('/api/cvs/master', user.id);
-        const masterCVResult = await masterCVResponse.json();
-        if (masterCVResult.success && masterCVResult.data?.masterCV) {
-          const masterId = masterCVResult.data.masterCV._id || masterCVResult.data.masterCV.id;
-          if (masterId) setFallbackMasterCvId(masterId);
-          if (masterCVResult.data.masterCV.cvData) {
-            setCvData(masterCVResult.data.masterCV.cvData);
-          }
-        }
-      } catch (fallbackError) {
-        console.error('❌ Error loading profile CV:', fallbackError);
-      }
     } finally {
       setLoadingCV(false);
     }
@@ -1559,11 +1550,66 @@ ${userName}`
     surfaces behave identically. `dismiss` also opens the posting (the user
     asked to apply manually, give them the page to do it on).
   */
+  const handleCopyProfileCvFallback = useCallback(async (journeyIdToCopy: string) => {
+    if (!journeyIdToCopy || isCreatingJourney) return;
+    setIsCreatingJourney(true);
+    try {
+      const res = await authenticatedFetch('/api/journey-documents/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ journeyId: journeyIdToCopy, copyProfileFallback: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to copy Profile CV');
+      }
+      toast.success('Copied your Profile CV and created a cover letter draft!');
+      await loadJourneysForJob();
+      await onRefresh?.();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to copy Profile CV');
+    } finally {
+      setIsCreatingJourney(false);
+    }
+  }, [isCreatingJourney, onRefresh]);
+
+  const handleRetryJourneyDocuments = useCallback(async (journeyIdToRetry: string) => {
+    if (!journeyIdToRetry || isCreatingJourney) return;
+    setIsCreatingJourney(true);
+    try {
+      const res = await authenticatedFetch('/api/journey-documents/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ journeyId: journeyIdToRetry }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.needsProfileCopyConfirmation) {
+        toast.error(data.error || 'AI tailoring failed again. You can copy your Profile CV instead.');
+      } else if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to regenerate documents');
+      } else {
+        toast.success('Tailored documents created!');
+      }
+      await loadJourneysForJob();
+      await onRefresh?.();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to retry document generation');
+    } finally {
+      setIsCreatingJourney(false);
+    }
+  }, [isCreatingJourney, onRefresh]);
+
   const handleAutomationAction = useCallback(async (actionId: BadgeActionId) => {
     if (isAutomationAction) return;
 
     const applicationId = (job as any)._id || (job as any).id;
     if (!applicationId) return;
+
+    // Open the job posting synchronously during the click event so popup blockers never block it.
+    if (actionId === 'dismiss') {
+      const url = (job as any).jobUrl || (job as any).applyUrl || (job as any).sourceUrl;
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    }
 
     if (actionId === 'enter_code') {
       const code = window.prompt(
@@ -1615,10 +1661,6 @@ ${userName}`
       */
       window.dispatchEvent(new CustomEvent('jobUpdated', { detail: { jobId: applicationId } }));
       onRefresh?.();
-      if (actionId === 'dismiss') {
-        const url = (job as any).jobUrl || (job as any).applyUrl || (job as any).sourceUrl;
-        if (url) window.open(url, '_blank', 'noopener,noreferrer');
-      }
     } catch (err: any) {
       toast.error(err?.message || 'Request failed');
       onRefresh?.();
@@ -2738,6 +2780,52 @@ ${userName}`
         };
       }
 
+      if (generationState?.status === 'failed' && primaryJourney?.id) {
+        const canOfferCopy = generationState?.nextAction === 'copy_profile_cv';
+        return {
+          badgeText: canOfferCopy ? 'Tailoring Failed' : 'Generation Failed',
+          badgeClasses: 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40',
+          toneClasses: 'border-amber-200/80 bg-gradient-to-b from-amber-50/30 to-white dark:border-amber-500/20 dark:from-amber-950/20 dark:to-[#131810]',
+          title: canOfferCopy ? 'AI Tailoring Failed — Copy Profile CV?' : 'Document Generation Failed',
+          description:
+            generationState.summary ||
+            'AI failed to tailor your CV for this job. Would you like to copy your Profile CV as-is instead, or retry AI tailoring?',
+          primaryAction: canOfferCopy
+            ? {
+                label: 'Copy Profile CV',
+                icon: FileCheck,
+                onClick: () => void handleCopyProfileCvFallback(primaryJourney.id),
+                disabled: isCreatingJourney,
+                loading: isCreatingJourney,
+                loadingLabel: 'Copying…',
+              }
+            : {
+                label: 'Retry AI Tailoring',
+                icon: RefreshCw,
+                onClick: () => void handleRetryJourneyDocuments(primaryJourney.id),
+                disabled: isCreatingJourney,
+                loading: isCreatingJourney,
+                loadingLabel: 'Retrying…',
+              },
+          secondaryActions: [
+            ...(canOfferCopy
+              ? [
+                  {
+                    label: 'Retry AI Tailoring',
+                    icon: RefreshCw,
+                    onClick: () => void handleRetryJourneyDocuments(primaryJourney.id),
+                  },
+                ]
+              : []),
+            {
+              label: 'View Job Details',
+              icon: Briefcase,
+              onClick: () => setActiveTab('details'),
+            },
+          ],
+        };
+      }
+
       return {
         badgeText: 'Documents In Progress',
         badgeClasses: 'bg-purple-100 text-purple-800 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800/40',
@@ -3674,6 +3762,7 @@ ${userName}`
                                 <LiveProgressBar
                                   progress={activeProgress}
                                   variant="full"
+                                  jobUrl={job.jobUrl || (job as any).applyUrl || (job as any).sourceUrl}
                                   onAction={(actionId) =>
                                     void handleAutomationAction(actionId as BadgeActionId)
                                   }
@@ -3858,8 +3947,8 @@ ${userName}`
                         not this application's position. */}
                     <TailoringIssuesPanel
                       job={job}
-                      masterCv={cvData || undefined}
-                      isLoading={loadingCV && !cvData}
+                      masterCv={masterCvData || cvData || undefined}
+                      isLoading={loadingCV && !masterCvData && !cvData}
                     />
 
                     {/* History and reference material, folded away: pace, activity,

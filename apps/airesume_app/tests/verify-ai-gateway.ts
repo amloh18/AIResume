@@ -55,7 +55,15 @@ interface RecordedRequest {
 const requests: RecordedRequest[] = [];
 
 /** What the mock gateway should do on the next /v1/chat/completions call. */
-let gatewayMode: 'ok' | 'parts' | 'stream' | 'fail' | 'empty' = 'ok';
+let gatewayMode:
+  | 'ok'
+  | 'parts'
+  | 'stream'
+  | 'stream-error'
+  | 'fail'
+  | 'empty'
+  | 'bridge-error-200'
+  | 'operational-200' = 'ok';
 /** Local model behaviour. */
 let localMode: 'ok' | 'json' | 'truncated' | 'fail' | 'down' = 'ok';
 /** Gemini behaviour. */
@@ -114,10 +122,22 @@ const server = http.createServer((req, res) => {
         res.end();
         return;
       }
+      if (gatewayMode === 'stream-error') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        res.write('data: {"choices":[{"delta":{"role":"assistant","content":""}}]}\n\n');
+        res.write('data: {"error":{"message":"agy crashed","type":"bridge_error"}}\n\n');
+        res.write('data: [DONE]\n\n');
+        res.end();
+        return;
+      }
       const content =
         gatewayMode === 'parts'
           ? [{ type: 'text', text: 'part one ' }, { type: 'text', text: 'part two' }]
-          : '{"message":"gateway reply"}';
+          : gatewayMode === 'bridge-error-200'
+            ? '[Antigravity Error: quota exceeded]'
+            : gatewayMode === 'operational-200'
+              ? 'I am operational.'
+              : '{"message":"gateway reply"}';
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ model: 'gemini-4-hydrogen-medium', choices: [{ message: { content } }] }));
       return;
@@ -223,6 +243,7 @@ async function main() {
   // ── Gateway model translation ────────────────────────────────────────────
   await invariant('gateway ids pass through unchanged', () => {
     assert.equal(gateway.resolveGatewayModel('gemini-4-hydrogen-high'), 'gemini-4-hydrogen-high');
+    assert.equal(gateway.resolveGatewayModel('gemini-4-hydrogen-xhigh'), 'gemini-4-hydrogen-xhigh');
     assert.equal(gateway.resolveGatewayModel('opencode-free'), 'opencode-free');
   });
 
@@ -304,6 +325,31 @@ async function main() {
     await assert.rejects(
       () => gateway.gatewayChat({ messages: [{ role: 'user', content: 'x' }] }),
       /empty completion/
+    );
+  });
+
+  await invariant('HTTP 200 bridge error strings are rejected', async () => {
+    gatewayMode = 'bridge-error-200';
+    await assert.rejects(
+      () => gateway.gatewayChat({ messages: [{ role: 'user', content: 'x' }] }),
+      /bridge error/
+    );
+    gatewayMode = 'operational-200';
+    await assert.rejects(
+      () => gateway.gatewayChat({ messages: [{ role: 'user', content: 'x' }] }),
+      /I am operational\./
+    );
+  });
+
+  await invariant('SSE stream errors throw instead of silently completing', async () => {
+    gatewayMode = 'stream-error';
+    await assert.rejects(
+      async () => {
+        for await (const _chunk of gateway.gatewayChatStream({ messages: [{ role: 'user', content: 'x' }] })) {
+          // consume stream
+        }
+      },
+      /Gateway stream error: agy crashed/
     );
   });
 

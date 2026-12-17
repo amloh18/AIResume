@@ -648,6 +648,11 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
       return;
     }
 
+    if (actionId === 'dismiss') {
+      const url = job.jobUrl || job.applyUrl || job.sourceUrl;
+      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
     const busy =
       actionId === 'approve' ? 'Approving submission…'
       : actionId === 'retry' ? 'Retrying submission…'
@@ -670,10 +675,6 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
       toast.success(`${data.message || 'Done'}${eta}`, { id: toastId });
       window.dispatchEvent(new CustomEvent('jobUpdated', { detail: { jobId } }));
       loadData();
-      if (actionId === 'dismiss') {
-        const url = job.jobUrl || job.applyUrl || job.sourceUrl;
-        if (url) window.open(url, '_blank', 'noopener,noreferrer');
-      }
     } catch (err: any) {
       toast.error(err?.message || 'Request failed', { id: toastId });
       loadData();

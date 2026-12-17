@@ -10,7 +10,21 @@ export async function POST(request: NextRequest) {
     const rawBody = await request.text();
     const signature = request.headers.get('stripe-signature') || '';
 
-    if (!process.env.STRIPE_WEBHOOK_SECRET) {
+    await getConnection();
+
+    // Allow webhook secret from PaymentProviderSettings (Admin Panel) or env var
+    let hasWebhookSecret = Boolean(process.env.STRIPE_WEBHOOK_SECRET);
+    if (!hasWebhookSecret) {
+      try {
+        const PaymentProviderSettings = (await import('@/models/PaymentProviderSettings')).default;
+        const settings = (await PaymentProviderSettings.findOne().lean()) as any;
+        hasWebhookSecret = Boolean(settings?.stripe?.webhookSecret);
+      } catch {
+        // Ignore DB lookup error
+      }
+    }
+
+    if (!hasWebhookSecret) {
       console.error('[Stripe Webhook] STRIPE_WEBHOOK_SECRET is missing');
       return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 500 });
     }
@@ -21,8 +35,6 @@ export async function POST(request: NextRequest) {
       console.error('[Stripe Webhook] Invalid signature');
       return NextResponse.json({ error: 'Invalid signature' }, { status: 400 });
     }
-
-    await getConnection();
 
     // 2. Deduplicate by Stripe event ID (unique compound index enforced)
     const existingLog = await WebhookLog.findOne({
@@ -39,19 +51,23 @@ export async function POST(request: NextRequest) {
     console.log(`[Stripe Webhook] Processing: ${event.type} (${event.id})`);
     const result = await stripeProvider.handleWebhookEvent(event);
 
-    // 4. Log the webhook result
+    // 4. Log the webhook result (truncate errorMessage to stay within schema limit)
     await WebhookLog.create({
       provider: 'stripe',
       eventType: event.type,
       externalId: event.id,
       status: result.handled ? 'processed' : 'failed',
       payload: event.data,
-      errorMessage: result.error,
+      errorMessage: result.error ? String(result.error).slice(0, 950) : undefined,
       processedAt: new Date(),
     });
 
     if (!result.handled && result.error) {
       console.error(`[Stripe Webhook] Failed to handle ${event.type}: ${result.error}`);
+      return NextResponse.json(
+        { received: true, handled: false, error: result.error },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({

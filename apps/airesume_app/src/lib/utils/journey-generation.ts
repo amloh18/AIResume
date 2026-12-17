@@ -9,6 +9,7 @@ export type JourneyGenerationAction =
   | 'wait'
   | 'review'
   | 'retry'
+  | 'copy_profile_cv'
   | 'upgrade'
   | 'edit_manually'
   | 'contact_support';
@@ -20,6 +21,7 @@ export type JourneyGenerationReasonCode =
   | 'master_cv_missing'
   | 'fallback_created'
   | 'documents_ready'
+  | 'tailoring_failed_offer_profile_copy'
   | 'service_failure'
   | 'retrying'
   | 'queued';
@@ -28,7 +30,13 @@ export interface JourneyGenerationEntitlement {
   mode: JourneyGenerationMode;
   reasonCode: Exclude<
     JourneyGenerationReasonCode,
-    'master_cv_missing' | 'fallback_created' | 'documents_ready' | 'service_failure' | 'retrying' | 'queued'
+    | 'master_cv_missing'
+    | 'fallback_created'
+    | 'documents_ready'
+    | 'tailoring_failed_offer_profile_copy'
+    | 'service_failure'
+    | 'retrying'
+    | 'queued'
   >;
   isTailoredEligible: boolean;
   planKey: string;
@@ -302,11 +310,31 @@ export function createFailedGenerationState(
   errorMessage: string,
   options?: {
     fallbackCreated?: boolean;
+    canOfferProfileCopy?: boolean;
     cvCreated?: boolean;
     coverLetterCreated?: boolean;
   }
 ): JourneyGenerationState {
   const fallbackCreated = Boolean(options?.fallbackCreated);
+  const canOfferProfileCopy = Boolean(options?.canOfferProfileCopy);
+
+  if (canOfferProfileCopy && !fallbackCreated) {
+    return buildState(entitlement, {
+      status: 'failed',
+      reasonCode: 'tailoring_failed_offer_profile_copy',
+      title: 'AI tailoring could not complete',
+      summary: 'AI failed to tailor your CV for this role. Would you like to copy your Profile CV as-is, or retry AI tailoring?',
+      supportMessage: 'You can copy your Profile CV directly into this application or retry AI tailoring.',
+      nextAction: 'copy_profile_cv',
+      nextActionLabel: 'Copy Profile CV',
+      fallbackCreated: false,
+      failureMessage: errorMessage,
+      documents: {
+        cv: options?.cvCreated ? 'created' : 'failed',
+        coverLetter: options?.coverLetterCreated ? 'created' : 'failed'
+      }
+    });
+  }
 
   return buildState(entitlement, {
     status: 'failed',

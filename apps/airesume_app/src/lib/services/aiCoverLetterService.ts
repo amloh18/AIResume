@@ -198,15 +198,35 @@ function extractJsonFromResponse(content: string): any {
 }
 
 function formatLegacyBody(structuredData: any): string {
-    if (!structuredData?.sections) return '';
+    if (!structuredData) return '';
+    if (typeof structuredData.body === 'string' && structuredData.body.trim()) {
+        return structuredData.body.trim();
+    }
+    if (typeof structuredData.content === 'string' && structuredData.content.trim()) {
+        return structuredData.content.trim();
+    }
+    if (!structuredData.sections || typeof structuredData.sections !== 'object') return '';
     const sections = structuredData.sections;
-    const parts = [];
+    const orderedKeys = ['introduction', 'experience_bridge_1', 'experience_bridge_2', 'motivation', 'closing'];
+    const parts: string[] = [];
 
-    if (sections.introduction?.text) parts.push(sections.introduction.text);
-    if (sections.experience_bridge_1?.text) parts.push(sections.experience_bridge_1.text);
-    if (sections.experience_bridge_2?.text) parts.push(sections.experience_bridge_2.text);
-    if (sections.motivation?.text) parts.push(sections.motivation.text);
-    if (sections.closing?.text) parts.push(sections.closing.text);
+    for (const key of orderedKeys) {
+        const entry = sections[key];
+        const text = typeof entry === 'string' ? entry : entry?.text;
+        if (typeof text === 'string' && text.trim()) {
+            parts.push(text.trim());
+        }
+    }
+
+    // Fallback: include any other section values if the model renamed keys
+    if (parts.length === 0) {
+        for (const entry of Object.values(sections)) {
+            const text = typeof entry === 'string' ? entry : (entry as any)?.text;
+            if (typeof text === 'string' && text.trim()) {
+                parts.push(text.trim());
+            }
+        }
+    }
 
     return parts.join('\n\n');
 }

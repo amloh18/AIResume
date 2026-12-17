@@ -196,6 +196,7 @@ export async function POST(request: NextRequest) {
       styling: masterCV.styling,
       metadata: {
         ...masterCV.metadata,
+        isMaster: false,
         lastModified: new Date(),
         createdFrom: masterCV._id,
         viewCount: 0,

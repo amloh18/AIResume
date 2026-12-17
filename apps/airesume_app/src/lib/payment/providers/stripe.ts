@@ -21,19 +21,41 @@ import {
   type Region,
 } from '@/lib/billing/stripe-price-map';
 
+let cachedStripeKey: string | null = null;
 let stripeInstance: Stripe | null = null;
 
-function getStripeInstance(): Stripe | null {
-  const secretKey = process.env.STRIPE_SECRET_KEY;
+async function getStripeCredentials(): Promise<{ secretKey: string | null; webhookSecret: string | null }> {
+  let dbSecretKey: string | null = null;
+  let dbWebhookSecret: string | null = null;
+  try {
+    const { getConnection } = await import('@/lib/database');
+    await getConnection();
+    const PaymentProviderSettings = (await import('@/models/PaymentProviderSettings')).default;
+    const settings = (await PaymentProviderSettings.findOne().lean()) as any;
+    dbSecretKey = settings?.stripe?.secretKey || null;
+    dbWebhookSecret = settings?.stripe?.webhookSecret || null;
+  } catch {
+    // Non-fatal — fall back to env vars
+  }
+
+  return {
+    secretKey: dbSecretKey || process.env.STRIPE_SECRET_KEY || null,
+    webhookSecret: dbWebhookSecret || process.env.STRIPE_WEBHOOK_SECRET || null,
+  };
+}
+
+async function getStripeInstance(): Promise<Stripe | null> {
+  const { secretKey } = await getStripeCredentials();
   if (!secretKey) {
     console.error('[Stripe] STRIPE_SECRET_KEY is missing');
     return null;
   }
 
-  if (!stripeInstance) {
+  if (!stripeInstance || cachedStripeKey !== secretKey) {
     stripeInstance = new Stripe(secretKey, {
       apiVersion: '2024-12-18.acacia' as any,
     });
+    cachedStripeKey = secretKey;
   }
 
   return stripeInstance;
@@ -43,7 +65,7 @@ export class StripeProvider implements IPaymentProvider {
   readonly name = 'stripe' as const;
 
   async createCheckoutSession(params: CheckoutSessionParams): Promise<CheckoutSessionResult> {
-    const stripe = getStripeInstance();
+    const stripe = await getStripeInstance();
     if (!stripe) {
       return { success: false, error: 'Stripe is not configured' };
     }
@@ -55,6 +77,8 @@ export class StripeProvider implements IPaymentProvider {
         return { success: false, error: `Unknown plan: ${params.planKey}` };
       }
 
+      const canonicalPlanKey = `${plan.plan}_${plan.interval}`;
+
       // Detect region from metadata or default to ROW
       const region = (params.metadata?.region as Region) || detectRegion(params.metadata?.billingCountry);
 
@@ -65,50 +89,62 @@ export class StripeProvider implements IPaymentProvider {
       }
 
       // Find or create Stripe customer
-      let customerId: string;
-      const existingCustomer = await stripe.customers.list({ email: params.userEmail, limit: 1 });
-      if (existingCustomer.data.length > 0) {
-        customerId = existingCustomer.data[0].id;
-        await stripe.customers.update(customerId, {
-          metadata: { userId: params.userId },
-        });
-      } else {
-        const customer = await stripe.customers.create({
-          email: params.userEmail,
-          name: params.userName,
-          metadata: { userId: params.userId },
-        });
-        customerId = customer.id;
+      let customerId: string | undefined;
+      if (params.userEmail) {
+        const existingCustomer = await stripe.customers.list({ email: params.userEmail, limit: 1 });
+        if (existingCustomer.data.length > 0) {
+          customerId = existingCustomer.data[0].id;
+          await stripe.customers.update(customerId, {
+            metadata: { userId: params.userId },
+          });
+        } else {
+          const customer = await stripe.customers.create({
+            email: params.userEmail,
+            name: params.userName,
+            metadata: { userId: params.userId },
+          });
+          customerId = customer.id;
+        }
       }
+
+      const fallbackOrigin = process.env.NEXTAUTH_URL || 'https://buildairesume.com';
+      const resolvedSuccessUrl = params.successUrl || `${fallbackOrigin}/dashboard?tab=billing&success=true&session_id={CHECKOUT_SESSION_ID}`;
+      const resolvedCancelUrl = params.cancelUrl || `${fallbackOrigin}/dashboard?tab=billing&cancelled=true`;
 
       // Build checkout session params
       const sessionParams: Stripe.Checkout.SessionCreateParams = {
-        customer: customerId,
+        ...(customerId ? { customer: customerId } : { customer_email: params.userEmail }),
         mode: 'subscription',
         line_items: [{ price: priceEntry.priceId, quantity: 1 }],
-        success_url: params.successUrl || `${process.env.NEXTAUTH_URL || 'https://resume.morigrid.com'}/dashboard?tab=billing&success=true`,
-        cancel_url: params.cancelUrl || `${process.env.NEXTAUTH_URL || 'https://resume.morigrid.com'}/dashboard?tab=billing&cancelled=true`,
+        success_url: resolvedSuccessUrl,
+        cancel_url: resolvedCancelUrl,
+        client_reference_id: params.userId,
         metadata: {
           userId: params.userId,
-          planKey: plan.plan,
+          planKey: canonicalPlanKey,
+          planTier: plan.plan,
           billingInterval: plan.interval,
           region,
           applicationVersion: 'airesume-v1',
         },
       };
 
-      // Apply launch trial for qualifying Starter monthly subscriptions
+      // Apply launch trial for qualifying Starter monthly subscriptions (Stripe requires trial_end > now + 48h)
       if (qualifiesForLaunchTrial(plan.plan, plan.interval)) {
-        sessionParams.subscription_data = {
-          trial_end: getLaunchTrialEndTimestamp(),
-          metadata: {
-            userId: params.userId,
-            planKey: plan.plan,
-            billingInterval: plan.interval,
-            region,
-            launchTrial: 'true',
-          },
-        };
+        const trialEndTs = getLaunchTrialEndTimestamp();
+        if (trialEndTs > Math.floor(Date.now() / 1000) + 48 * 3600) {
+          sessionParams.subscription_data = {
+            trial_end: trialEndTs,
+            metadata: {
+              userId: params.userId,
+              planKey: canonicalPlanKey,
+              planTier: plan.plan,
+              billingInterval: plan.interval,
+              region,
+              launchTrial: 'true',
+            },
+          };
+        }
       }
 
       // Apply coupon if provided
@@ -126,7 +162,20 @@ export class StripeProvider implements IPaymentProvider {
         }
       }
 
-      const session = await stripe.checkout.sessions.create(sessionParams);
+      let session: Stripe.Checkout.Session;
+      try {
+        session = await stripe.checkout.sessions.create(sessionParams);
+      } catch (sessionError: any) {
+        // If existing Stripe customer has an active/prior subscription in a different currency,
+        // retry letting Stripe create a fresh customer for the new currency via customer_email.
+        if (customerId && /currency|combine currencies/i.test(sessionError?.message || '') && params.userEmail) {
+          delete sessionParams.customer;
+          sessionParams.customer_email = params.userEmail;
+          session = await stripe.checkout.sessions.create(sessionParams);
+        } else {
+          throw sessionError;
+        }
+      }
 
       return {
         success: true,
@@ -140,8 +189,8 @@ export class StripeProvider implements IPaymentProvider {
   }
 
   async verifyWebhookEvent(rawBody: string, signature: string): Promise<WebhookEvent | null> {
-    const stripe = getStripeInstance();
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    const stripe = await getStripeInstance();
+    const { webhookSecret } = await getStripeCredentials();
     if (!stripe || !webhookSecret) return null;
 
     try {
@@ -161,7 +210,7 @@ export class StripeProvider implements IPaymentProvider {
   }
 
   async handleWebhookEvent(event: WebhookEvent): Promise<WebhookResult> {
-    const stripe = getStripeInstance();
+    const stripe = await getStripeInstance();
     if (!stripe) return { handled: false, error: 'Stripe not configured' };
 
     try {
@@ -221,84 +270,170 @@ export class StripeProvider implements IPaymentProvider {
 
   // ─── Checkout Handlers ────────────────────────────────────────────────────
 
+  /**
+   * Retrieve and verify a Checkout Session directly from Stripe (used on return-URL
+   * verification so users are activated immediately even if the webhook is delayed).
+   */
+  async verifyCheckoutSession(sessionId: string, expectedUserId?: string): Promise<WebhookResult> {
+    const stripe = await getStripeInstance();
+    if (!stripe) return { handled: false, error: 'Stripe is not configured' };
+
+    try {
+      const session = await stripe.checkout.sessions.retrieve(sessionId, {
+        expand: ['line_items', 'subscription'],
+      });
+      if (!session) {
+        return { handled: false, error: 'Checkout session not found' };
+      }
+
+      const sessionUserId = session.metadata?.userId || session.client_reference_id;
+      if (expectedUserId && sessionUserId && String(sessionUserId) !== String(expectedUserId)) {
+        return { handled: false, error: 'Session does not belong to the authenticated user' };
+      }
+
+      if (session.payment_status !== 'paid' && session.payment_status !== 'no_payment_required' && session.status !== 'complete') {
+        return { handled: false, error: `Checkout session payment not completed (status=${session.payment_status})` };
+      }
+
+      return await this.handleCheckoutCompleted(session);
+    } catch (error: any) {
+      return { handled: false, error: error.message };
+    }
+  }
+
   private async handleCheckoutCompleted(session: any): Promise<WebhookResult> {
     const { getConnection } = await import('@/lib/database');
     await getConnection();
 
-    const userId = session.metadata?.userId;
-    const planKey = session.metadata?.planKey;
-    const billingInterval = session.metadata?.billingInterval || 'monthly';
+    const stripe = await getStripeInstance();
+    const userId = session.metadata?.userId || session.client_reference_id;
+    let rawPlanKey: string = session.metadata?.planKey || '';
+    let billingInterval: string = session.metadata?.billingInterval || 'monthly';
     const region = session.metadata?.region || 'ROW';
 
-    if (!userId || !planKey) {
+    // Normalize bare plan tier ('focused'/'starter') into canonical planKey ('focused_monthly', etc.)
+    if (rawPlanKey && !rawPlanKey.includes('_')) {
+      rawPlanKey = `${rawPlanKey}_${billingInterval}`;
+    }
+
+    // Fallback: resolve planKey & interval from Stripe price ID if metadata was incomplete
+    if (!rawPlanKey || !rawPlanKey.includes('_')) {
+      try {
+        const lineItems = session.line_items?.data
+          ? session.line_items.data
+          : stripe
+            ? (await stripe.checkout.sessions.listLineItems(session.id, { limit: 1 })).data
+            : [];
+        const priceId = lineItems?.[0]?.price?.id;
+        if (priceId) {
+          const { resolvePriceToPlan } = await import('@/lib/billing/stripe-price-map');
+          const resolved = resolvePriceToPlan(priceId);
+          if (resolved) {
+            rawPlanKey = `${resolved.plan}_${resolved.interval}`;
+            billingInterval = resolved.interval;
+          }
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    if (!userId || !rawPlanKey) {
       return { handled: false, error: 'Missing metadata (userId, planKey)' };
     }
 
-    // Determine if this is a launch trial
-    const isLaunchTrial = session.metadata?.launchTrial === 'true' || !!session.subscription_data?.trial_end;
+    const subscriptionObj =
+      session.subscription && typeof session.subscription === 'object'
+        ? session.subscription
+        : session.subscription && stripe
+          ? await stripe.subscriptions.retrieve(String(session.subscription)).catch(() => null)
+          : null;
+    const subscriptionId =
+      typeof session.subscription === 'string'
+        ? session.subscription
+        : session.subscription?.id;
+    const customerId =
+      typeof session.customer === 'string' ? session.customer : session.customer?.id;
 
-    // Activate subscription
+    // Idempotency guard: if this checkout session already created an invoice, avoid duplicate writes
+    const Invoice = (await import('@/models/Invoice')).default;
+    const existingInvoice = await Invoice.findOne({ 'metadata.stripeSessionId': session.id }).lean();
+    if (existingInvoice) {
+      return {
+        handled: true,
+        action: 'already_activated',
+        subscriptionId,
+        planKey: rawPlanKey,
+      };
+    }
+
+    const isLaunchTrial =
+      session.metadata?.launchTrial === 'true' || subscriptionObj?.status === 'trialing';
+
     const subscriptionService = (await import('@/lib/services/subscriptionService')).default;
-
-    // Derive price from session (do NOT trust client)
     const amountTotal = (session.amount_total || 0) / 100;
 
     const result = await subscriptionService.activateProPlan(
       userId,
-      planKey as any,
-      billingInterval,
+      rawPlanKey as any,
+      billingInterval as any,
       `stripe_${session.id}`,
       region,
       session.currency?.toUpperCase() || 'USD',
       amountTotal,
-      session.subscription || undefined,
-      session.customer || undefined,
+      subscriptionId || undefined,
+      customerId || undefined,
       'stripe'
     );
 
-    if (result.success) {
-      // Store Stripe customer ID on user
-      const User = (await import('@/models/User')).default;
-      await User.findByIdAndUpdate(userId, {
-        'subscription.provider': 'stripe',
-        'subscription.providerSubscriptionId': session.subscription || undefined,
-        'subscription.providerCustomerId': session.customer || undefined,
-      });
-
-      // If launch trial, set trial dates
-      if (isLaunchTrial && session.subscription_data?.trial_end) {
-        const trialEnd = new Date(session.subscription_data.trial_end * 1000);
-        await User.findByIdAndUpdate(userId, {
-          'subscription.trialStart': new Date(),
-          'subscription.trialEnd': trialEnd,
-        });
-      }
-
-      // Create invoice record
-      const Invoice = (await import('@/models/Invoice')).default;
-      await Invoice.create({
-        userId,
-        amount: amountTotal,
-        currency: session.currency?.toUpperCase() || 'USD',
-        status: isLaunchTrial ? 'pending' : 'paid',
-        paymentMethod: 'stripe',
-        description: `Subscription: ${planKey}${isLaunchTrial ? ' (Launch Trial)' : ''}`,
-        metadata: {
-          stripeSessionId: session.id,
-          stripeCustomerId: session.customer,
-          stripeSubscriptionId: session.subscription,
-          planKey,
-          region,
-          launchTrial: String(isLaunchTrial),
-        },
-      });
+    if (!result.success) {
+      return {
+        handled: false,
+        error: result.error || `Failed to activate plan ${rawPlanKey}`,
+      };
     }
+
+    const User = (await import('@/models/User')).default;
+    const userPatch: Record<string, any> = {
+      'subscription.provider': 'stripe',
+      'subscription.providerSubscriptionId': subscriptionId || undefined,
+      'subscription.providerCustomerId': customerId || undefined,
+    };
+
+    if (subscriptionObj?.trial_start && subscriptionObj?.trial_end) {
+      userPatch['subscription.trialStart'] = new Date(subscriptionObj.trial_start * 1000);
+      userPatch['subscription.trialEnd'] = new Date(subscriptionObj.trial_end * 1000);
+    }
+    if (subscriptionObj?.current_period_start && subscriptionObj?.current_period_end) {
+      userPatch['subscription.currentPeriodStart'] = new Date(subscriptionObj.current_period_start * 1000);
+      userPatch['subscription.currentPeriodEnd'] = new Date(subscriptionObj.current_period_end * 1000);
+    }
+
+    Object.keys(userPatch).forEach((k) => userPatch[k] === undefined && delete userPatch[k]);
+    await User.findByIdAndUpdate(userId, { $set: userPatch });
+
+    await Invoice.create({
+      userId,
+      amount: amountTotal,
+      currency: session.currency?.toUpperCase() || 'USD',
+      status: isLaunchTrial ? 'pending' : 'paid',
+      paymentMethod: 'stripe',
+      description: `Subscription: ${rawPlanKey}${isLaunchTrial ? ' (Launch Trial)' : ''}`,
+      metadata: {
+        stripeSessionId: session.id,
+        stripeCustomerId: customerId,
+        stripeSubscriptionId: subscriptionId,
+        planKey: rawPlanKey,
+        region,
+        launchTrial: String(isLaunchTrial),
+      },
+    });
 
     return {
       handled: true,
       action: isLaunchTrial ? 'subscription_activated_trial' : 'subscription_activated',
-      subscriptionId: session.subscription,
-      planKey,
+      subscriptionId,
+      planKey: rawPlanKey,
     };
   }
 
@@ -442,7 +577,7 @@ export class StripeProvider implements IPaymentProvider {
   private async handleInvoicePaid(invoice: any): Promise<WebhookResult> {
     if (invoice.subscription) {
       const User = (await import('@/models/User')).default;
-      const stripeInstance = getStripeInstance();
+      const stripeInstance = await getStripeInstance();
 
       // Fetch the latest subscription state from Stripe to get updated billing period
       const periodUpdate: Record<string, any> = { 'subscription.status': 'active' };
@@ -527,7 +662,7 @@ export class StripeProvider implements IPaymentProvider {
   // ─── Portal ───────────────────────────────────────────────────────────────
 
   async createPortalSession(customerId: string, returnUrl: string): Promise<CreatePortalResult> {
-    const stripe = getStripeInstance();
+    const stripe = await getStripeInstance();
     if (!stripe) return { success: false, error: 'Stripe not configured' };
 
     try {
@@ -544,7 +679,7 @@ export class StripeProvider implements IPaymentProvider {
   }
 
   async getSubscription(subscriptionId: string): Promise<SubscriptionInfo | null> {
-    const stripe = getStripeInstance();
+    const stripe = await getStripeInstance();
     if (!stripe) return null;
 
     try {
@@ -564,7 +699,7 @@ export class StripeProvider implements IPaymentProvider {
   }
 
   async cancelSubscription(subscriptionId: string, atPeriodEnd = true): Promise<boolean> {
-    const stripe = getStripeInstance();
+    const stripe = await getStripeInstance();
     if (!stripe) return false;
 
     try {
@@ -579,7 +714,7 @@ export class StripeProvider implements IPaymentProvider {
   }
 
   async isHealthy(): Promise<boolean> {
-    const stripe = getStripeInstance();
+    const stripe = await getStripeInstance();
     if (!stripe) return false;
 
     try {

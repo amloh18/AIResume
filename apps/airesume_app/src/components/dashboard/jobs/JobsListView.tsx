@@ -392,6 +392,7 @@ const JobsListView: React.FC<JobsListViewProps> = ({
                               <LiveProgressBar
                                 progress={live}
                                 variant="minimal"
+                                jobUrl={job.jobUrl || (job as any).applyUrl || (job as any).sourceUrl}
                                 onAction={(actionId) => onAutomationAction?.(job, actionId)}
                               />
                             </div>

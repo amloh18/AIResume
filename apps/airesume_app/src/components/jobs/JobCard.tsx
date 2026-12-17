@@ -388,7 +388,11 @@ export function JobCard({
         {/* Live Status: the current step + a progress bar, from the server */}
         {progress ? (
           <div className="mt-auto pt-3 border-t border-black/8 dark:border-white/5">
-            <LiveProgressBar progress={progress} variant="compact" />
+            <LiveProgressBar
+              progress={progress}
+              variant="compact"
+              jobUrl={(job as any).applyUrl || (job as any).jobUrl || (job as any).sourceUrl}
+            />
           </div>
         ) : liveStatus ? (
           /*

@@ -239,7 +239,7 @@ export interface CVJourney {
     title: string;
     summary: string;
     supportMessage: string;
-    nextAction: 'wait' | 'review' | 'retry' | 'upgrade' | 'edit_manually' | 'contact_support';
+    nextAction: 'wait' | 'review' | 'retry' | 'copy_profile_cv' | 'upgrade' | 'edit_manually' | 'contact_support';
     nextActionLabel: string;
     isTailoredEligible: boolean;
     aiCreditsRemaining?: number;

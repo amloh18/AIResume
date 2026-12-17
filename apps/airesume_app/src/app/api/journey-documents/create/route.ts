@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     const userId = session.user.id;
 
     const body = await request.json();
-    const { journeyId } = body;
+    const { journeyId, copyProfileFallback } = body;
 
     if (!journeyId) {
       return NextResponse.json(
@@ -120,7 +120,9 @@ export async function POST(request: NextRequest) {
     const mongoUserId = journey.userId?.toString() || userId;
 
     // Use the service function to create documents
-    const result = await createJourneyDocuments(journeyId, mongoUserId);
+    const result = await createJourneyDocuments(journeyId, mongoUserId, {
+      allowProfileCopyFallback: Boolean(copyProfileFallback),
+    });
 
     if (result.success) {
       return NextResponse.json({
@@ -129,13 +131,25 @@ export async function POST(request: NextRequest) {
         data: {
           cvId: result.cvId,
           coverLetterId: result.coverLetterId
-        }
+        },
+        generationState: result.generationState
       });
+    } else if (result.needsProfileCopyConfirmation) {
+      return NextResponse.json(
+        {
+          success: false,
+          needsProfileCopyConfirmation: true,
+          error: result.error || 'AI tailoring failed. Would you like to copy your Profile CV instead?',
+          generationState: result.generationState,
+        },
+        { status: 200 }
+      );
     } else {
       return NextResponse.json(
         { 
           success: false, 
-          error: result.error || 'Failed to create documents'
+          error: result.error || 'Failed to create documents',
+          generationState: result.generationState
         },
         { status: 500 }
       );

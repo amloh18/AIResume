@@ -75,7 +75,7 @@ interface Journey {
     title: string;
     summary: string;
     supportMessage: string;
-    nextAction: 'wait' | 'review' | 'retry' | 'upgrade' | 'edit_manually' | 'contact_support';
+    nextAction: 'wait' | 'review' | 'retry' | 'copy_profile_cv' | 'upgrade' | 'edit_manually' | 'contact_support';
     nextActionLabel: string;
     isTailoredEligible: boolean;
     aiCreditsRemaining?: number;
@@ -235,12 +235,49 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
     ? `${generationState.mode === 'tailored' ? 'Tailored' : 'Fallback'} ${generationState.status.replace('_', ' ')}`
     : null;
 
+  const handleCopyProfileFallback = async () => {
+    if (isRetryingDocuments) return;
+
+    setIsRetryingDocuments(true);
+    try {
+      const response = await fetch('/api/journey-documents/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ journeyId: journey.id, copyProfileFallback: true })
+      });
+
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result.success) {
+        toast.success('Copied your Profile CV and created cover letter draft!');
+        onUpdateJourney?.(journey.id, {
+          status: 'ready',
+          cvId: result?.data?.cvId,
+          coverLetterId: result?.data?.coverLetterId,
+          generationState: result?.generationState
+        });
+        if (onRefresh) {
+          setTimeout(() => onRefresh(), 500);
+        }
+      } else {
+        toast.error(result?.error || 'Failed to copy Profile CV');
+      }
+    } catch (error) {
+      console.error('❌ JourneyTimelineCard - Error copying Profile CV:', error);
+      toast.error('Failed to copy Profile CV');
+    } finally {
+      setIsRetryingDocuments(false);
+    }
+  };
+
   const handleGenerationAction = () => {
     if (!generationState) {
       return;
     }
 
     switch (generationState.nextAction) {
+      case 'copy_profile_cv':
+        void handleCopyProfileFallback();
+        return;
       case 'retry':
         handleRetryDocuments();
         return;
@@ -2459,23 +2496,38 @@ const JourneyTimelineCard: React.FC<JourneyTimelineCardProps> = ({
                     </div>
 
                     {generationState.nextAction !== 'wait' && (
-                      <motion.button
-                        onClick={handleGenerationAction}
-                        className="inline-flex items-center gap-2 rounded-lg border border-current/20 px-3 py-2 text-small font-medium transition-colors hover:bg-white/10"
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                      >
-                        {generationState.nextAction === 'retry' ? (
-                          <RefreshCw className="h-3 w-3" />
-                        ) : generationState.nextAction === 'upgrade' ? (
-                          <Sparkles className="h-3 w-3" />
-                        ) : generationState.nextAction === 'contact_support' ? (
-                          <Mail className="h-3 w-3" />
-                        ) : (
-                          <Eye className="h-3 w-3" />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <motion.button
+                          onClick={handleGenerationAction}
+                          disabled={isRetryingDocuments}
+                          className="inline-flex items-center gap-2 rounded-lg border border-current/20 px-3 py-2 text-small font-medium transition-colors hover:bg-white/10 disabled:opacity-50"
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.98 }}
+                        >
+                          {generationState.nextAction === 'retry' ? (
+                            <RefreshCw className="h-3 w-3" />
+                          ) : generationState.nextAction === 'upgrade' ? (
+                            <Sparkles className="h-3 w-3" />
+                          ) : generationState.nextAction === 'contact_support' ? (
+                            <Mail className="h-3 w-3" />
+                          ) : (
+                            <Eye className="h-3 w-3" />
+                          )}
+                          {generationState.nextActionLabel}
+                        </motion.button>
+                        {generationState.nextAction === 'copy_profile_cv' && (
+                          <motion.button
+                            onClick={handleRetryDocuments}
+                            disabled={isRetryingDocuments}
+                            className="inline-flex items-center gap-2 rounded-lg border border-current/20 px-3 py-2 text-small font-medium transition-colors hover:bg-white/10 disabled:opacity-50"
+                            whileHover={{ scale: 1.02 }}
+                            whileTap={{ scale: 0.98 }}
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            Retry AI Tailoring
+                          </motion.button>
                         )}
-                        {generationState.nextActionLabel}
-                      </motion.button>
+                      </div>
                     )}
                   </div>
                 </div>

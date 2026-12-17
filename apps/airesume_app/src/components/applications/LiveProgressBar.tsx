@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   CircleDashed,
   Clock,
+  ExternalLink,
   Loader2,
   X,
 } from 'lucide-react';
@@ -59,6 +60,8 @@ export interface LiveProgressBarProps {
   indeterminate?: boolean;
   /** Called when the user clicks the row's control, if it has one. */
   onAction?: (actionId: NonNullable<ApplicationProgress['action']>['id']) => void;
+  /** Optional employer posting URL so manual-apply CTAs can open it directly. */
+  jobUrl?: string;
   className?: string;
 }
 
@@ -182,6 +185,7 @@ export function LiveProgressBar({
   showSubsteps,
   indeterminate = false,
   onAction,
+  jobUrl,
   className = '',
 }: LiveProgressBarProps) {
   /*
@@ -204,6 +208,16 @@ export function LiveProgressBar({
 
   const counter = stepCounter(progress.substeps);
   const current = currentSubstep(progress.substeps);
+  const hasActionHandler = Boolean(onAction || (progress.action?.id === 'dismiss' && jobUrl));
+
+  const triggerAction = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!progress.action) return;
+    if (progress.action.id === 'dismiss' && jobUrl) {
+      window.open(jobUrl, '_blank', 'noopener,noreferrer');
+    }
+    onAction?.(progress.action.id);
+  };
 
   /*
     ── `minimal`: the dense-table shape ──────────────────────────────────────
@@ -240,17 +254,15 @@ export function LiveProgressBar({
           )}
         </div>
 
-        {progress.action && onAction && (
+        {progress.action && hasActionHandler && (
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onAction(progress.action!.id);
-            }}
-            className={`${chipTone(style.tone, 'sm')} font-bold hover:opacity-90 transition-opacity`}
+            onClick={triggerAction}
+            className={`${chipTone(style.tone, 'sm')} inline-flex items-center gap-1 font-bold hover:opacity-90 transition-opacity`}
             title={fullTitle}
           >
-            {progress.action.label}
+            <span>{progress.action.label}</span>
+            {progress.action.id === 'dismiss' && jobUrl && <ExternalLink className="w-2.5 h-2.5" />}
           </button>
         )}
       </div>
@@ -290,11 +302,24 @@ export function LiveProgressBar({
           </AnimatePresence>
         </div>
 
-        {!indeterminate && (
-          <span className="text-[11px] font-bold tabular-nums text-gray-500 dark:text-gray-400 shrink-0">
-            {Math.round(progress.percent)}%
-          </span>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {progress.action && hasActionHandler && (
+            <button
+              type="button"
+              onClick={triggerAction}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#013f2e] px-2.5 py-1 text-[10px] font-bold text-white shadow-sm hover:brightness-95 transition"
+              title={progress.detail ? `${progress.liveText} — ${progress.detail}` : progress.action.label}
+            >
+              <span>{progress.action.label}</span>
+              {progress.action.id === 'dismiss' && jobUrl && <ExternalLink className="w-2.5 h-2.5" />}
+            </button>
+          )}
+          {!indeterminate && (
+            <span className="text-[11px] font-bold tabular-nums text-gray-500 dark:text-gray-400 shrink-0">
+              {Math.round(progress.percent)}%
+            </span>
+          )}
+        </div>
       </div>
 
       {/* ── Progress bar ─────────────────────────────────────────────── */}
@@ -331,8 +356,8 @@ export function LiveProgressBar({
         )}
       </div>
 
-      {/* ── Context line: current step, or the control this row needs ─── */}
-      {(counter || progress.action) && (
+      {/* ── Context line: current step ─── */}
+      {counter && (
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0 text-[10px] text-gray-500 dark:text-gray-400">
             {counter && current && (
@@ -343,19 +368,6 @@ export function LiveProgressBar({
               </>
             )}
           </div>
-
-          {progress.action && onAction && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAction(progress.action!.id);
-              }}
-              className={`${chipTone(style.tone, 'sm')} font-bold hover:opacity-90 transition-opacity`}
-            >
-              {progress.action.label}
-            </button>
-          )}
         </div>
       )}
 

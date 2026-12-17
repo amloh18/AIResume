@@ -38,12 +38,83 @@ import {
 import { reportApplicationProgress } from '@/lib/applications/progress-reporter';
 import { masterCVFilter } from '@/lib/cv/master-cv';
 
+export interface CreateJourneyDocumentsOptions {
+  /**
+   * When true (explicitly confirmed by the user), fall back to copying the
+   * user's Profile CV & generating a deterministic cover letter draft if AI
+   * tailoring fails. When false/omitted, AI failure stops cleanly and asks the
+   * user whether they want to copy their Profile CV instead.
+   */
+  allowProfileCopyFallback?: boolean;
+}
+
 export interface CreateJourneyDocumentsResult {
   success: boolean;
   cvId: string | null;
   coverLetterId: string | null;
   error?: string;
+  needsProfileCopyConfirmation?: boolean;
   generationState?: any;
+}
+
+function hasUsableCvContent(cvData: any): boolean {
+  if (!cvData || typeof cvData !== 'object') return false;
+  const basics = cvData.basics || {};
+  const hasIdentity = Boolean(
+    (typeof basics.name === 'string' && basics.name.trim()) ||
+      (typeof basics.email === 'string' && basics.email.trim())
+  );
+  const hasHistory =
+    (Array.isArray(cvData.work) && cvData.work.length > 0) ||
+    (Array.isArray(cvData.experience) && cvData.experience.length > 0) ||
+    (Array.isArray(cvData.education) && cvData.education.length > 0) ||
+    (Array.isArray(cvData.projects) && cvData.projects.length > 0);
+  return hasIdentity || hasHistory;
+}
+
+function buildDeterministicCoverLetterBody(
+  cvData: any,
+  jobTitle: string,
+  company: string,
+  recipientName: string
+): string {
+  const workList = Array.isArray(cvData?.work)
+    ? cvData.work
+    : Array.isArray(cvData?.experience)
+      ? cvData.experience
+      : [];
+  const latestRole = workList[0];
+  const latestTitle = latestRole?.position || latestRole?.title || cvData?.basics?.label || '';
+  const latestCompany = latestRole?.name || latestRole?.company || '';
+  const skills = Array.isArray(cvData?.skills)
+    ? cvData.skills
+        .map((s: any) => (typeof s === 'string' ? s : s?.name || s?.title || ''))
+        .filter(Boolean)
+        .slice(0, 6)
+    : [];
+
+  const experienceSentence = latestTitle
+    ? latestCompany
+      ? `In my recent role as ${latestTitle} at ${latestCompany}, I built hands-on experience directly relevant to this position.`
+      : `In my recent work as ${latestTitle}, I built hands-on experience directly relevant to this position.`
+    : 'My background includes hands-on experience directly relevant to this position.';
+
+  const skillsSentence =
+    skills.length > 0
+      ? `Key areas I bring include ${skills.join(', ')}.`
+      : 'I bring strong execution, collaboration, and problem-solving skills to deliver measurable results.';
+
+  const summarySentence =
+    typeof cvData?.basics?.summary === 'string' && cvData.basics.summary.trim()
+      ? cvData.basics.summary.trim()
+      : '';
+
+  return [
+    `Dear ${recipientName},`,
+    `I am writing to express my interest in the ${jobTitle} position at ${company}.`,
+    [experienceSentence, skillsSentence, summarySentence].filter(Boolean).join(' '),
+    `Thank you for your time and consideration. I would welcome the opportunity to discuss how my experience can contribute to ${company}.`,
+  ].join('\n\n');
 }
 
 /**
@@ -121,8 +192,10 @@ function getTrackerCoverLetterGenerationReason(options: {
  */
 export async function createJourneyDocuments(
   journeyId: string,
-  userId: string
+  userId: string,
+  options?: CreateJourneyDocumentsOptions
 ): Promise<CreateJourneyDocumentsResult> {
+  const allowProfileCopyFallback = Boolean(options?.allowProfileCopyFallback);
   try {
     // Find the journey
     const journey = await ApplicationJourney.findById(journeyId);
@@ -448,7 +521,7 @@ export async function createJourneyDocuments(
                 tailoringMode,
                 refinementSeed
               );
-              if (tailoringResult) {
+              if (tailoringResult && hasUsableCvContent(tailoringResult.cvData)) {
                 duplicatedCvData = tailoringResult.cvData;
                 pinnedKeywords = tailoringResult.pinnedKeywords;
                 skippedKeywords = tailoringResult.skippedKeywords;
@@ -461,10 +534,40 @@ export async function createJourneyDocuments(
                 if (pinnedKeywords.length > 0) {
                   log.info(`📌 Pinned keywords: ${pinnedKeywords.join(', ')}`);
                 }
+              } else {
+                usedFallbackContent = true;
+                log.warn('⚠️ Journey Document Service - AI tailoring returned no usable tailored CV');
               }
             } catch (tailorError) {
-              log.error('⚠️ Journey Document Service - Failed to tailor CV content, using profile CV content:', tailorError as Error);
+              log.error('⚠️ Journey Document Service - Failed to tailor CV content:', tailorError as Error);
               usedFallbackContent = true;
+            }
+
+            if (!cvWasTailored && !allowProfileCopyFallback) {
+              const promptMessage =
+                'AI failed to tailor your CV for this job. Would you like to copy your Profile CV as-is instead, or retry AI tailoring?';
+              currentJourney.status = 'creation_failed';
+              currentJourney.generationState = createFailedGenerationState(
+                generationEntitlement,
+                promptMessage,
+                {
+                  fallbackCreated: false,
+                  canOfferProfileCopy: true,
+                  cvCreated: false,
+                  coverLetterCreated: false,
+                }
+              );
+              currentJourney.metadata.updatedAt = new Date();
+              await currentJourney.save();
+
+              return {
+                success: false,
+                cvId: null,
+                coverLetterId: null,
+                needsProfileCopyConfirmation: true,
+                error: promptMessage,
+                generationState: currentJourney.generationState,
+              };
             }
           } else {
             log.info('ℹ️ Journey Document Service - Creating non-tailored CV fallback from profile CV');
@@ -527,120 +630,119 @@ export async function createJourneyDocuments(
           // Note: Thumbnail will be generated when CV is opened in studio and exited
         }
       } else {
-        // EDGE CASE 5: No Profile CV - Fallback to standalone CV or create basic structure
+        // EDGE CASE 5: No Profile CV - Clone standalone CV if available (never mutate in-place)
         log.warn('⚠️ Journey Document Service - Profile CV not found, checking for standalone CVs...');
 
-        // Check for standalone CVs (most recently modified)
         const standaloneCVs = await CV.find({
           userId: new mongoose.Types.ObjectId(userId),
           cvType: 'standalone',
           journeyId: null
         }).sort({ updatedAt: -1 }).limit(1);
 
-        if (standaloneCVs.length > 0) {
-          // EDGE CASE 4: Multiple Standalone CVs - Use most recently modified
+        if (standaloneCVs.length > 0 && hasUsableCvContent(standaloneCVs[0].cvData)) {
           const standaloneCV = standaloneCVs[0];
-          log.info('✅ Journey Document Service - Using standalone CV as source:', { cvId: standaloneCV._id });
+          log.info('✅ Journey Document Service - Cloning standalone CV as source:', { cvId: standaloneCV._id });
 
-          // Link standalone CV to journey instead of creating new one
-          standaloneCV.cvType = 'journey';
-          standaloneCV.journeyId = currentJourney._id.toString();
-
-          // A standalone CV can carry a decorative layout the user picked for
-          // personal use. Once it becomes the document attached to a real
-          // application it must be ATS-parseable, so pin it the same way.
-          const standaloneTemplateResolution = resolveAtsSafeTemplateId(standaloneCV.templateId);
-          const templateChanged =
-            standaloneTemplateResolution.templateId !== standaloneCV.templateId;
-
-          if (templateChanged) {
-            const resolvedTemplate = getTemplateById(standaloneTemplateResolution.templateId);
-            standaloneCV.templateId = standaloneTemplateResolution.templateId;
-            standaloneCV.templateName = resolvedTemplate?.name || 'Modern Minimal';
-            standaloneCV.templateData = undefined;
-            log.info(
-              `📐 Journey Document Service - Pinned standalone CV to ATS-safe template ` +
-              `'${standaloneTemplateResolution.templateId}' (was '${standaloneTemplateResolution.pinnedFrom}')`
+          if (shouldTailorDocuments && !allowProfileCopyFallback) {
+            // Still ask before copying if tailoring isn't confirmed/possible, or attempt tailoring on clone
+            const tailoringResult = await tailorCVContent(
+              JSON.parse(JSON.stringify(standaloneCV.cvData)),
+              job,
+              tailoringMode,
+              generationContext?.reuseEvaluation?.refinementSeed || null
             );
+            if (!tailoringResult || !hasUsableCvContent(tailoringResult.cvData)) {
+              const promptMessage =
+                'AI failed to tailor your CV for this job. Would you like to copy your Profile CV as-is instead, or retry AI tailoring?';
+              currentJourney.status = 'creation_failed';
+              currentJourney.generationState = createFailedGenerationState(
+                generationEntitlement,
+                promptMessage,
+                {
+                  fallbackCreated: false,
+                  canOfferProfileCopy: true,
+                  cvCreated: false,
+                  coverLetterCreated: false,
+                }
+              );
+              currentJourney.metadata.updatedAt = new Date();
+              await currentJourney.save();
+
+              return {
+                success: false,
+                cvId: null,
+                coverLetterId: null,
+                needsProfileCopyConfirmation: true,
+                error: promptMessage,
+                generationState: currentJourney.generationState,
+              };
+            }
           }
 
-          standaloneCV.metadata = {
-            ...(standaloneCV.metadata || {}),
-            // A stale score from the standalone context must not survive a
-            // template change — the score is template-dependent.
-            ...(templateChanged ? stripInheritedScoreMetadata(standaloneCV.metadata) : {}),
-            templateAtsSafety: standaloneTemplateResolution.profile.safety,
-            templatePinnedFrom:
-              standaloneTemplateResolution.pinnedFrom ||
-              (standaloneCV.metadata as any)?.templatePinnedFrom,
-            atsScoreCap: standaloneTemplateResolution.profile.cap,
-          } as any;
+          const standaloneTemplateResolution = resolveAtsSafeTemplateId(standaloneCV.templateId);
+          const resolvedStandaloneTemplate = getTemplateById(standaloneTemplateResolution.templateId);
+          const clonedCvData = standaloneCV.cvData ? JSON.parse(JSON.stringify(standaloneCV.cvData)) : standaloneCV.cvData;
 
-          await standaloneCV.save();
-
-          cvId = standaloneCV._id.toString();
-          currentJourney.cvId = cvId;
-          await currentJourney.save();
-
-          log.info('✅ Journey Document Service - Standalone CV linked to journey:', { cvId });
-          usedFallbackContent = true;
-        } else {
-          // EDGE CASE 5: No source CV exists - Create basic CV structure
-          log.error('❌ Journey Document Service - No profile CV or standalone CV found');
-          log.error('❌ Journey Document Service - Creating basic CV structure as fallback');
-
-          const basicTemplateResolution = resolveAtsSafeTemplateId(null);
-          const basicTemplate = getTemplateById(basicTemplateResolution.templateId);
-          const cvTitle = `${currentJourney.company}_${currentJourney.jobTitle} | CV`;
-          const basicCV = new CV({
-            title: cvTitle,
-            cvData: {
-              basics: {
-                name: '',
-                label: '',
-                image: '',
-                email: '',
-                phone: '',
-                url: '',
-                summary: '',
-                location: { address: '', postalCode: '', city: '', countryCode: '', region: '' },
-                profiles: []
-              },
-              work: [],
-              volunteer: [],
-              education: [],
-              skills: [],
-              projects: [],
-              certificates: [],
-              languages: [],
-              awards: [],
-              publications: [],
-              interests: [],
-              references: []
-            },
+          const clonedStandaloneCV = new CV({
+            title: `${currentJourney.company}_${currentJourney.jobTitle} | CV`,
+            cvData: clonedCvData,
+            data: standaloneCV.data ? JSON.parse(JSON.stringify(standaloneCV.data)) : standaloneCV.data,
             status: 'draft',
             isMaster: false,
             journeyId: currentJourney._id.toString(),
             cvType: 'journey',
-            templateId: basicTemplateResolution.templateId,
-            templateName: basicTemplate?.name || 'Modern Minimal',
+            templateId: standaloneTemplateResolution.templateId,
+            templateName: resolvedStandaloneTemplate?.name || standaloneCV.templateName || 'Modern Minimal',
+            templateData: standaloneTemplateResolution.templateId === standaloneCV.templateId && standaloneCV.templateData
+              ? JSON.parse(JSON.stringify(standaloneCV.templateData))
+              : undefined,
+            styling: standaloneCV.styling ? JSON.parse(JSON.stringify(standaloneCV.styling)) : standaloneCV.styling,
             userId: new mongoose.Types.ObjectId(userId),
             metadata: {
+              ...stripInheritedScoreMetadata(standaloneCV.metadata),
               isMaster: false,
               createdVia: 'journey',
+              createdFrom: standaloneCV._id,
               lastModified: new Date(),
               viewCount: 0,
               downloadCount: 0,
-              fallbackCreation: true, // Flag to indicate this was a fallback creation
-              templateAtsSafety: basicTemplateResolution.profile.safety,
-              atsScoreCap: basicTemplateResolution.profile.cap,
+              generationMode: 'fallback',
+              templateAtsSafety: standaloneTemplateResolution.profile.safety,
+              templatePinnedFrom: standaloneTemplateResolution.pinnedFrom,
+              atsScoreCap: standaloneTemplateResolution.profile.cap,
             }
           });
 
-          const savedCV = await basicCV.save();
+          const savedCV = await clonedStandaloneCV.save();
           cvId = savedCV._id.toString();
+          currentJourney.cvId = cvId;
+          await currentJourney.save();
           usedFallbackContent = true;
-          log.info('⚠️ Journey Document Service - Basic CV structure created as fallback:', { cvId });
+        } else {
+          // Do NOT create an empty/blank CV skeleton — ask user to complete/create their Profile CV first.
+          log.error('❌ Journey Document Service - No usable Profile CV or standalone CV found');
+          const missingCvMessage = 'Your Profile CV is missing or empty. Please complete your Profile CV before generating job documents.';
+          currentJourney.status = 'creation_failed';
+          currentJourney.generationState = createFailedGenerationState(
+            generationEntitlement,
+            missingCvMessage,
+            {
+              fallbackCreated: false,
+              cvCreated: false,
+              coverLetterCreated: false,
+            }
+          );
+          currentJourney.generationState.reasonCode = 'master_cv_missing';
+          currentJourney.metadata.updatedAt = new Date();
+          await currentJourney.save();
+
+          return {
+            success: false,
+            cvId: null,
+            coverLetterId: null,
+            error: missingCvMessage,
+            generationState: currentJourney.generationState,
+          };
         }
       }
     }
@@ -772,22 +874,16 @@ export async function createJourneyDocuments(
         }
       }
 
-      if (!body) {
-        if (!shouldTailorDocuments) {
-          body = '';
-          log.info('✅ Journey Document Service - Using header-only cover letter fallback for non-tailored generation');
-        } else {
-          usedFallbackContent = true;
-          const recipientName = job?.contactDetails?.name || currentJourney.contactPerson || 'Hiring Manager';
-          body = `Dear ${recipientName},
-
-I am writing to express my interest in the ${currentJourney.jobTitle} position at ${currentJourney.company}. This version is based on my existing Profile CV and is intended as a solid starting point for this application.
-
-My background includes relevant experience and strengths that I can bring to the role, and I would welcome the opportunity to explain how that experience could support your team.
-
-Thank you for your time and consideration. I would welcome the opportunity to discuss my fit for the role.`;
-          log.info('✅ Journey Document Service - Using default cover letter body fallback');
-        }
+      if (!body || !body.trim()) {
+        usedFallbackContent = true;
+        const recipientName = job?.contactDetails?.name || currentJourney.contactPerson || 'Hiring Manager';
+        body = buildDeterministicCoverLetterBody(
+          cvDataWithAnalysis,
+          currentJourney.jobTitle,
+          currentJourney.company,
+          recipientName
+        );
+        log.info('✅ Journey Document Service - Built deterministic non-blank cover letter body fallback');
       }
 
       // Merge header, body, footer into content for schema validation

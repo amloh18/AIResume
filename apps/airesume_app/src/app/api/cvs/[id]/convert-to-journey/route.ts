@@ -9,6 +9,7 @@ import mongoose from 'mongoose';
 import { mixedIdFilter } from '@/lib/utils/mixed-id';
 import { callGeminiWithAllKeysFallback } from '@/lib/utils/gemini-api-fallback';
 import { checkForDuplicate } from '@/lib/jobs/deduplicate';
+import { isMasterCV } from '@/lib/cv/master-cv';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -99,7 +100,7 @@ export async function POST(
       // Check if it's linked to the same journey (idempotent operation)
       if (jobId && cv.journeyId.toString() === jobId) {
         const existingJourney = await ApplicationJourney.findOne({
-          jobId: finalJobId,
+          jobId: jobId,
           userId: new mongoose.Types.ObjectId(userId)
         });
         
@@ -288,34 +289,77 @@ export async function POST(
       // But since we're using create(), if it fails, it will throw and be caught
     }
 
-    // EDGE CASE 7: Retry mechanism for CV update with exponential backoff
-    let cvUpdateSuccess = false;
-    const maxRetries = 3;
-    const retryDelays = [1000, 2000, 4000]; // 1s, 2s, 4s
+    // CRITICAL: Never mutate the user's Profile/Master CV in place.
+    // Clone it into a new Journey CV document instead, preserving the original Profile CV.
+    let targetCv = cv;
+    let targetCvId = cvId;
 
-    for (let attempt = 0; attempt < maxRetries; attempt++) {
-      try {
-        // Update CV to journey type
-        cv.cvType = 'journey';
-        cv.journeyId = journey._id;
-        await cv.save();
-        
-        cvUpdateSuccess = true;
-        console.log('✅ CV converted to journey type');
-        break;
-      } catch (updateError) {
-        console.error(`⚠️ Convert-to-Journey API - CV update attempt ${attempt + 1} failed:`, updateError);
-        if (attempt < maxRetries - 1) {
-          await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
-        } else {
-          console.error('❌ Convert-to-Journey API - CV update failed after all retries');
-          throw new Error('Failed to update CV after multiple attempts. Please try again.');
+    if (isMasterCV(cv as any)) {
+      const clonedMetadata = cv.metadata ? { ...(cv.metadata as any) } : {};
+      delete clonedMetadata.isMaster;
+      delete clonedMetadata.atsScore;
+      delete clonedMetadata.atsScoreDate;
+      delete clonedMetadata.atsScoreHash;
+      delete clonedMetadata.atsScoreBreakdown;
+
+      const clonedCV = new CV({
+        title: `${job.company}_${job.jobTitle} | CV`,
+        cvData: cv.cvData ? JSON.parse(JSON.stringify(cv.cvData)) : cv.cvData,
+        data: cv.data ? JSON.parse(JSON.stringify(cv.data)) : cv.data,
+        status: 'draft',
+        isMaster: false,
+        cvType: 'journey',
+        journeyId: journey._id,
+        templateId: cv.templateId,
+        templateName: cv.templateName,
+        templateData: cv.templateData ? JSON.parse(JSON.stringify(cv.templateData)) : cv.templateData,
+        styling: cv.styling ? JSON.parse(JSON.stringify(cv.styling)) : cv.styling,
+        userId: new mongoose.Types.ObjectId(userId),
+        metadata: {
+          ...clonedMetadata,
+          isMaster: false,
+          createdVia: 'journey',
+          createdFrom: cv._id,
+          lastModified: new Date(),
+          viewCount: 0,
+          downloadCount: 0,
+        },
+      });
+      targetCv = await clonedCV.save();
+      targetCvId = targetCv._id.toString();
+      journey.cvId = targetCvId;
+      await journey.save();
+      console.log('✅ Profile CV cloned to new Journey CV (original Profile CV preserved):', targetCvId);
+    } else {
+      // EDGE CASE 7: Retry mechanism for CV update with exponential backoff
+      let cvUpdateSuccess = false;
+      const maxRetries = 3;
+      const retryDelays = [1000, 2000, 4000]; // 1s, 2s, 4s
+
+      for (let attempt = 0; attempt < maxRetries; attempt++) {
+        try {
+          // Update CV to journey type
+          cv.cvType = 'journey';
+          cv.journeyId = journey._id;
+          await cv.save();
+          
+          cvUpdateSuccess = true;
+          console.log('✅ CV converted to journey type');
+          break;
+        } catch (updateError) {
+          console.error(`⚠️ Convert-to-Journey API - CV update attempt ${attempt + 1} failed:`, updateError);
+          if (attempt < maxRetries - 1) {
+            await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+          } else {
+            console.error('❌ Convert-to-Journey API - CV update failed after all retries');
+            throw new Error('Failed to update CV after multiple attempts. Please try again.');
+          }
         }
       }
-    }
 
-    if (!cvUpdateSuccess) {
-      throw new Error('Failed to update CV');
+      if (!cvUpdateSuccess) {
+        throw new Error('Failed to update CV');
+      }
     }
 
     // AUTO-GENERATE COVER LETTER (Phase 7)
@@ -337,7 +381,7 @@ export async function POST(
         console.log('✅ Using existing cover letter:', coverLetterId);
       } else {
         // Generate cover letter body using AI
-        const cvData = cv.cvData;
+        const cvData = targetCv.cvData;
         const jobDescription = job.jobDescription || jobData?.description || '';
         
         if (cvData && jobDescription) {
@@ -354,7 +398,7 @@ export async function POST(
               userId: new mongoose.Types.ObjectId(userId),
               journeyId: journey._id,
               jobId: finalJobId,
-              cvId: cvId,
+              cvId: targetCvId,
               status: 'draft',
               header: {
                 senderName: cvData.basics?.name || '',
@@ -406,9 +450,9 @@ export async function POST(
       message: 'CV successfully converted to journey',
       data: {
         cv: {
-          id: cv._id.toString(),
-          cvType: cv.cvType,
-          journeyId: cv.journeyId?.toString()
+          id: targetCv._id.toString(),
+          cvType: targetCv.cvType,
+          journeyId: targetCv.journeyId?.toString()
         },
         journey: {
           id: journey._id.toString(),

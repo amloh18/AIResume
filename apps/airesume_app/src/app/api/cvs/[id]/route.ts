@@ -587,8 +587,56 @@ export async function PUT(
     const isCurrentlyMasterCV = isMasterCV(cv as any);
 
     // ENFORCE CV TYPE CONSISTENCY
-    // Never allow updating a Profile CV to 'standalone' (custom). Demotion only happens via /api/cvs/set-master.
-    if (isCurrentlyMasterCV && updateData.cvType !== 'journey') {
+    // A Profile (Master) CV must NEVER be mutated in-place into a Journey or
+    // Standalone CV, nor linked to a journeyId. Callers that want a job-specific
+    // CV must clone via POST /api/cvs/[id]/convert-to-journey or POST /api/cvs.
+    if (
+      isCurrentlyMasterCV &&
+      (updateData.cvType === 'journey' ||
+        updateData.cvType === 'standalone' ||
+        Boolean(updateData.journeyId))
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Cannot convert or overwrite Profile CV with a Journey CV. Please clone it into a new CV instead.',
+          isMasterProtected: true,
+        },
+        { status: 409 }
+      );
+    }
+
+    // Guard against accidentally wiping a populated Profile CV with an empty skeleton
+    if (isCurrentlyMasterCV && updateData.cvData && !body.allowEmptyMaster) {
+      const existingData = (cv.cvData || {}) as any;
+      const hadProfileContent = Boolean(
+        existingData?.basics?.name?.trim() ||
+          existingData?.basics?.email?.trim() ||
+          (Array.isArray(existingData?.work) && existingData.work.length > 0) ||
+          (Array.isArray(existingData?.experience) && existingData.experience.length > 0) ||
+          (Array.isArray(existingData?.education) && existingData.education.length > 0)
+      );
+      const nextData = updateData.cvData as any;
+      const incomingHasContent = Boolean(
+        nextData?.basics?.name?.trim() ||
+          nextData?.basics?.email?.trim() ||
+          (Array.isArray(nextData?.work) && nextData.work.length > 0) ||
+          (Array.isArray(nextData?.experience) && nextData.experience.length > 0) ||
+          (Array.isArray(nextData?.education) && nextData.education.length > 0)
+      );
+      if (hadProfileContent && !incomingHasContent) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Refusing to overwrite your populated Profile CV with empty CV data.',
+            isMasterProtected: true,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    if (isCurrentlyMasterCV) {
       updateData.cvType = 'master';
       updateData.journeyId = null;
       if (!updateData.metadata) {
@@ -751,17 +799,24 @@ export async function PUT(
     // Enforce the single-master invariant that the CV pre('save') hook normally
     // guarantees: CV.updateOne bypasses that hook, so explicitly demote any other
     // profile CV for this user when this update promotes a new one.
-    if (mongoUpdate.$set['metadata.isMaster'] === true || mongoUpdate.$set['metadata.isMaster'] === 'true') {
+    const nextIsMaster =
+      mongoUpdate.$set?.metadata?.isMaster === true ||
+      mongoUpdate.$set?.metadata?.isMaster === 'true' ||
+      mongoUpdate.$set?.isMaster === true;
+    if (nextIsMaster) {
       await CV.updateMany(
         {
           userId: new mongoose.Types.ObjectId(userId),
           _id: { $ne: cvId },
           $or: [
             { 'metadata.isMaster': true },
-            { 'metadata.isMaster': 'true' }
+            { 'metadata.isMaster': 'true' },
+            { isMaster: true },
+            { isMaster: 'true' },
+            { cvType: 'master' },
           ]
         },
-        { $set: { 'metadata.isMaster': false } }
+        { $set: { 'metadata.isMaster': false, isMaster: false, cvType: 'standalone' } }
       );
     }
 
