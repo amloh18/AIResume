@@ -10,12 +10,21 @@ export function mapExperienceLevelToSeniority(level?: string): string | null {
 
 export function isDeepEqual(a: any, b: any): boolean {
   if (a === b) return true;
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
   if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!isDeepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const keysA = Object.keys(a).filter((k) => a[k] !== undefined);
+  const keysB = Object.keys(b).filter((k) => b[k] !== undefined);
   if (keysA.length !== keysB.length) return false;
   for (const key of keysA) {
-    if (!keysB.includes(key)) return false;
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
     if (!isDeepEqual(a[key], b[key])) return false;
   }
   return true;

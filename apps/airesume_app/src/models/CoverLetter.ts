@@ -32,6 +32,8 @@ export interface ICoverLetter extends Document {
     seededData?: boolean;
     seededAtsScore?: number;
     structuredBody?: any; // JSON object: { header, sections: { introduction, experience_bridge_1, ... }, metadata }
+    templateType?: string;
+    design?: Record<string, any>;
   };
 }
 
@@ -165,6 +167,14 @@ const coverLetterSchema = new Schema<ICoverLetter>({
     structuredBody: {
       type: Schema.Types.Mixed, // Stores the JSON object: { header, sections: { introduction, experience_bridge_1, ... }, metadata }
       default: null
+    },
+    templateType: {
+      type: String,
+      trim: true
+    },
+    design: {
+      type: Schema.Types.Mixed,
+      default: undefined
     }
   }
 }, {

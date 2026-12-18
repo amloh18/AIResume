@@ -14,7 +14,9 @@ import GlobalSearchBar from '@/components/layout/GlobalSearchBar';
 import NotificationCenter from '@/components/notifications/NotificationCenter';
 import RecentAppliedJobsHeader from '@/components/layout/RecentAppliedJobsHeader';
 import MoriCopilotSidebar from '@/components/dashboard/MoriCopilotSidebar';
-import { MoriAssistantIcon } from '@/components/mori';
+import { MoriSidebarTriggerIcon } from '@/components/mori';
+import Logo from '@/components/ui/Logo';
+import Link from 'next/link';
 
 interface OptimizedDashboardLayoutProps {
   children?: React.ReactNode;
@@ -151,12 +153,19 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
         {/* Removed padding-left hacks since the sticky sidebar naturally pushes this flex-1 container */}
         <div className="flex flex-col flex-1 layout-stable relative z-0 transition-all duration-300 min-w-0">
           {/* Global Header — balanced 3-column grid keeps search centered over page content */}
-          <header className="w-full h-14 bg-white dark:bg-[#141810] grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-6 z-[60] sticky top-0 flex-shrink-0">
-            {/* Left: Mobile hamburger menu toggle (empty 1fr balancer on lg+) */}
-            <div className="flex items-center justify-self-start">
+          <header className="w-full h-14 bg-white dark:bg-[#141810] grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:px-6 z-[60] sticky top-0 flex-shrink-0">
+            {/* Left: Mobile Logo + Hamburger Menu Toggle (empty 1fr balancer on lg+) */}
+            <div className="flex items-center gap-2 justify-self-start">
+              <Link
+                href="/dashboard"
+                className="lg:hidden flex items-center flex-shrink-0"
+                aria-label="AIResume Home"
+              >
+                <Logo size="xs" className="[&_img]:!w-8 [&_img]:!h-8" />
+              </Link>
               <button
                 onClick={toggleSidebar}
-                className="lg:hidden p-1.5 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                className="lg:hidden w-8 h-8 rounded-lg bg-gray-100 dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:bg-gray-200/70 dark:hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
                 aria-label="Toggle menu"
               >
                 <svg className="w-4 h-4 text-gray-700 dark:text-gray-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -165,14 +174,15 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
               </button>
             </div>
 
-            {/* Center: Search Bar */}
-            <div className="flex justify-center justify-self-center min-w-0">
-              <GlobalSearchBar />
+            {/* Center: Desktop/Tablet Search Bar (hidden in mobile so search lives right before notifications) */}
+            <div className="hidden tablet:flex justify-center justify-self-center min-w-0">
+              <GlobalSearchBar mode="desktop" />
             </div>
 
-            {/* Right: Applied Jobs + Notifications + Mori AI */}
+            {/* Right: Applied Jobs + Mobile Search + Notifications + Mori AI */}
             <div className="flex items-center justify-end justify-self-end gap-2 sm:gap-3 flex-shrink-0">
               <RecentAppliedJobsHeader />
+              <GlobalSearchBar mode="mobile" />
               <NotificationCenter />
               <button
                 type="button"
@@ -187,7 +197,7 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
                     : 'bg-white dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 hover:text-emerald-600 dark:hover:text-[#36D39B]'
                 }`}
               >
-                <MoriAssistantIcon size={17} />
+                <MoriSidebarTriggerIcon size={17} />
               </button>
             </div>
           </header>

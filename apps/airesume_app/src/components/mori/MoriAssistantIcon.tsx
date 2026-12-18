@@ -48,3 +48,44 @@ export default function MoriAssistantIcon({
     </svg>
   );
 }
+
+/**
+ * Distinct top-header dashboard AI sidebar trigger icon — sleek rounded
+ * right-docked AI sidebar emblem with an active AI star node.
+ */
+export function MoriSidebarTriggerIcon({
+  className = '',
+  size = 17,
+}: MoriAssistantIconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect
+        x="3"
+        y="4"
+        width="18"
+        height="16"
+        rx="4"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      />
+      <path
+        d="M14.5 4V20"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        opacity="0.75"
+      />
+      <path
+        d="M8.8 8.8L9.75 11.25L12.2 12.2L9.75 13.15L8.8 15.6L7.85 13.15L5.4 12.2L7.85 11.25L8.8 8.8Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}

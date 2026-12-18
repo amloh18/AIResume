@@ -71,10 +71,14 @@ export async function getCVWithTemplate(cvId: string): Promise<CVWithTemplate | 
     let templateData;
 
     if (hardcodedTemplate) {
-      // Use hardcoded template data
+      const savedCanvasTemplate = cvDoc?.cvData?.metadata?.canvasTemplate;
+      // Include both id and _id plus layout type so client canvas does not think
+      // the loaded template differs from saved metadata and overwrite design.
       templateData = {
+        id: hardcodedTemplate.id || hardcodedTemplate._id,
         _id: hardcodedTemplate.id || hardcodedTemplate._id,
         name: hardcodedTemplate.name,
+        ...(savedCanvasTemplate?.type ? { type: savedCanvasTemplate.type } : {}),
         globalStyles: hardcodedTemplate.globalStyles || hardcodedTemplate.theme,
         availableSections: hardcodedTemplate.availableSections || (hardcodedTemplate.layout?.sections?.map((s: any) => s.id) || [])
       };

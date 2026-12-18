@@ -19,6 +19,8 @@ import UserAvatar from '@/components/ui/UserAvatar';
 import { comprehensiveSignOut } from '@/lib/utils/signout';
 import PaymentPastDueBanner from './PaymentPastDueBanner';
 import { getPlanLabel } from '@/lib/entitlements/catalog';
+import { useEntitlements } from '@/lib/hooks/useEntitlements';
+import { formatResetLabel } from '@/lib/utils/reset-countdown';
 import { useBillingData } from '@/lib/hooks/useBillingData';
 import { usePricingPlans } from '@/lib/hooks/usePricingPlans';
 import { useDashboardPrefetch } from '@/lib/hooks/useDashboardPrefetch';
@@ -31,6 +33,7 @@ const OptimizedNavigation: React.FC = () => {
   const { isOpen: isMobileMenuOpen, toggleSidebar, setIsOpen, isDesktopExpanded, toggleDesktopSidebar } = useMobileSidebar();
   const { userData } = useUserData();
   const { data: billingData, refetch: refetchBillingData } = useBillingData();
+  const { getAutoApplyUsage } = useEntitlements();
   const { preloadOnHover } = useRoutePreloader();
   const { prefetchJobs } = useDashboardPrefetch();
   // Use pricing plans hook to pass data to modal (avoid duplicate API calls)
@@ -692,29 +695,52 @@ const OptimizedNavigation: React.FC = () => {
               : 0;
             const nextReset = creditInfo.nextResetDate ? new Date(creditInfo.nextResetDate) : null;
 
+            // Canonical monthly auto-apply / free quota shared with Jobs Hub
+            const autoApplyQuota = getAutoApplyUsage();
+            const monthlyLimit = isAdmin || autoApplyQuota.isUnlimited ? -1 : autoApplyQuota.limit;
+            const monthlyUsed = autoApplyQuota.used;
+            const monthlyRemaining = monthlyLimit === -1
+              ? -1
+              : (autoApplyQuota.remaining ?? Math.max(0, monthlyLimit - monthlyUsed));
+            const monthlyUnlimited = isAdmin || monthlyLimit === -1 || monthlyRemaining === -1;
+            const hasMonthlyQuota = monthlyUnlimited || monthlyRemaining > 0;
+            const monthlyProgressPercent = !monthlyUnlimited && monthlyLimit > 0
+              ? Math.min(100, (monthlyUsed / monthlyLimit) * 100)
+              : 0;
+            const monthlyResetLabel = autoApplyQuota.resetAt
+              ? formatResetLabel(autoApplyQuota.resetAt, 'Resets')
+              : null;
+
             // Free plan card
             if (currentPlan === 'free') {
-              // Determine what user can do based on credits
+              // Determine what user can do based on canonical monthly quota
               const canCreateMasterCV = true; // Profile CV is always free
-              const canAddJob = hasCredits; // Based on job credits
+              const canAddJob = hasMonthlyQuota;
               const canCreateStandaloneCV = true; // Standalone CVs are free (unlimited for free tier)
 
               return (
                 <div className={`hidden ${isDesktopExpanded ? 'lg:block' : ''} rounded-2xl p-3 text-white border-2 border-white/20`} style={{ backgroundColor: '#603a86' }}>
-                  <div className="text-small font-semibold mb-2">
-                    Your Free Plan
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="text-small font-semibold">
+                      Your Free Plan
+                    </div>
+                    {monthlyResetLabel && !monthlyUnlimited && (
+                      <span className="text-[10px] text-white/75 bg-white/10 px-1.5 py-0.5 rounded-full">
+                        {monthlyResetLabel}
+                      </span>
+                    )}
                   </div>
 
-                  {!isUnlimited && limit > 0 && (
+                  {!monthlyUnlimited && monthlyLimit > 0 && (
                     <div className="mb-3">
                       <div className="flex items-center justify-between text-[11px] text-white/80 mb-1">
-                        <span>Job usage</span>
-                        <span>{used}/{limit}</span>
+                        <span>Monthly Auto-Apply</span>
+                        <span>{monthlyUsed}/{monthlyLimit}</span>
                       </div>
                       <div className="h-2 bg-white/20 rounded-full overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
-                          animate={{ width: `${progressPercent}%` }}
+                          animate={{ width: `${monthlyProgressPercent}%` }}
                           transition={{ duration: 0.5 }}
                           className="h-2 bg-white rounded-full"
                         />
@@ -722,9 +748,9 @@ const OptimizedNavigation: React.FC = () => {
                     </div>
                   )}
 
-                  {!hasCredits && (
+                  {!hasMonthlyQuota && (
                     <div className="text-small text-yellow-300 mb-2 font-medium">
-                      ⚠️ Job Tracker requires Focused membership. Upgrade to track jobs.
+                      ⚠️ Monthly free Auto-Apply quota reached. Upgrade to Focused for unlimited access.
                     </div>
                   )}
 
@@ -739,7 +765,11 @@ const OptimizedNavigation: React.FC = () => {
                     </li>
                     <li className="flex items-center gap-1.5">
                       {canAddJob ? '✓' : '✗'}
-                      <span className={canAddJob ? '' : 'opacity-50'}>Add {remaining} more tracked {remaining === 1 ? 'job' : 'jobs'}</span>
+                      <span className={canAddJob ? '' : 'opacity-50'}>
+                        {monthlyUnlimited
+                          ? 'Unlimited monthly auto-applies'
+                          : `${monthlyRemaining} of ${monthlyLimit} monthly auto-applies left`}
+                      </span>
                     </li>
                     <li className="flex items-center gap-1.5">
                       {canCreateStandaloneCV ? '✓' : '✗'}
@@ -1011,16 +1041,16 @@ const OptimizedNavigation: React.FC = () => {
                       Free Plan ($0/mo)
                     </div>
 
-                  {!isUnlimited && limit > 0 && (
+                  {!monthlyUnlimited && monthlyLimit > 0 && (
                     <div className="mb-3">
                       <div className="flex items-center justify-between text-[11px] text-white/80 mb-1">
-                        <span>Job usage</span>
-                        <span>{used}/{limit}</span>
+                        <span>Monthly Auto-Apply</span>
+                        <span>{monthlyUsed}/{monthlyLimit}</span>
                       </div>
                       <div className="h-2 bg-white/20 rounded-full overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
-                          animate={{ width: `${progressPercent}%` }}
+                          animate={{ width: `${monthlyProgressPercent}%` }}
                           transition={{ duration: 0.5 }}
                           className="h-2 bg-white rounded-full"
                         />
@@ -1028,9 +1058,9 @@ const OptimizedNavigation: React.FC = () => {
                     </div>
                   )}
 
-                  {!hasCredits && (
+                  {!hasMonthlyQuota && (
                     <div className="text-small text-yellow-300 mb-2 font-medium">
-                       ⚠️ Job Tracker limit reached. Upgrade to Focused.
+                       ⚠️ Monthly limit reached. Upgrade to Focused.
                     </div>
                   )}
 
@@ -1050,9 +1080,9 @@ const OptimizedNavigation: React.FC = () => {
                     <li className="flex items-center gap-1.5">
                       <span>✓</span>
                       <span>
-                        {isUnlimited
-                          ? 'Unlimited tracked jobs'
-                          : `Track up to ${limit > 0 ? limit : 1} jobs (${Math.max(0, remaining)} remaining)`}
+                        {monthlyUnlimited
+                          ? 'Unlimited monthly auto-applies'
+                          : `${monthlyRemaining} of ${monthlyLimit} monthly auto-applies left`}
                       </span>
                     </li>
                   </ul>

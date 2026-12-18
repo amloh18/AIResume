@@ -10,7 +10,7 @@ import Logo from '@/components/ui/Logo';
 import { motion, AnimatePresence } from 'framer-motion';
 import { gsap } from 'gsap';
 import { X, Save, Eye, Loader2, Sparkles, User, Settings, LogOut, Sun, Moon, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Minimize2, Maximize2, Home, Plus, Palette, FileText, PenTool, Edit2, Check, ClipboardList } from 'lucide-react';
-import { useResumeEnhancer } from '@/contexts/ResumeEnhancerContext';
+import { useResumeEnhancer, cleanAllCvData } from '@/contexts/ResumeEnhancerContext';
 import { Skeleton } from '@/components/ui/Skeleton';
 import StepIndicator from './StepIndicator';
 import Step1Dashboard from './steps/Step1Dashboard';
@@ -192,6 +192,9 @@ export default function ResumeEnhancerContainer({
   const initialCVDataRef = useRef<UnifiedCVDataStructure | null>(null);
   const initialCVTitleRef = useRef<string>('');
   const initialTemplateRef = useRef<ITemplate | null>(null);
+  // Bumped whenever initial refs change so `hasUnsavedChanges` memo recomputes immediately
+  const [savedBaselineVersion, setSavedBaselineVersion] = useState(0);
+  const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Track if role was explicitly set by user (via modal or sidebar)
   const roleExplicitlySetRef = useRef<boolean>(false);
   // Track if we just saved to prevent re-initialization from resetting state
@@ -1543,10 +1546,19 @@ export default function ResumeEnhancerContainer({
               scoreReport: loadedReport
             });
 
-            // Store initial data for unsaved changes detection
-            initialCVDataRef.current = JSON.parse(JSON.stringify(cv.cvData));
+            // Store initial data for unsaved changes detection (use same cleaned shape as LOAD_CV)
+            const masterSavedTpl = cv.cvData?.metadata?.canvasTemplate;
+            const resolvedMasterInitTpl =
+              masterSavedTpl && typeof masterSavedTpl === 'object' && masterSavedTpl.id && masterSavedTpl.type
+                ? masterSavedTpl
+                : (cv.template || masterSavedTpl || null);
+            initialCVDataRef.current = cleanAllCvData(cv.cvData);
             initialCVTitleRef.current = cv.title;
-            initialTemplateRef.current = cv.template || null;
+            initialTemplateRef.current = resolvedMasterInitTpl;
+            if (cv.updatedAt || cv.metadata?.lastModified) {
+              lastSavedAtRef.current = String(cv.updatedAt || cv.metadata.lastModified);
+            }
+            setSavedBaselineVersion((v) => v + 1);
           } else {
             // Always load CV with resolved type and jobData (for journey CVs)
             const finalCvType = (resolvedCvType === 'standalone' && (cv.journeyId || journeyId)) ? 'journey' : resolvedCvType;
@@ -1562,10 +1574,19 @@ export default function ResumeEnhancerContainer({
               scoreReport: loadedReport
             });
 
-            // Store initial data for unsaved changes detection
-            initialCVDataRef.current = JSON.parse(JSON.stringify(cv.cvData));
+            // Store initial data for unsaved changes detection (use same cleaned shape as LOAD_CV)
+            const savedTpl = cv.cvData?.metadata?.canvasTemplate;
+            const resolvedInitTpl =
+              savedTpl && typeof savedTpl === 'object' && savedTpl.id && savedTpl.type
+                ? savedTpl
+                : (cv.template || savedTpl || null);
+            initialCVDataRef.current = cleanAllCvData(cv.cvData);
             initialCVTitleRef.current = cv.title;
-            initialTemplateRef.current = cv.template || null;
+            initialTemplateRef.current = resolvedInitTpl;
+            if (cv.updatedAt || cv.metadata?.lastModified) {
+              lastSavedAtRef.current = String(cv.updatedAt || cv.metadata.lastModified);
+            }
+            setSavedBaselineVersion((v) => v + 1);
           }
 
           if (coverLetterData) {
@@ -1712,9 +1733,18 @@ export default function ResumeEnhancerContainer({
               scoreReport: loadedReport
             });
 
-            initialCVDataRef.current = JSON.parse(JSON.stringify(cv.cvData));
+            const journeySavedTpl = cv.cvData?.metadata?.canvasTemplate;
+            const resolvedJourneyInitTpl =
+              journeySavedTpl && typeof journeySavedTpl === 'object' && journeySavedTpl.id && journeySavedTpl.type
+                ? journeySavedTpl
+                : (cv.template || journeySavedTpl || null);
+            initialCVDataRef.current = cleanAllCvData(cv.cvData);
             initialCVTitleRef.current = cv.title;
-            initialTemplateRef.current = cv.template || null;
+            initialTemplateRef.current = resolvedJourneyInitTpl;
+            if (cv.updatedAt || cv.metadata?.lastModified) {
+              lastSavedAtRef.current = String(cv.updatedAt || cv.metadata.lastModified);
+            }
+            setSavedBaselineVersion((v) => v + 1);
 
             dispatch({ type: 'SET_MODE', payload: 'edit' });
             
@@ -2557,13 +2587,15 @@ export default function ResumeEnhancerContainer({
     // Check if title changed
     const titleChanged = state.cvTitle !== initialCVTitleRef.current;
 
-    // Check if template changed
-    const currentTemplateId = state.selectedTemplate?.id || (state.selectedTemplate as any)?._id || state.selectedTemplate;
-    const initialTemplateId = initialTemplateRef.current?.id || (initialTemplateRef.current as any)?._id || initialTemplateRef.current;
-    const templateChanged = currentTemplateId !== initialTemplateId;
+    // Check if template changed (compare normalized string ids cleanly)
+    const normalizeTplId = (t: any) =>
+      t && typeof t === 'object' ? String(t.id || t._id || '') : String(t || '');
+    const currentTemplateId = normalizeTplId(state.selectedTemplate);
+    const initialTemplateId = normalizeTplId(initialTemplateRef.current);
+    const templateChanged = Boolean(currentTemplateId && initialTemplateId && currentTemplateId !== initialTemplateId);
 
     return dataChanged || titleChanged || templateChanged;
-  }, [mode, state.cvData, state.cvTitle, state.selectedTemplate, isDeepEqual]);
+  }, [mode, state.cvData, state.cvTitle, state.selectedTemplate, isDeepEqual, savedBaselineVersion]);
 
   // Warn user before closing tab / navigating away if there are unsaved changes
   useEffect(() => {
@@ -2804,7 +2836,7 @@ export default function ResumeEnhancerContainer({
   // reflects the real save state (the debounced autosave runs inside Step3CV).
   // Memoized with an empty dep list: Step3CV's autosave effect depends on it.
   const handleStep3SaveStatus = useCallback(
-    (status: 'saving' | 'success' | 'error', savedCvDataJson?: string) => {
+    (status: 'saving' | 'success' | 'error', savedCvDataJson?: string, savedTemplate?: any) => {
       if (status === 'success') {
         if (savedCvDataJson) {
           try {
@@ -2813,12 +2845,19 @@ export default function ResumeEnhancerContainer({
             // Snapshot is advisory — keep the previous one if parsing fails
           }
         }
+        if (savedTemplate !== undefined) {
+          initialTemplateRef.current = savedTemplate;
+        }
+        setSavedBaselineVersion((v) => v + 1);
         setSaveStatus('success');
-        // Mirror handleSmartSave: show "Saved" briefly, then fall back to the
-        // idle label (which reports dirty state).
-        setTimeout(() => setSaveStatus((s) => (s === 'success' ? 'idle' : s)), 1200);
+        if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current);
+        saveSuccessTimerRef.current = setTimeout(
+          () => setSaveStatus((s) => (s === 'success' ? 'idle' : s)),
+          1200
+        );
         return;
       }
+      if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current);
       setSaveStatus(status);
     },
     []
@@ -2890,8 +2929,13 @@ export default function ResumeEnhancerContainer({
         initialCVDataRef.current = JSON.parse(JSON.stringify(state.cvData));
         initialCVTitleRef.current = state.cvTitle;
         initialTemplateRef.current = state.selectedTemplate;
+        setSavedBaselineVersion((v) => v + 1);
         setSaveStatus('success');
-        setTimeout(() => setSaveStatus('idle'), 1200);
+        if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current);
+        saveSuccessTimerRef.current = setTimeout(
+          () => setSaveStatus((s) => (s === 'success' ? 'idle' : s)),
+          1200
+        );
         dispatch({ type: 'SET_SAVING', payload: false });
         return;
       } catch (error) {
@@ -3110,6 +3154,17 @@ export default function ResumeEnhancerContainer({
       initialCVDataRef.current = JSON.parse(JSON.stringify(state.cvData));
       initialCVTitleRef.current = state.cvTitle;
       initialTemplateRef.current = state.selectedTemplate;
+      setSavedBaselineVersion((v) => v + 1);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('cv-manual-save-completed', {
+            detail: {
+              cvDataJson: JSON.stringify(state.cvData),
+              templateId: payload.templateId || '',
+            },
+          })
+        );
+      }
 
       // Track server updatedAt for conflict detection on next save
       if (result?.data?.updatedAt) {
@@ -3204,10 +3259,12 @@ export default function ResumeEnhancerContainer({
 
       setSaveStatus('success');
 
-      // CRITICAL FIX: Removed legacy step 5 redirect to prevent resetting the session back to Step 1 in standalone mode.
-
       // Reset success state after a short delay (if we didn't navigate away)
-      setTimeout(() => setSaveStatus('idle'), 1200);
+      if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current);
+      saveSuccessTimerRef.current = setTimeout(
+        () => setSaveStatus((s) => (s === 'success' ? 'idle' : s)),
+        1200
+      );
     } catch (error) {
       console.error('Save failed:', error);
       const message = error instanceof Error ? error.message : 'Failed to save';

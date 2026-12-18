@@ -24,6 +24,14 @@ async function initializeSentry() {
     if (process.env.NODE_ENV === 'production' && process.env.SENTRY_DSN) {
       Sentry = await import('@sentry/nextjs');
       
+      const integrations: any[] = [];
+      if (Sentry?.Integrations?.Http) {
+        integrations.push(new Sentry.Integrations.Http({ tracing: true }));
+      }
+      if (Sentry?.Integrations?.Mongo) {
+        integrations.push(new Sentry.Integrations.Mongo({ useMongoose: true }));
+      }
+
       Sentry.init({
         dsn: process.env.SENTRY_DSN,
         environment: process.env.NODE_ENV,
@@ -39,10 +47,7 @@ async function initializeSentry() {
           }
           return event;
         },
-        integrations: [
-          new Sentry.Integrations.Http({ tracing: true }),
-          new Sentry.Integrations.Mongo({ useMongoose: true }),
-        ],
+        ...(integrations.length > 0 ? { integrations } : {}),
       });
       
       isSentryInitialized = true;
@@ -129,28 +134,44 @@ export class ErrorTracker {
 // Performance monitoring
 export class PerformanceMonitor {
   static startTransaction(name: string, op: string = 'custom') {
-    if (Sentry) {
-      return Sentry.startTransaction({ name, op });
+    if (Sentry && typeof Sentry.startTransaction === 'function') {
+      try {
+        return Sentry.startTransaction({ name, op });
+      } catch {
+        return null;
+      }
     }
     return null;
   }
 
   static startSpan(transaction: any, name: string, op: string = 'custom') {
-    if (Sentry && transaction) {
-      return transaction.startChild({ name, op });
+    if (Sentry && transaction && typeof transaction.startChild === 'function') {
+      try {
+        return transaction.startChild({ name, op });
+      } catch {
+        return null;
+      }
     }
     return null;
   }
 
   static finishSpan(span: any) {
-    if (span) {
-      span.finish();
+    if (span && typeof span.finish === 'function') {
+      try {
+        span.finish();
+      } catch {
+        // Ignore Sentry span teardown errors
+      }
     }
   }
 
   static finishTransaction(transaction: any) {
-    if (transaction) {
-      transaction.finish();
+    if (transaction && typeof transaction.finish === 'function') {
+      try {
+        transaction.finish();
+      } catch {
+        // Ignore Sentry transaction teardown errors
+      }
     }
   }
 

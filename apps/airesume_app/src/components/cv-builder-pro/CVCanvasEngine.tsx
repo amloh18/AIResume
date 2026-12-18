@@ -870,10 +870,19 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
   }, [zones]);
 
   useEffect(() => {
-    // Template prop takes priority — when user selects a new template in Step 2,
-    // it should always override cvData.metadata.canvasTemplate
+    // Template prop takes priority ONLY when it genuinely switches to a different
+    // template id/type — never trigger loadTemplate on reload when DB template
+    // summary carries `_id` without `.id`/`.type`, which would clobber saved
+    // canvasDesign & canvasZones.
     if (!template) return;
-    if (template.id !== activeTemplate.id || template.type !== activeTemplate.type) {
+    const incomingId = template.id || (template as any)._id;
+    const idDiffers = Boolean(incomingId && incomingId !== activeTemplate.id);
+    const typeDiffers = Boolean(
+      typeof template.type === 'string' &&
+      templateLayoutFlows[template.type] &&
+      template.type !== activeTemplate.type
+    );
+    if (idDiffers || typeDiffers) {
       loadTemplate(template);
       return;
     }
@@ -887,8 +896,14 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
         ...(template.sidebarTitleStyle ? { sidebarTitleStyle: template.sidebarTitleStyle } : {}),
       }));
     }
+    // Only apply template primaryColor as accent fallback if user hasn't saved a custom accentColor
+    const savedAccent = latestCvDataRef.current?.metadata?.canvasDesign?.accentColor;
     const incomingPrimaryColor = (template as any)?.globalStyles?.primaryColor;
-    if (incomingPrimaryColor && incomingPrimaryColor !== designRef.current?.accentColor) {
+    if (
+      !savedAccent &&
+      incomingPrimaryColor &&
+      incomingPrimaryColor !== designRef.current?.accentColor
+    ) {
       setDesign((prev: any) => ({ ...prev, accentColor: incomingPrimaryColor }));
     }
   }, [template]);
@@ -1686,10 +1701,12 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
     onDataChange(updated);
   };
 
-  // Dynamically sync user avatar from settings only if not explicitly removed or disabled
+  // Dynamically sync user avatar from settings only on unsaved/new CVs so revisiting
+  // an existing saved CV does not mark it dirty on mount.
   useEffect(() => {
     if (
       !readOnly &&
+      !cvId &&
       userData?.avatar &&
       !cvData?.basics?.avatar &&
       cvData?.basics?.avatarRemoved !== true &&
@@ -1699,7 +1716,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
       updated = setNestedValue(updated, 'basics.showAvatar', true);
       onDataChange(updated);
     }
-  }, [userData?.avatar, cvData?.basics?.avatar, cvData?.basics?.avatarRemoved, cvData?.basics?.showAvatar, onDataChange, readOnly, cvData]);
+  }, [cvId, userData?.avatar, cvData?.basics?.avatar, cvData?.basics?.avatarRemoved, cvData?.basics?.showAvatar, onDataChange, readOnly, cvData]);
 
   useEffect(() => {
     if (readOnly) return;

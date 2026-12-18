@@ -700,6 +700,12 @@ function resumeEnhancerReducer(
       const loadedReport = action.payload.scoreReport || null;
       const loadedScore = loadedReport?.overall_score || 0;
       const loadedCanvasPageSize = cleanedData?.metadata?.canvasDesign?.pageSize;
+      const savedCanvasTpl = cleanedData?.metadata?.canvasTemplate;
+      const incomingTpl = action.payload.template;
+      const resolvedLoadedTemplate =
+        savedCanvasTpl && typeof savedCanvasTpl === 'object' && savedCanvasTpl.id && savedCanvasTpl.type
+          ? savedCanvasTpl
+          : incomingTpl || savedCanvasTpl || state.selectedTemplate;
       return {
         ...state,
         mode: 'edit',
@@ -710,7 +716,7 @@ function resumeEnhancerReducer(
         cvData: cleanedData,
         fresherMode: !hasWorkExperience,
         paperSize: loadedCanvasPageSize === 'Letter' ? 'Letter' : 'A4',
-        selectedTemplate: action.payload.template || cleanedData?.metadata?.canvasTemplate || state.selectedTemplate,
+        selectedTemplate: resolvedLoadedTemplate,
         journeyId: action.payload.journeyId,
         jobData: action.payload.jobData,
         coverLetterId: action.payload.coverLetterId, // Load cover letter ID for journey CVs

@@ -325,7 +325,7 @@ class ErrorTrackingService {
 
   // Performance monitoring
   startTransaction(name: string, op: string = 'navigation') {
-    if (!this.service || !this.service.startTransaction) {
+    if (!this.service || typeof this.service.startTransaction !== 'function') {
       return null;
     }
 

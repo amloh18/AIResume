@@ -234,11 +234,17 @@ export class PolarService {
       const orders = await polarInstance.orders.list({
         ...params
       });
+      const anyOrders = orders as any;
+      const items = anyOrders?.items || anyOrders?.result?.items || [];
+      const total =
+        anyOrders?.pagination?.totalCount ??
+        anyOrders?.result?.pagination?.totalCount ??
+        items.length;
 
       return {
         success: true,
-        orders: orders.items || [],
-        total: orders.pagination.totalCount
+        orders: items,
+        total
       };
     } catch (error) {
       console.error('Polar listOrders error:', error);

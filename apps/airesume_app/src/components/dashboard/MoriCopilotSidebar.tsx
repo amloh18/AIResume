@@ -24,6 +24,7 @@ import {
   X,
   ExternalLink,
   Ban,
+  Zap,
 } from 'lucide-react';
 import {
   MoriAssistantIcon,
@@ -44,6 +45,7 @@ import {
 } from '@/hooks/useApplicationProgress';
 import { useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
 import { toast } from '@/hooks/use-toast';
+import { usePaymentModal } from '@/contexts/PaymentModalContext';
 
 interface MoriJobCardItem {
   _id: string;
@@ -286,6 +288,66 @@ const NEW_CHAT_ACTION_TILES: ActionTile[] = [
   },
 ];
 
+function sanitizeStringList(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((item) => {
+      if (typeof item === 'string') return item.trim();
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        return String(obj.name || obj.label || obj.title || obj.value || '').trim();
+      }
+      return '';
+    })
+    .filter(Boolean);
+}
+
+function sanitizeJobForCard(job: MoriJobCardItem): any {
+  const safeId = String(job.id || job._id || '');
+  return {
+    ...job,
+    _id: String(job._id || safeId),
+    id: safeId,
+    title: typeof job.title === 'string' ? job.title : String((job.title as any)?.name || 'Untitled Role'),
+    company: typeof job.company === 'string' ? job.company : String((job.company as any)?.name || 'Company'),
+    location: typeof job.location === 'string' ? job.location : String((job.location as any)?.name || ''),
+    source: typeof job.source === 'string' ? job.source : '',
+    skills: sanitizeStringList(job.skills),
+    keywords: sanitizeStringList(job.keywords),
+  };
+}
+
+class MoriWidgetErrorBoundary extends React.Component<
+  { fallback?: React.ReactNode; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { fallback?: React.ReactNode; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(err: unknown) {
+    console.warn('[MoriCopilotSidebar] Widget render error caught safely:', err);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        this.props.fallback ?? (
+          <div className="rounded-lg border border-gray-200 dark:border-white/[0.08] bg-gray-50 dark:bg-white/[0.03] px-2.5 py-2 text-[11px] text-gray-500 dark:text-gray-400">
+            Item preview unavailable.
+          </div>
+        )
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -294,6 +356,7 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
   const dashboardData = useContext(DashboardDataContext);
   const setJobStatus = useJobLiveStatusStore((s) => s.setStatus);
   const { getForApplication, getForJob } = useApplicationProgress();
+  const { openPaymentModal } = usePaymentModal();
 
   const [messages, setMessages] = useState<CopilotMessage[]>([]);
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -323,8 +386,10 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
   const [editingDoc, setEditingDoc] = useState<EditingDocState>(null);
 
   // Responsive layout metrics: +10% wider sidebar (414px on lg, 444px on xl) + smooth spring push
+  const [hasMounted, setHasMounted] = useState(false);
   const [isDesktopLayout, setIsDesktopLayout] = useState(true);
   const [desktopWidth, setDesktopWidth] = useState(444);
+  const [dismissedLimitOverlay, setDismissedLimitOverlay] = useState(false);
 
   const hasLoadedRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -332,15 +397,27 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setHasMounted(true);
+    const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 1024px)') : null;
     const updateMetrics = () => {
       const w = window.innerWidth;
-      setIsDesktopLayout(w >= 1024);
+      setIsDesktopLayout(mq ? mq.matches : w >= 1024);
       setDesktopWidth(w >= 1280 ? 444 : 414);
     };
     updateMetrics();
+    mq?.addEventListener?.('change', updateMetrics);
     window.addEventListener('resize', updateMetrics);
-    return () => window.removeEventListener('resize', updateMetrics);
+    return () => {
+      mq?.removeEventListener?.('change', updateMetrics);
+      window.removeEventListener('resize', updateMetrics);
+    };
   }, []);
+
+  useEffect(() => {
+    if (quota?.limitExhausted) {
+      setDismissedLimitOverlay(false);
+    }
+  }, [quota?.limitExhausted, isOpen]);
 
   const currentFullPath = useMemo(() => {
     const qs = searchParams?.toString();
@@ -599,7 +676,17 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
       const data = await res.json();
 
       if (res.status === 403 && data.limitExhausted) {
-        if (data.quota) setQuota(data.quota);
+        setQuota(
+          data.quota || {
+            remaining: 0,
+            limit: quota?.limit ?? 5,
+            used: quota?.limit ?? 5,
+            planKey: quota?.planKey || 'free',
+            isUnlimited: false,
+            limitExhausted: true,
+          }
+        );
+        setDismissedLimitOverlay(false);
         setMessages((prev) => prev.filter((m) => m.id !== optimisticUser.id));
         return;
       }
@@ -1152,21 +1239,21 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
     <>
       {/* Mobile/tablet backdrop when overlaying */}
       <AnimatePresence>
-        {isOpen && !isDesktopLayout && (
+        {hasMounted && isOpen && !isDesktopLayout && (
           <motion.div
             key="mori-mobile-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[70] lg:hidden"
+            className="fixed inset-0 bg-black/55 backdrop-blur-[2px] z-[85] lg:hidden"
             onClick={onClose}
             aria-hidden="true"
           />
         )}
       </AnimatePresence>
 
-      {/* Docked right sidebar — smooth canvas-push spring matching the CV editor */}
+      {/* Docked right sidebar on desktop, full fixed overlay on mobile (< 1024px) */}
       <motion.aside
         id="mori-copilot-sidebar"
         aria-label="Mori AI Assistant"
@@ -1176,34 +1263,37 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
         animate={
           isDesktopLayout
             ? { width: isOpen ? desktopWidth : 0, opacity: isOpen ? 1 : 0 }
-            : { width: '94%', x: isOpen ? '0%' : '100%' }
+            : { x: isOpen ? '0%' : '100%', opacity: isOpen ? 1 : 0 }
         }
         transition={SIDEBAR_SPRING}
         className={
           isDesktopLayout
             ? 'relative shrink-0 h-full overflow-hidden z-20'
-            : 'fixed inset-y-0 right-0 z-[75] max-w-[428px] h-full p-2'
+            : `fixed inset-0 sm:inset-y-0 sm:left-auto sm:right-0 z-[90] w-full sm:w-[92%] sm:max-w-[428px] h-[100dvh] p-2 ${
+                !isOpen ? 'pointer-events-none' : ''
+              }`
         }
       >
         <div
           style={isDesktopLayout ? { width: desktopWidth } : undefined}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDraggingFile(true);
-          }}
-          onDragLeave={() => setIsDraggingFile(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setIsDraggingFile(false);
-            const dropped = e.dataTransfer.files?.[0];
-            if (dropped) void handleFileAttach(dropped);
-          }}
-          className={`relative h-full flex flex-col app-page-bg overflow-hidden border border-gray-200 dark:border-white/[0.08] ${
-            isDesktopLayout
-              ? 'border-y-0 border-r-0 rounded-none'
-              : 'rounded-2xl shadow-xl'
-          }`}
+          className={`h-full ${isDesktopLayout ? 'py-2 pr-2 pl-0' : ''}`}
         >
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingFile(true);
+            }}
+            onDragLeave={() => setIsDraggingFile(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingFile(false);
+              const dropped = e.dataTransfer.files?.[0];
+              if (dropped) void handleFileAttach(dropped);
+            }}
+            className={`relative h-full flex flex-col app-page-bg overflow-hidden rounded-2xl border border-gray-200 dark:border-white/[0.08] ${
+              isDesktopLayout ? 'shadow-xs' : 'shadow-xl'
+            }`}
+          >
           {/* Drag-drop overlay */}
           {isDraggingFile && (
             <div className="absolute inset-0 z-40 bg-emerald-500/10 backdrop-blur-[2px] border-2 border-dashed border-emerald-500 flex flex-col items-center justify-center gap-2 pointer-events-none">
@@ -1461,7 +1551,11 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
                     {msg.role === 'user' ? (
                       <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                     ) : (
-                      <MoriMarkdown content={msg.content} />
+                      <MoriWidgetErrorBoundary
+                        fallback={<p className="whitespace-pre-wrap break-words">{msg.content}</p>}
+                      >
+                        <MoriMarkdown content={msg.content} />
+                      </MoriWidgetErrorBoundary>
                     )}
                   </div>
 
@@ -1519,11 +1613,19 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
                                   aria-label={`Preview ${cv.title}`}
                                 >
                                   {cv.cvData ? (
-                                    <CVPreviewThumbnail
-                                      cvData={cv.cvData}
-                                      template={cv.template || CANVAS_TEMPLATES[0]}
-                                      className="bg-white pointer-events-none"
-                                    />
+                                    <MoriWidgetErrorBoundary
+                                      fallback={
+                                        <div className="w-full h-full flex items-center justify-center bg-gray-100 text-gray-400">
+                                          <FileText className="w-5 h-5" />
+                                        </div>
+                                      }
+                                    >
+                                      <CVPreviewThumbnail
+                                        cvData={cv.cvData}
+                                        template={cv.template || CANVAS_TEMPLATES[0]}
+                                        className="bg-white pointer-events-none"
+                                      />
+                                    </MoriWidgetErrorBoundary>
                                   ) : (
                                     <div className="w-full h-full flex items-center justify-center bg-gray-100 text-gray-400">
                                       <FileText className="w-5 h-5" />
@@ -1681,23 +1783,20 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
                                 </div>
                               </div>
                             ) : (
-                              <JobCard
-                                job={{
-                                  ...job,
-                                  _id: job._id || job.id,
-                                  id: job.id || job._id,
-                                } as any}
-                                isSaved={Boolean(job.isSaved)}
-                                isApplied={Boolean(job.isApplied)}
-                                saving={Boolean(savingJobIds[job.id])}
-                                applying={Boolean(applyingJobIds[job.id])}
-                                tracker={job.tracker || undefined}
-                                progress={
-                                  (job.tracker?.applicationId
-                                    ? getForApplication(job.tracker.applicationId)
-                                    : undefined) || getForJob(job.id)
-                                }
-                                colorIndex={idx}
+                              <MoriWidgetErrorBoundary>
+                                <JobCard
+                                  job={sanitizeJobForCard(job)}
+                                  isSaved={Boolean(job.isSaved)}
+                                  isApplied={Boolean(job.isApplied)}
+                                  saving={Boolean(savingJobIds[job.id])}
+                                  applying={Boolean(applyingJobIds[job.id])}
+                                  tracker={job.tracker || undefined}
+                                  progress={
+                                    (job.tracker?.applicationId
+                                      ? getForApplication(job.tracker.applicationId)
+                                      : undefined) || getForJob(job.id)
+                                  }
+                                  colorIndex={idx}
                                 onOpen={() => {
                                   if (job.tracker?.applicationId) {
                                     router.push(`/dashboard/jobs?tab=applications&jobId=${job.tracker.applicationId}`);
@@ -1717,7 +1816,8 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
                                 onOpenDocuments={() => {
                                   router.push('/dashboard/jobs?tab=documents');
                                 }}
-                              />
+                                />
+                              </MoriWidgetErrorBoundary>
                             )}
                           </div>
                         ))}
@@ -1943,10 +2043,21 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
             />
 
             {limitExhausted ? (
-              <MoriChatLimitPanel
-                triggerContext="mori-copilot-sidebar"
-                description="You've reached your 5 free Mori AI messages across editor and assistant this month. Upgrade to Focused for unlimited AI help."
-              />
+              <div className="space-y-2">
+                <MoriChatLimitPanel
+                  triggerContext="mori-copilot-sidebar"
+                  description={`You've reached your ${quota?.limit ?? 5} free Mori AI messages across editor and assistant this month. Upgrade to Focused for unlimited AI help.`}
+                />
+                {dismissedLimitOverlay && (
+                  <button
+                    type="button"
+                    onClick={() => setDismissedLimitOverlay(false)}
+                    className="w-full py-1 text-[11px] font-medium text-emerald-700 dark:text-[#36D39B] hover:underline"
+                  >
+                    Show upgrade details
+                  </button>
+                )}
+              </div>
             ) : (
               <div className="flex items-end gap-1.5 rounded-xl border border-gray-300 dark:border-white/[0.12] bg-white dark:bg-white/[0.04] px-2.5 py-2 focus-within:ring-2 focus-within:ring-emerald-500/35 focus-within:border-emerald-500">
                 <button
@@ -1988,6 +2099,56 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
                 </button>
               </div>
             )}
+          </div>
+          {/* Upgrade Overlay when AI message limit is reached — wired to Unified Paywall */}
+          {limitExhausted && !dismissedLimitOverlay && (
+            <div
+              data-testid="mori-upgrade-overlay"
+              className="absolute inset-x-0 top-14 bottom-0 z-30 bg-white/88 dark:bg-[#10150d]/92 backdrop-blur-md flex flex-col items-center justify-center p-5 overflow-y-auto"
+            >
+              <div className="w-full max-w-[340px] space-y-3">
+                <div className="flex items-center justify-between text-xs px-1">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
+                    <Zap className="w-3.5 h-3.5" />
+                    Monthly AI Limit Reached
+                  </span>
+                  {quota && !quota.isUnlimited && (
+                    <span className="tabular-nums font-medium text-gray-500 dark:text-gray-400">
+                      {quota.used ?? quota.limit}/{quota.limit} used
+                    </span>
+                  )}
+                </div>
+
+                <MoriChatLimitPanel
+                  triggerContext="mori-copilot-sidebar"
+                  description={`You've reached your ${quota?.limit ?? 5} free Mori AI messages across the editor and assistant this month. Upgrade to Focused for unlimited AI help.`}
+                />
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    openPaymentModal({
+                      triggerContext: 'mori-copilot-sidebar',
+                      returnUrl: currentFullPath,
+                    })
+                  }
+                  className="w-full py-2 px-3 rounded-xl text-[11.5px] font-medium border border-gray-200 dark:border-white/[0.12] bg-white/70 dark:bg-white/[0.04] text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-white/[0.08] transition-colors"
+                >
+                  Compare All Plans
+                </button>
+
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDismissedLimitOverlay(true)}
+                    className="w-full py-1 text-[11px] text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+                  >
+                    View past conversation
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           </div>
         </div>
       </motion.aside>

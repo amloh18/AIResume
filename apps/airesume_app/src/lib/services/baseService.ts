@@ -309,7 +309,7 @@ export abstract class BaseService {
   ): Promise<void> {
     try {
       await ActivityLogService.log({
-        logType: 'business',
+        logType: 'user_action',
         userId: userId as any,
         action: event,
         status: 'success',

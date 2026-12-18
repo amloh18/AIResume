@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { CoverLetter } from '@/models';
+import { CoverLetter, CV } from '@/models';
 import { downloadAnalyticsService } from '@/lib/services/downloadAnalyticsService';
 import mongoose from 'mongoose';
 // jsPDF will be imported dynamically
@@ -144,7 +144,28 @@ export async function GET(
     let filename: string;
 
     if (format === 'pdf') {
-      fileBlob = await renderCoverLetterPdf(coverLetter, { paperSize, orientation });
+      const linkedCv = coverLetter.cvId
+        ? await CV.findById(coverLetter.cvId).select('cvData templateId').lean().catch(() => null)
+        : null;
+      const cvData = (linkedCv as any)?.cvData || null;
+      fileBlob = await renderCoverLetterPdf(
+        {
+          content: coverLetter.content,
+          header: coverLetter.header,
+          body: coverLetter.body,
+          footer: coverLetter.footer,
+          title: coverLetter.title,
+          metadata: coverLetter.metadata,
+          cvData,
+        },
+        {
+          paperSize,
+          orientation,
+          cvData,
+          templateType: coverLetter.metadata?.templateType,
+          design: coverLetter.metadata?.design,
+        }
+      );
       mimeType = 'application/pdf';
       filename = `${baseName}|CoverLetter.pdf`;
     } else if (format === 'docx' || format === 'doc') {

@@ -145,7 +145,11 @@ interface Step3CVProps {
    * JSON that was persisted is passed so the parent can refresh its
    * unsaved-changes snapshot.
    */
-  onSaveStatus?: (status: 'saving' | 'success' | 'error', savedCvDataJson?: string) => void;
+  onSaveStatus?: (
+    status: 'saving' | 'success' | 'error',
+    savedCvDataJson?: string,
+    savedTemplate?: any
+  ) => void;
   /**
    * The optimistic-concurrency token (`CV.updatedAt`) shared with the editor
    * shell. Step 3 autosaves and the shell's Save button/step transitions both
@@ -352,19 +356,32 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
       state.isAnalyzing  // suppress during surgeon scan to avoid score thrashing
     );
 
-    // Auto-Save Effect: persists cvData on every meaningful content change.
-    //
-    // Scores are intentionally NOT part of this payload. The PUT endpoint
-    // rejects client-supplied score fields, because a forgeable ATS number is
-    // worse than a missing one. The persisted score is written exclusively by
-    // POST /api/ats/calculate-score (see refreshATSScore below and the
-    // analysis flow), which recomputes deterministically from the CV content.
+    // Keep Step 3 autosave baseline synchronized when the parent shell completes a manual/exit save
+    useEffect(() => {
+      const handleManualSaveCompleted = (e: Event) => {
+        const detail = (e as CustomEvent)?.detail;
+        if (detail?.cvDataJson) {
+          lastSavedCvDataStrRef.current = JSON.stringify({
+            cvDataStr: detail.cvDataJson,
+            templateId: detail.templateId || '',
+          });
+        }
+      };
+      window.addEventListener('cv-manual-save-completed', handleManualSaveCompleted);
+      return () => window.removeEventListener('cv-manual-save-completed', handleManualSaveCompleted);
+    }, []);
+
+    // Auto-Save Effect: persists cvData + templateId on every meaningful content/design change.
     useEffect(() => {
       if (!state.cvData || !state.cvId) return;
 
-      // The save key tracks CONTENT only — score changes no longer need a write.
+      const selectedTemplateId =
+        state.selectedTemplate?.id || (state.selectedTemplate as any)?._id || '';
       const currentCvDataStr = JSON.stringify(state.cvData);
-      const currentSaveKey = currentCvDataStr;
+      const currentSaveKey = JSON.stringify({
+        cvDataStr: currentCvDataStr,
+        templateId: selectedTemplateId,
+      });
 
       // Initialize on first load to prevent an immediate save
       if (!lastSavedCvDataStrRef.current) {
@@ -382,12 +399,10 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         clearTimeout(autoSaveTimerRef.current);
       }
 
-      // If we are currently analyzing, we might want to wait a bit longer for scores to stabilize
       const debounceMs = isPillAnalyzing ? 4000 : 2000;
+      const snapshotTemplate = state.selectedTemplate;
 
-      // Set new debounce timer
       autoSaveTimerRef.current = setTimeout(async () => {
-        // Cancel any in-flight autosave request
         if (autoSaveAbortRef.current) {
           autoSaveAbortRef.current.abort();
         }
@@ -403,6 +418,7 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
             signal: controller.signal,
             body: JSON.stringify({
               cvData: state.cvData,
+              ...(selectedTemplateId ? { templateId: selectedTemplateId } : {}),
               active_issues_json: pillIssues ?? [],
               updatedAt: updatedAt || undefined,
             })
@@ -410,15 +426,6 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
 
           let response = await putCv(lastSavedAtRef.current);
 
-          /* The Save button, step transitions and the score/analysis routes
-           * write this document and bump `updatedAt`, so the token captured
-           * above can be stale even though the user's content is still the
-           * newest. The old code then marked the change as saved anyway, which
-           * is how edits (design changes especially, since they only reach
-           * `cvData` after the canvas writes them back) disappeared without an
-           * error. Retry once with the server's token, but only when the
-           * server's content is still ours — otherwise it is another session's
-           * edit and overwriting it would destroy their work. */
           if (response.status === 409) {
             const conflict = await response.json().catch(() => ({}));
             const serverUpdatedAt = conflict?.serverVersion?.updatedAt || null;
@@ -434,17 +441,13 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
           if (response.ok) {
             const result = await response.json().catch(() => ({}));
             lastSavedCvDataStrRef.current = currentSaveKey;
-            // Track the server updatedAt for conflict detection on next save
             if (result?.data?.updatedAt) {
               lastSavedAtRef.current = result.data.updatedAt;
             } else if (result?.updatedAt) {
               lastSavedAtRef.current = result.updatedAt;
             }
-            console.log('CV Auto-saved successfully (content only)');
-            onSaveStatus?.('success', currentSaveKey);
+            onSaveStatus?.('success', currentCvDataStr, snapshotTemplate);
           } else if (response.status === 409) {
-            // Real conflict with another session: stay dirty so the change is
-            // not silently treated as persisted.
             console.warn('CV Auto-save conflict — server has newer version');
             onSaveStatus?.('error');
             toast.error('This CV was updated elsewhere. Reload the page before editing further.', { id: 'cv-autosave-conflict' });
@@ -453,7 +456,7 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
             toast.error("Couldn't auto-save your changes. Press Save to retry.", { id: 'cv-autosave-error' });
           }
         } catch (err: any) {
-          if (err?.name === 'AbortError') return; // Cancelled — a new save superseded this one
+          if (err?.name === 'AbortError') return;
           console.error('CV Auto-save failed:', err);
           onSaveStatus?.('error');
           toast.error("Couldn't auto-save your changes. Press Save to retry.", { id: 'cv-autosave-error' });
@@ -465,7 +468,7 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
           clearTimeout(autoSaveTimerRef.current);
         }
       };
-    }, [state.cvData, state.cvId, pillIssues, isPillAnalyzing, onSaveStatus]);
+    }, [state.cvData, state.selectedTemplate, state.cvId, pillIssues, isPillAnalyzing, onSaveStatus]);
 
     useEffect(() => {
       if (hasLoadedUserSectionTitlesRef.current) return;
@@ -793,10 +796,54 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
     const [clIsEditing, setClIsEditing] = useState(true);
     // One prompt per editing session, so switching tabs never nags.
     const [jdPromptDismissed, setJdPromptDismissed] = useState(false);
+    const hasLoadedClDesignRef = React.useRef<string | null>(null);
 
-    // Seed the letter's header style from the CV template so the two documents
-    // open in the same visual family (mirrors the old cover-letter step).
+    // Load saved cover letter design & templateType from DB when coverLetterId is present
     React.useEffect(() => {
+      const clId = state.coverLetterId;
+      if (!clId || hasLoadedClDesignRef.current === clId) return;
+      hasLoadedClDesignRef.current = clId;
+      fetch(`/api/cover-letters/${encodeURIComponent(clId)}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          const cl = data?.coverLetter || data?.data;
+          if (!cl?.metadata) return;
+          if (cl.metadata.templateType) {
+            setClTemplateType(cl.metadata.templateType as CoverLetterTemplateType);
+          }
+          if (cl.metadata.design && typeof cl.metadata.design === 'object') {
+            setClDesign((prev) => ({ ...prev, ...cl.metadata.design }));
+          }
+        })
+        .catch(() => {});
+    }, [state.coverLetterId]);
+
+    // Persist cover letter design & header style edits to DB when changed
+    const clDesignSaveKeyRef = React.useRef<string>('');
+    React.useEffect(() => {
+      if (!state.coverLetterId || isGuestMode) return;
+      const key = JSON.stringify({ templateType: clTemplateType, design: clDesign });
+      if (!clDesignSaveKeyRef.current) {
+        clDesignSaveKeyRef.current = key;
+        return;
+      }
+      if (clDesignSaveKeyRef.current === key) return;
+      const t = setTimeout(() => {
+        clDesignSaveKeyRef.current = key;
+        fetch(`/api/cover-letters/${encodeURIComponent(state.coverLetterId!)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            metadata: { templateType: clTemplateType, design: clDesign },
+          }),
+        }).catch(() => {});
+      }, 900);
+      return () => clearTimeout(t);
+    }, [state.coverLetterId, clTemplateType, clDesign, isGuestMode]);
+
+    // Seed the letter's header style from the CV template only when no saved templateType exists yet
+    React.useEffect(() => {
+      if (hasLoadedClDesignRef.current && clDesignSaveKeyRef.current) return;
       const templateId = state.selectedTemplate?.id || (state.selectedTemplate as any)?._id || '';
       const lowerId = String(templateId).toLowerCase();
       if (lowerId.includes('classic') || lowerId.includes('traditional') || lowerId.includes('harvard')) {

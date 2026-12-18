@@ -238,6 +238,20 @@ function extractUserQueryTerms(userText: string): string[] {
     .slice(0, 6);
 }
 
+function coerceText(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value.trim() || fallback;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    for (const k of ['name', 'title', 'label', 'company', 'city', 'value']) {
+      if (typeof obj[k] === 'string' && String(obj[k]).trim()) {
+        return String(obj[k]).trim();
+      }
+    }
+  }
+  return fallback;
+}
+
 function buildJobCardWidget(
   rawJob: any,
   appByJobId: Map<string, any>,
@@ -274,10 +288,10 @@ function buildJobCardWidget(
   return {
     _id: jobId,
     id: jobId,
-    title: rawJob.title || app?.jobTitle || 'Untitled Role',
-    company: rawJob.company || app?.company || 'Company',
+    title: coerceText(rawJob.title ?? app?.jobTitle, 'Untitled Role'),
+    company: coerceText(rawJob.company ?? app?.company, 'Company'),
     companyLogo: rawJob.companyLogo || rawJob.logoUrl || undefined,
-    location: rawJob.location || rawJob.country || app?.location || 'Remote',
+    location: coerceText(rawJob.location ?? rawJob.country ?? app?.location, 'Remote'),
     workplaceType:
       rawJob.workplaceType || (rawJob.isRemote ? 'remote' : undefined),
     applyUrl,
@@ -759,8 +773,10 @@ function buildMessageWidgets({
     for (const id of hydrate.catalogOrder) {
       const card = hydrate.jobCardsById.get(id);
       if (!card) continue;
-      const titlePos = card.title ? lowerReply.indexOf(card.title.toLowerCase()) : -1;
-      const companyPos = card.company ? lowerReply.indexOf(card.company.toLowerCase()) : -1;
+      const safeTitle = coerceText(card.title);
+      const safeCompany = coerceText(card.company);
+      const titlePos = safeTitle ? lowerReply.indexOf(safeTitle.toLowerCase()) : -1;
+      const companyPos = safeCompany ? lowerReply.indexOf(safeCompany.toLowerCase()) : -1;
       const pos = titlePos >= 0 ? titlePos : companyPos;
       if (pos >= 0) {
         mentioned.push({ id, pos });
