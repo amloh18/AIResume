@@ -49,6 +49,8 @@ interface UtilityPanelRailProps {
   canImportProfileCv?: boolean;
   isImportingProfileCv?: boolean;
   onImportProfileCv?: () => void;
+  /** Hide the Prev / Next step navigation tiles (e.g. public templates showcase). */
+  hideStepTiles?: boolean;
 }
 
 /**
@@ -810,6 +812,7 @@ export const UtilityPanelRail: React.FC<UtilityPanelRailProps> = ({
   canImportProfileCv = false,
   isImportingProfileCv = false,
   onImportProfileCv,
+  hideStepTiles = false,
 }) => {
   const handleClick = (panel: UtilityPanelId) => {
     if (activePanel === panel) {
@@ -936,6 +939,7 @@ export const UtilityPanelRail: React.FC<UtilityPanelRailProps> = ({
 
       {/* Step tiles — pinned AFTER the scrolling tabs, and outside the scroller on mobile.
           On desktop, the Next button is positioned directly at the bottom of the tab list. */}
+      {!hideStepTiles && (
       <div className="flex flex-row md:flex-col items-center gap-2 shrink-0">
       {STEP_TILES.map((step, index) => {
         const { Icon } = step;
@@ -976,6 +980,7 @@ export const UtilityPanelRail: React.FC<UtilityPanelRailProps> = ({
         );
       })}
       </div>
+      )}
     </div>
   );
 };

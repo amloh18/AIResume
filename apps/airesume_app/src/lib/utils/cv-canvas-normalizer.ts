@@ -102,6 +102,25 @@ export const normalizeSkillsText = (value: any): string => {
     .join(', ');
 };
 
+const splitLegacyDateRange = (record: any): { startDate: string; endDate: string } => {
+  if (record?.startDate || record?.endDate) {
+    return {
+      startDate: record.startDate || '',
+      endDate: record.endDate || '',
+    };
+  }
+  const rawDate = typeof record?.date === 'string' ? record.date.trim() : '';
+  if (!rawDate) return { startDate: '', endDate: '' };
+  const parts = rawDate.split(/\s*(?:–|—|-)\s*/);
+  if (parts.length >= 2) {
+    return {
+      startDate: parts[0].trim(),
+      endDate: parts.slice(1).join(' - ').trim(),
+    };
+  }
+  return { startDate: rawDate, endDate: '' };
+};
+
 export function normalizeCvDataForCanvas(cvData: UnifiedCVDataStructure | null | undefined) {
   if (!cvData) {
     return null;
@@ -155,12 +174,13 @@ export function normalizeCvDataForCanvas(cvData: UnifiedCVDataStructure | null |
       const description = hasOrderedBlocks || hasLegacyBlocks
         ? descriptionHtmlForRecord(exp, 'work')
         : exp.description || '';
+      const dates = splitLegacyDateRange(exp);
       return {
         id: exp.id || `exp-${index}`,
         role: exp.role || exp.position || '',
         company: exp.company || exp.name || '',
-        startDate: exp.startDate || '',
-        endDate: exp.endDate || '',
+        startDate: dates.startDate,
+        endDate: dates.endDate,
         description,
       };
     });
@@ -228,12 +248,13 @@ export function normalizeCvDataForCanvas(cvData: UnifiedCVDataStructure | null |
         descriptionBody = buildRichTextDescription(rawDescription, courses);
       }
 
+      const dates = splitLegacyDateRange(e);
       return {
         id: e.id || `edu-${index}`,
         degree,
         institution: e.institution || '',
-        startDate: e.startDate || '',
-        endDate: e.endDate || '',
+        startDate: dates.startDate,
+        endDate: dates.endDate,
         description: [
           e.score ? `<p>Score: ${e.score}</p>` : '',
           descriptionBody,
@@ -256,9 +277,12 @@ export function normalizeCvDataForCanvas(cvData: UnifiedCVDataStructure | null |
       } else {
         description = buildRichTextDescription(p.description, p.highlights);
       }
+      const dates = splitLegacyDateRange(p);
       return {
         ...p,
         id: p.id || `proj-${index}`,
+        startDate: dates.startDate,
+        endDate: dates.endDate,
         // One project snippet edits a `tech` string while the Unified schema
         // stores `keywords[]`. Without this the slot rendered empty for a
         // project that only had keywords, and edits to it never reached the

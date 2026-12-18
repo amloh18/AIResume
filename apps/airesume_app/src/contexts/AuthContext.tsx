@@ -1,8 +1,10 @@
 'use client';
 
 import React, { ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import guestCVService from '@/lib/services/guestCVService';
+import { isSessionIsolatedPath } from '@/lib/utils/toast-suppression';
 
 /**
  * AuthProvider - Retained solely for the global guest-to-account draft
@@ -21,12 +23,15 @@ interface AuthProviderProps {
  * AuthProvider Component
  */
 export function AuthProvider({ children }: AuthProviderProps) {
+  const pathname = usePathname();
   const { data: session, status } = useSession();
+  const isolated = isSessionIsolatedPath(pathname);
 
   // Centralized Global Guest Draft Transfer
   // Whenever the user becomes authenticated, check for an existing guest draft
   // and transfer it to their account automatically.
   React.useEffect(() => {
+    if (isolated) return;
     let isMounted = true;
     
     async function transferDraft() {
@@ -64,7 +69,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => {
       isMounted = false;
     };
-  }, [status, session?.user?.id]);
+  }, [isolated, status, session?.user?.id]);
 
   return <>{children}</>;
 }

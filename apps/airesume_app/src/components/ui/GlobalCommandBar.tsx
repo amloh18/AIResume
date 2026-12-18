@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { isSessionIsolatedPath } from '@/lib/utils/toast-suppression';
 import {
   Search,
   Briefcase,
@@ -105,6 +106,14 @@ const SIDEBAR_TOOLS: ToolItem[] = [
 ];
 
 export default function GlobalCommandBar() {
+  const pathname = usePathname();
+  if (isSessionIsolatedPath(pathname)) {
+    return null;
+  }
+  return <GlobalCommandBarInner />;
+}
+
+function GlobalCommandBarInner() {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [results, setResults] = useState<{

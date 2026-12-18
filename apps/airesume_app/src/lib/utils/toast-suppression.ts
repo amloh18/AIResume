@@ -1,37 +1,82 @@
 /**
- * Single source of truth for "should toasts be suppressed on this route?".
+ * Single source of truth for route-level isolation & toast suppression.
  *
- * The app has two independent toast systems — the shadcn-style one in
- * `src/hooks/use-toast.ts` and `react-hot-toast` (wrapped by `src/lib/hot-toast.ts`)
- * — and both must agree on which routes are public. Those route lists used to be
- * duplicated in two files and could silently drift apart, so they live here now.
+ * Landing, public marketing/legal, and auth/onboarding routes are strictly
+ * separated from active-session overlays (notifications, status card, toasts,
+ * promotions, and command bar) — even when the user has an active session.
  *
- * Suppression applies only to *unauthenticated* visitors: a signed-in user on
- * `/editor` still gets toasts.
+ * Guest-only workspace routes (like `/editor`) suppress toasts only for
+ * unauthenticated visitors: a signed-in user on `/editor` still gets toasts.
  */
 
-/** Route prefixes that never show toasts (matched with `startsWith`). */
-const SUPPRESSED_ROUTE_PREFIXES = [
+function matchesRoutePrefix(pathname: string, prefix: string): boolean {
+  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
+
+/**
+ * Pure landing, marketing, and legal routes that never read or display
+ * session state on the server or client.
+ */
+const SESSION_FREE_LANDING_EXACT = new Set<string>(['/']);
+
+const SESSION_FREE_LANDING_PREFIXES = [
+  '/features',
+  '/templates',
+  '/privacy-policy',
+  '/terms',
+  '/legal',
+  '/cookie-policy',
+  '/blog',
+  '/compare',
+  '/ai-resume-builder',
+  '/resume-score',
+  '/ai-career-report',
+] as const;
+
+/**
+ * Public/auth/onboarding routes where session notifications, status cards,
+ * and background toasts must NEVER appear — even if a session cookie exists.
+ */
+const AUTH_AND_ONBOARDING_PREFIXES = [
   '/sign-in',
   '/sign-up',
-  '/auth/',
+  '/auth',
   '/onboarding',
+  '/onboarding-universal',
   '/welcome',
   '/admin/login',
   '/admin/unauthorized',
   '/force-logout',
 ] as const;
 
-/** Public marketing/legal routes that never show toasts (matched exactly). */
-const SUPPRESSED_ROUTE_EXACT = new Set<string>([
-  '/',
-  '/features',
-  '/templates',
-  '/privacy-policy',
-  '/terms',
-  '/legal',
-  '/editor',
-]);
+const PUBLIC_DISCOVERY_PREFIXES = ['/explore'] as const;
+
+/** Workspace routes where toasts/overlays are suppressed only while unauthenticated. */
+const GUEST_ONLY_SUPPRESSED_PREFIXES = ['/editor'] as const;
+
+/**
+ * True for landing, marketing, and legal routes that should stay completely
+ * separate from the user's session (including skipping server session lookup).
+ */
+export function isSessionFreeLandingPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  if (SESSION_FREE_LANDING_EXACT.has(pathname)) return true;
+  return SESSION_FREE_LANDING_PREFIXES.some((prefix) => matchesRoutePrefix(pathname, prefix));
+}
+
+/**
+ * True for any route where active-session overlays (notifications, status card,
+ * background toasts, promotion cards, command bar) must NEVER appear,
+ * regardless of whether a session is active.
+ */
+export function isSessionIsolatedPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  if (isSessionFreeLandingPath(pathname)) return true;
+  if (PUBLIC_DISCOVERY_PREFIXES.some((prefix) => matchesRoutePrefix(pathname, prefix))) {
+    return true;
+  }
+  return AUTH_AND_ONBOARDING_PREFIXES.some((prefix) => matchesRoutePrefix(pathname, prefix));
+}
 
 /**
  * Pure predicate — safe to call during render and on the server.
@@ -44,11 +89,9 @@ export function isToastSuppressedPath(
   isAuthenticated: boolean
 ): boolean {
   if (!pathname) return false;
+  if (isSessionIsolatedPath(pathname)) return true;
   if (isAuthenticated) return false;
-  if (SUPPRESSED_ROUTE_EXACT.has(pathname)) return true;
-  return SUPPRESSED_ROUTE_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(prefix)
-  );
+  return GUEST_ONLY_SUPPRESSED_PREFIXES.some((prefix) => matchesRoutePrefix(pathname, prefix));
 }
 
 // ── Current route state, readable from non-React code ────────────────────────

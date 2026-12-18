@@ -627,9 +627,6 @@ const OptimizedNavigation: React.FC = () => {
           {(() => {
             // Use creditInfo.planKey (server-authoritative, respects admin role) -> billingData -> userData
             const subscription = billingData?.subscription;
-            const currentPlan = isAdmin
-              ? 'focused_yearly'
-              : (creditInfo.planKey || subscription?.planKey || userData?.subscription?.planKey || userData?.currentPlanKey || 'free');
             const planStatus = isAdmin
               ? 'active'
               : (subscription?.status || userData?.subscription?.status || 'active');
@@ -643,6 +640,10 @@ const OptimizedNavigation: React.FC = () => {
             if (creditInfoLoading || !creditInfo) {
               return null;
             }
+
+            const currentPlan = isAdmin
+              ? 'focused_yearly'
+              : (creditInfo?.planKey || subscription?.planKey || userData?.subscription?.planKey || userData?.currentPlanKey || 'free');
 
             // Calculate time remaining for annual pass (updates with currentTime state)
             const getTimeRemaining = () => {

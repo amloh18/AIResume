@@ -872,8 +872,24 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
   useEffect(() => {
     // Template prop takes priority — when user selects a new template in Step 2,
     // it should always override cvData.metadata.canvasTemplate
-    if (template && template.id !== activeTemplate.id) {
+    if (!template) return;
+    if (template.id !== activeTemplate.id || template.type !== activeTemplate.type) {
       loadTemplate(template);
+      return;
+    }
+    if (
+      (template.titleStyle && template.titleStyle !== activeTemplate.titleStyle) ||
+      (template.sidebarTitleStyle && template.sidebarTitleStyle !== activeTemplate.sidebarTitleStyle)
+    ) {
+      setActiveTemplate((prev: any) => ({
+        ...prev,
+        ...(template.titleStyle ? { titleStyle: template.titleStyle } : {}),
+        ...(template.sidebarTitleStyle ? { sidebarTitleStyle: template.sidebarTitleStyle } : {}),
+      }));
+    }
+    const incomingPrimaryColor = (template as any)?.globalStyles?.primaryColor;
+    if (incomingPrimaryColor && incomingPrimaryColor !== designRef.current?.accentColor) {
+      setDesign((prev: any) => ({ ...prev, accentColor: incomingPrimaryColor }));
     }
   }, [template]);
 
@@ -1510,16 +1526,52 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
       : (flow.columns?.[0]?.[0] || flow.global?.[0] || 'main');
     const headerZone = allowed.has('header') ? 'header' : primaryZone;
 
+    // Build a category -> target zone map from the target template's declared zones
+    // so switching from 1-col (or another geometry) into split / sidebar / hybrid
+    // layouts routes sections into the right column or sidebar instead of dumping
+    // everything into a single column and leaving the other blank.
+    const categoryToTargetZone: Record<string, string> = {};
+    Object.entries(nextTemplate?.zones || {}).forEach(([zoneId, snippetIds]) => {
+      if (!allowed.has(zoneId) || !Array.isArray(snippetIds)) return;
+      snippetIds.forEach((snippetId) => {
+        const category = SNIPPETS[snippetId]?.category;
+        if (category && !categoryToTargetZone[category]) {
+          categoryToTargetZone[category] = zoneId;
+        }
+      });
+    });
+
+    const secondaryCategoryZones: Record<string, string> = {};
+    if (allowed.has('sidebar')) {
+      for (const cat of ['Contact', 'Skills', 'Languages', 'Interests', 'Certifications', 'Awards']) {
+        secondaryCategoryZones[cat] = 'sidebar';
+      }
+    } else if (allowed.has('left') && allowed.has('right')) {
+      for (const cat of ['Summary', 'Skills', 'Languages', 'Interests', 'Certifications', 'Awards']) {
+        secondaryCategoryZones[cat] = 'right';
+      }
+    }
+
     const targetFor = (zoneKey: string, block: any) => {
+      const category = SNIPPETS[block?.type]?.category;
+      if (category === 'Header') {
+        return categoryToTargetZone['Header'] || headerZone;
+      }
       if (zoneKey === 'header') return headerZone;
+      if (category && categoryToTargetZone[category]) {
+        return categoryToTargetZone[category];
+      }
+      if (category && secondaryCategoryZones[category]) {
+        return secondaryCategoryZones[category];
+      }
       if (allowed.has(zoneKey)) return zoneKey;
-      // A sidebar block in a template without one, or a column block in a
-      // single-column template: the primary zone always accepts it.
-      if (SNIPPETS[block?.type]?.category === 'Header') return headerZone;
       return primaryZone;
     };
 
     const remapped: Record<string, any[]> = {};
+    allowed.forEach((zoneId) => {
+      remapped[zoneId] = [];
+    });
     const push = (zoneKey: string, block: any) => {
       if (!remapped[zoneKey]) remapped[zoneKey] = [];
       remapped[zoneKey].push(block);
@@ -1539,6 +1591,27 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
         push(targetFor(zoneKey, block), block);
       });
     });
+
+    // Balance fallback: if a 2-col or sidebar layout ended up with an empty secondary
+    // column while the primary column has multiple blocks, move trailing non-header
+    // blocks so split/sidebar templates never render with a blank column.
+    if (allowed.has('right') && (remapped.right || []).length === 0) {
+      const donorKey = allowed.has('left') && (remapped.left || []).length > 1
+        ? 'left'
+        : (remapped[primaryZone] || []).length > 1
+          ? primaryZone
+          : null;
+      if (donorKey) {
+        const donor = remapped[donorKey];
+        const moveCount = Math.max(1, Math.floor(donor.length / 2));
+        remapped.right = donor.splice(donor.length - moveCount, moveCount);
+      }
+    }
+    if (allowed.has('sidebar') && (remapped.sidebar || []).length === 0 && (remapped.main || []).length > 1) {
+      const mainBlocks = remapped.main;
+      const moveCount = Math.max(1, Math.floor(mainBlocks.length / 3));
+      remapped.sidebar = mainBlocks.splice(mainBlocks.length - moveCount, moveCount);
+    }
 
     return nextTemplate?.type === 'hybrid-split' ? legacyHybridOrders(remapped) : remapped;
   }, []);
@@ -1562,6 +1635,17 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
         }, {});
     setZones(initialZones);
     zonesRef.current = initialZones;
+    const isDarkSidebarTpl =
+      template.type === 'sidebar-left-dark' || template.type === 'sidebar-right-dark';
+    const isLightSidebarTpl =
+      template.type === 'sidebar-left' ||
+      template.type === 'sidebar-right' ||
+      template.type === 'top-sidebar-left' ||
+      template.type === 'top-sidebar-right';
+    const resolvedSidebarBg =
+      template.preferredSidebarBgColor ??
+      (isDarkSidebarTpl ? '#1e293b' : isLightSidebarTpl ? '#f8fafc' : undefined);
+
     setDesign((prev: any) => ({
       ...prev,
       sectionGap: template.preferredSectionGap ?? prev.sectionGap,
@@ -1577,6 +1661,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
       // an entry's description is ONE combined view of paragraphs and bullets.)
       ...(template.preferredFont != null ? { font: template.preferredFont } : {}),
       ...(template.preferredAccentColor != null ? { accentColor: template.preferredAccentColor } : {}),
+      ...(resolvedSidebarBg != null ? { sidebarBgColor: resolvedSidebarBg } : {}),
     }));
     const portalTarget = typeof document !== 'undefined' && document.getElementById('builder-utility-panel-portal');
     if (!portalTarget) {

@@ -118,6 +118,7 @@ export default async function proxy(req: NextRequest) {
   const correlationId = resolveCorrelationId(req.headers.get(CORRELATION_HEADER));
   const downstreamHeaders = new Headers(req.headers);
   downstreamHeaders.set(CORRELATION_HEADER, correlationId);
+  downstreamHeaders.set('x-pathname', pathname);
 
   const tag = <T extends NextResponse>(res: T): T => {
     res.headers.set(CORRELATION_HEADER, correlationId);

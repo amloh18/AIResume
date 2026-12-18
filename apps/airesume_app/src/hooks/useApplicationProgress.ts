@@ -80,10 +80,18 @@ export interface ApplicationProgressResult {
   refetch: () => void;
 }
 
-export function useApplicationProgress(): ApplicationProgressResult {
+export interface UseApplicationProgressOptions {
+  enabled?: boolean;
+}
+
+export function useApplicationProgress(
+  options: UseApplicationProgressOptions = {},
+): ApplicationProgressResult {
+  const { enabled = true } = options;
   const query = useQuery<ApplicationProgressResponse>({
     queryKey: APPLICATION_PROGRESS_QUERY_KEY,
     queryFn: fetchApplicationProgress,
+    enabled,
     staleTime: 1_000,
     /*
       Adaptive polling. The function form re-evaluates after every fetch, so the
@@ -91,6 +99,7 @@ export function useApplicationProgress(): ApplicationProgressResult {
       effect, no dangling timer, and no polling for parked rows.
     */
     refetchInterval: (q) => {
+      if (!enabled) return false;
       const running = q.state.data?.runningCount ?? 0;
       return running > 0 ? RUNNING_POLL_MS : false;
     },

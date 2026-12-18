@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useEffect, useMemo } from 'react';
+import { usePathname } from 'next/navigation';
 import { FeaturePromotionProvider as ContextProvider, useFeaturePromotion } from '@/contexts/FeaturePromotionContext';
 import { usePromotionContext } from '@/hooks/usePromotionContext';
 import { selectPromotion } from '@/lib/promotions/promotionManager';
+import { isSessionIsolatedPath } from '@/lib/utils/toast-suppression';
 import FeaturePromotionCard from './FeaturePromotionCard';
 
 function PromotionRenderer() {
@@ -95,12 +97,17 @@ function PromotionRenderer() {
 }
 
 export default function FeaturePromotionProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const isolated = isSessionIsolatedPath(pathname);
+
   return (
     <ContextProvider>
       {children}
-      <React.Suspense fallback={null}>
-        <PromotionRenderer />
-      </React.Suspense>
+      {!isolated && (
+        <React.Suspense fallback={null}>
+          <PromotionRenderer />
+        </React.Suspense>
+      )}
     </ContextProvider>
   );
 }

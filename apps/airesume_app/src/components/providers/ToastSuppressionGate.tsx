@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { setToastSuppression, isToastSuppressedPath } from '@/lib/utils/toast-suppression';
 import { toast } from '@/lib/hot-toast';
+import { clearToasts } from '@/hooks/use-toast';
 
 /**
  * Global toast suppression gate.
@@ -34,7 +35,10 @@ export default function ToastSuppressionGate() {
     // react-hot-toast's auto-dismiss timer lives inside `useToaster`, which never
     // runs while <Toaster/> is unmounted — so a queued toast would sit in the store
     // indefinitely and then flash on the next authed page. Drain it.
-    if (suppressed) toast.removeAll();
+    if (suppressed) {
+      toast.removeAll();
+      clearToasts();
+    }
   }, [pathname, isAuthenticated, suppressed]);
 
   return null;

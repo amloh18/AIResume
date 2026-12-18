@@ -1958,12 +1958,25 @@ export const CanvasZone = ({ readOnly = false, zoneId, blocks, cvData, EditableW
 export const StaticLayoutRenderer = ({ template, cvData, ReadOnlyWrapper, design, snippetExtra, interactive }: any) => {
   // Priority: explicit design prop > saved canvas design in metadata > hardcoded defaults
   const savedDesign = cvData?.metadata?.canvasDesign || {};
+  const isDarkSidebarTemplate =
+    template?.type === 'sidebar-left-dark' || template?.type === 'sidebar-right-dark';
+  const templateSidebarBg =
+    template?.preferredSidebarBgColor || (isDarkSidebarTemplate ? '#1e293b' : '#f8fafc');
   const defaultDesign = {
-    font: 'Inter', fontSize: 13.5, spacing: 1.0, accentColor: '#22c55e',
-    pageMargin: 40, showContactIcons: true, showHeaderIcons: true,
-    sidebarBgColor: '#f8fafc', sectionGap: 16,
+    font: template?.preferredFont || 'Inter',
+    fontSize: template?.preferredFontSize ?? 13.5,
+    spacing: template?.preferredSpacing ?? 1.0,
+    accentColor: template?.preferredAccentColor || '#22c55e',
+    pageMargin: template?.preferredPageMargin ?? 40,
+    showContactIcons: true,
+    showHeaderIcons: true,
+    sidebarBgColor: templateSidebarBg,
+    sectionGap: template?.preferredSectionGap ?? 16,
     ...savedDesign,  // overlay with user's saved design (fixes dashboard card thumbnails)
     ...design,       // overlay with explicit prop (fixes template-modal thumbnails)
+    ...(isDarkSidebarTemplate && !design?.sidebarBgColor && !savedDesign?.sidebarBgColor
+      ? { sidebarBgColor: templateSidebarBg }
+      : {}),
   };
   // Entry descriptions are ONE combined view: paragraphs and bullets always
   // render together. There is deliberately no description-layout switch — the

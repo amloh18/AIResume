@@ -23,15 +23,28 @@ import ReactQueryProvider from './ReactQueryProvider';
 import ToastSuppressionGate from './ToastSuppressionGate';
 import GatedHotToaster from './GatedHotToaster';
 import AutoApplyQueueWidget from '@/components/applications/AutoApplyQueueWidget';
+import {
+  isSessionFreeLandingPath,
+  isSessionIsolatedPath,
+  isToastSuppressedPath,
+} from '@/lib/utils/toast-suppression';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 
 interface ClientProvidersProps {
   children: ReactNode;
   session?: Session | null; // Session from getServerSession
+  initialSessionSkipped?: boolean;
 }
 
-function ConditionalProviders({ children }: ClientProvidersProps) {
+function ConditionalProviders({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { data: session, status } = useSession();
+  const isAuthenticated = status === 'authenticated' && !!session?.user;
+  const routeIsolated = isSessionIsolatedPath(pathname);
+  const suppressed = isToastSuppressedPath(pathname, isAuthenticated);
+  const showSessionOverlays = !routeIsolated && !suppressed;
+
   return (
     <ThemeProvider>
       <ProgressToastProvider>
@@ -42,9 +55,9 @@ function ConditionalProviders({ children }: ClientProvidersProps) {
                 <PerformanceMonitor />
                 <CookieConsent />
                 <SessionCleanup />
-                <Toaster />
+                {showSessionOverlays && <Toaster />}
                 <GatedHotToaster />
-                <AutoApplyQueueWidget />
+                {showSessionOverlays && <AutoApplyQueueWidget />}
                 <ToastSuppressionGate />
                 <AuthModal />
                 {children}
@@ -57,7 +70,14 @@ function ConditionalProviders({ children }: ClientProvidersProps) {
   );
 }
 
-export default function ClientProviders({ children, session }: ClientProvidersProps) {
+export default function ClientProviders({
+  children,
+  session,
+  initialSessionSkipped = false,
+}: ClientProvidersProps) {
+  const pathname = usePathname();
+  const isLandingIsolated = isSessionFreeLandingPath(pathname);
+
   useEffect(() => {
     // Delay error handler setup to avoid race conditions with React initialization
     const timeoutId = setTimeout(() => {
@@ -80,7 +100,11 @@ export default function ClientProviders({ children, session }: ClientProvidersPr
 
   return (
     <ReactQueryProvider>
-      <SessionProvider session={session}>
+      <SessionProvider
+        key={isLandingIsolated ? 'landing-session-isolated' : 'app-session'}
+        isolated={isLandingIsolated}
+        session={isLandingIsolated ? null : initialSessionSkipped ? undefined : session}
+      >
         {/* REFACTORED: Flattened provider nesting from 6 levels to 4 levels */}
         {/* Removed AdminAuthProvider - now deprecated, use useSession() directly */}
         <AuthProvider>

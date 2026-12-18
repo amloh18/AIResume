@@ -259,35 +259,20 @@ export default function ExploreStudioClient() {
   // Active CV Data & Template
   const [cvData, setCvData] = useState<UnifiedCVDataStructure>(MOCK_PERSONAS.tech.data);
   const [activeTemplate, setActiveTemplate] = useState<any>(() => {
-    const raw = CANVAS_TEMPLATES[0];
+    const raw = CANVAS_TEMPLATES[0] as any;
     return {
+      ...raw,
       id: raw.id,
       _id: raw.id,
       name: raw.name,
       type: raw.type,
-      zones: {
-        main: [
-          'header-minimal',
-          'summary-clean',
-          'experience-standard',
-          'education-standard',
-          'projects-standard',
-          'skills-category-inline',
-          'certifications-standard',
-          'awards-standard',
-          'publications-standard',
-          'volunteer-standard',
-          'languages-comma',
-          'interests-pills',
-          'references-standard',
-        ],
-      },
+      zones: JSON.parse(JSON.stringify(raw.zones)),
       titleStyle: raw.titleStyle,
-      sidebarTitleStyle: (raw as any).sidebarTitleStyle || 'sidebar-default',
+      sidebarTitleStyle: raw.sidebarTitleStyle || 'sidebar-default',
       globalStyles: {
-        primaryColor: '#013f2e',
-        fontFamily: 'Inter',
-      }
+        primaryColor: raw.preferredAccentColor || '#013f2e',
+        fontFamily: raw.preferredFont || 'Inter',
+      },
     };
   });
 
@@ -339,6 +324,7 @@ export default function ExploreStudioClient() {
         setCvData(MOCK_PERSONAS[step.personaKey].data);
         setAccentColor(step.color);
         setActiveTemplate({
+          ...(tplDef as any),
           id: tplDef.id,
           _id: tplDef.id,
           name: tplDef.name,
@@ -348,7 +334,7 @@ export default function ExploreStudioClient() {
           sidebarTitleStyle: (tplDef as any).sidebarTitleStyle || 'sidebar-default',
           globalStyles: {
             primaryColor: step.color,
-            fontFamily: 'Inter',
+            fontFamily: (tplDef as any).preferredFont || 'Inter',
           }
         });
 
@@ -362,7 +348,15 @@ export default function ExploreStudioClient() {
   // Handle Template Select (Manual)
   const handleSelectTemplate = (templateDef: any) => {
     handleUserIntervention();
+    // Strip stale canvas metadata so the showcase canvas mounts the newly selected
+    // template's exact column/sidebar zone structure instead of keeping previous zones.
+    setCvData((prev: any) => {
+      if (!prev?.metadata) return prev;
+      const { metadata: _ignored, ...rest } = prev;
+      return rest;
+    });
     setActiveTemplate({
+      ...templateDef,
       id: templateDef.id,
       _id: templateDef.id,
       name: templateDef.name,
@@ -371,8 +365,8 @@ export default function ExploreStudioClient() {
       titleStyle: templateDef.titleStyle,
       sidebarTitleStyle: templateDef.sidebarTitleStyle || 'sidebar-default',
       globalStyles: {
-        primaryColor: accentColor,
-        fontFamily: 'Inter',
+        primaryColor: templateDef.preferredAccentColor || accentColor,
+        fontFamily: templateDef.preferredFont || 'Inter',
       }
     });
   };
@@ -509,6 +503,7 @@ export default function ExploreStudioClient() {
             {activeDoc === 'cv' ? (
               <div className="flex-1 min-h-0 w-full h-full overflow-auto">
                 <CVBuilderProAdapter
+                  key={activeTemplate.id || activeTemplate._id}
                   cvData={cvData}
                   template={activeTemplate}
                   theme={canvasTheme}
@@ -581,7 +576,7 @@ export default function ExploreStudioClient() {
                           onSelect={handleSelectTemplate}
                           cvData={canvasData}
                           ReadOnlyWrapper={ReadOnlyWrapper}
-                          design={{ accentColor, fontFamily: 'Inter' }}
+                          design={{ accentColor, font: 'Inter' }}
                         />
                       </CanvasContext.Provider>
                     </div>
@@ -824,6 +819,7 @@ export default function ExploreStudioClient() {
               documentSwitchEnabled={true}
               hasCoverLetter={true}
               disabledPanels={activeDoc === 'cover-letter' ? ['json'] : undefined}
+              hideStepTiles={true}
             />
           </div>
         </div>

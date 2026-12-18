@@ -7,15 +7,16 @@ import { Session } from 'next-auth';
 interface SessionProviderProps {
   children: ReactNode;
   session?: Session | null;
+  isolated?: boolean;
 }
 
-export default function SessionProvider({ children, session }: SessionProviderProps) {
+export default function SessionProvider({ children, session, isolated = false }: SessionProviderProps) {
   return (
     <NextAuthSessionProvider
-      session={session}
-      // Add refetch interval to prevent stale sessions
-      refetchInterval={5 * 60} // 5 minutes
-      refetchOnWindowFocus={true}
+      session={isolated ? null : session}
+      // On isolated landing pages, never poll or refetch the session on focus
+      refetchInterval={isolated ? 0 : 5 * 60}
+      refetchOnWindowFocus={!isolated}
     >
       {children}
     </NextAuthSessionProvider>

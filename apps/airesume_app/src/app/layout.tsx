@@ -8,8 +8,10 @@ import DeferredAnalytics from '@/components/DeferredAnalytics'
 import ViewportMeta from '@/components/ViewportMeta'
 import GlobalCommandBar from '@/components/ui/GlobalCommandBar'
 import { getServerSession } from 'next-auth'
+import { headers } from 'next/headers'
 import { authConfig } from '@/lib/auth'
 import { geistFont } from '@/lib/fonts'
+import { isSessionFreeLandingPath } from '@/lib/utils/toast-suppression'
 
 // Allow Next.js to determine rendering strategy (SSG vs SSR) automatically
 export const dynamic = 'auto'
@@ -147,9 +149,22 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  // Fetch session on the server to prevent auth race conditions and flashes
+  // Keep landing and marketing/legal routes completely separate from user sessions:
+  // skip getServerSession() so opening `/` with an active session cookie does not
+  // query LoginSession/User or hydrate session state into the landing page.
+  let pathname: string | null = null;
+  try {
+    const requestHeaders = await headers();
+    pathname = requestHeaders.get('x-pathname');
+  } catch {
+    pathname = null;
+  }
+
+  const skipServerSession = isSessionFreeLandingPath(pathname);
+
+  // Fetch session on the server for non-landing routes to prevent auth race conditions and flashes
   // This initializes the ClientProviders (SessionProvider) with the correct state immediately
-  const session = await getServerSession(authConfig);
+  const session = skipServerSession ? null : await getServerSession(authConfig);
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -213,7 +228,7 @@ export default async function RootLayout({
             </div>
           </div>
         }>
-          <ClientProviders session={session}>
+          <ClientProviders session={session} initialSessionSkipped={skipServerSession}>
             {children}
             <GlobalCommandBar />
           </ClientProviders>

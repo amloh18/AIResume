@@ -130,7 +130,9 @@ export default function AutoApplyQueueWidget() {
   const isAuthenticated = status === 'authenticated' && !!session?.user;
   const suppressed = isToastSuppressedPath(pathname, isAuthenticated);
 
-  const { all, isError } = useApplicationProgress();
+  const { all, isError } = useApplicationProgress({
+    enabled: isAuthenticated && !suppressed,
+  });
   const liveStatuses = useJobLiveStatusStore((s) => s.statuses);
   const clearLiveStatus = useJobLiveStatusStore((s) => s.clearStatus);
   const setTrayState = useAutoApplyTrayStore((s) => s.setTrayState);
@@ -407,7 +409,7 @@ export default function AutoApplyQueueWidget() {
     [dismissItem, openJourneySidebarForItem, queryClient]
   );
 
-  if (suppressed || items.length === 0) {
+  if (suppressed || !isAuthenticated || items.length === 0) {
     return null;
   }
 

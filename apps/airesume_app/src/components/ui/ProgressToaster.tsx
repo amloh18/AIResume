@@ -1,7 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import { ProgressToast, ProgressToastData } from './ProgressToast';
+import { isToastSuppressedPath } from '@/lib/utils/toast-suppression';
 
 interface ProgressToastContextType {
   addToast: (toast: Omit<ProgressToastData, 'id'>) => string;
@@ -26,10 +29,23 @@ export function useProgressToast() {
 }
 
 export function ProgressToastProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { data: session, status } = useSession();
+  const isAuthenticated = status === 'authenticated' && !!session?.user;
+  const suppressed = isToastSuppressedPath(pathname, isAuthenticated);
   const [toasts, setToasts] = useState<ProgressToastData[]>([]);
+
+  useEffect(() => {
+    if (suppressed) {
+      setToasts([]);
+    }
+  }, [suppressed]);
 
   const addToast = useCallback((toast: Omit<ProgressToastData, 'id'>) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    if (suppressed) {
+      return id;
+    }
     const newToast: ProgressToastData = {
       duration: toast.variant === 'progress' ? 10000 : 5000,
       showTimer: true,
@@ -38,7 +54,7 @@ export function ProgressToastProvider({ children }: { children: React.ReactNode 
     };
     setToasts((prev) => [...prev, newToast]);
     return id;
-  }, []);
+  }, [suppressed]);
 
   const updateToast = useCallback((id: string, updates: Partial<ProgressToastData>) => {
     setToasts((prev) =>
@@ -89,18 +105,20 @@ export function ProgressToastProvider({ children }: { children: React.ReactNode 
       {/* Toast container - bottom right */}
       {/* Same top-of-stack rule as the other two toasters — a long-running
           progress card must be readable while a job sidebar is open. */}
-      <div
-        className="fixed right-4 z-[2147483000] flex w-[calc(100vw-2rem)] sm:w-[400px] flex-col gap-2.5 max-h-[calc(100vh-8rem)] overflow-hidden pointer-events-none transition-[bottom] duration-200"
-        style={{ bottom: 'var(--auto-apply-tray-offset, 16px)' }}
-      >
-        {toasts.map((toast) => (
-          <ProgressToast
-            key={toast.id}
-            {...toast}
-            onDismiss={removeToast}
-          />
-        ))}
-      </div>
+      {!suppressed && (
+        <div
+          className="fixed right-4 z-[2147483000] flex w-[calc(100vw-2rem)] sm:w-[400px] flex-col gap-2.5 max-h-[calc(100vh-8rem)] overflow-hidden pointer-events-none transition-[bottom] duration-200"
+          style={{ bottom: 'var(--auto-apply-tray-offset, 16px)' }}
+        >
+          {toasts.map((toast) => (
+            <ProgressToast
+              key={toast.id}
+              {...toast}
+              onDismiss={removeToast}
+            />
+          ))}
+        </div>
+      )}
     </ProgressToastContext.Provider>
   );
 }

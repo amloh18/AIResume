@@ -189,6 +189,12 @@ function toast({ ...props }: Toast) {
   }
 }
 
+function clearToasts() {
+  toastTimeouts.forEach((timeout) => clearTimeout(timeout))
+  toastTimeouts.clear()
+  dispatch({ type: "REMOVE_TOAST" })
+}
+
 function useToast() {
   const [state, setState] = useState<State>(memoryState)
 
@@ -209,4 +215,4 @@ function useToast() {
   }
 }
 
-export { useToast, toast }
+export { useToast, toast, clearToasts }

@@ -13,6 +13,7 @@ import {
   resolveToastGateState,
 } from '@/contexts/utils/notificationToast';
 import { useAutoApplyTrayStore } from '@/lib/stores/autoApplyTrayStore';
+import { isSessionIsolatedPath, isToastSuppressedPath } from '@/lib/utils/toast-suppression';
 
 interface NotificationContextType {
   notifications: INotification[];
@@ -67,27 +68,6 @@ function NotificationProviderWithSession({ children }: { children: React.ReactNo
   // Check if we're on admin route - skip session logic if so
   const isAdminRoute = pathname ? pathname.startsWith('/admin') : false;
 
-  // Check if we're on a public route - notifications should not be shown on public routes
-  const publicRoutes = [
-    '/',
-    '/sign-in',
-    '/sign-up',
-    '/sign-in',
-    '/auth/verify-email',
-    '/auth/error',
-    '/auth/reset-password',
-    '/ai-career-report',
-    '/onboarding',
-    '/onboarding-universal',
-    '/privacy-policy',
-    '/terms',
-    '/legal',
-    '/force-logout',
-    '/features',
-    '/templates',
-  ];
-  const isPublicRoute = pathname ? publicRoutes.some(route => pathname === route || pathname.startsWith(route)) : false;
-
   // Ensure we're mounted before using session (prevents SSR/hydration issues)
   useEffect(() => {
     setIsMounted(true);
@@ -100,11 +80,17 @@ function NotificationProviderWithSession({ children }: { children: React.ReactNo
   const session = sessionResult?.data || null;
   const status = sessionResult?.status || 'loading';
 
-  // Safely check authentication - handle null/undefined cases
-  // Also check that we're not on a public route (like landing page)
-  const isAuthenticated = isMounted &&
+  const hasSession = isMounted &&
     status === 'authenticated' &&
     !!session?.user;
+
+  // Landing, public marketing/legal, and auth routes must never fetch, stream,
+  // or toast session notifications — even when a session cookie is active.
+  const isPublicRoute =
+    isSessionIsolatedPath(pathname) || isToastSuppressedPath(pathname, hasSession);
+
+  // Only treat notifications as active on authenticated, non-public app routes
+  const isAuthenticated = hasSession && !isPublicRoute && !isAdminRoute;
 
   // Filter out expired time-sensitive notifications
   const filterExpiredNotifications = useCallback((notifs: INotification[]) => {
