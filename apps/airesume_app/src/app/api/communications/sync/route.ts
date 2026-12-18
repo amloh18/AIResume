@@ -18,6 +18,17 @@ export async function POST(request: NextRequest) {
 
     const result = await ingestForUser(session.user.id);
 
+    if (result.errors > 0 && result.processed === 0 && result.lastError) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Mail server sync failed: ${result.lastError}`,
+          data: result,
+        },
+        { status: 502 }
+      );
+    }
+
     return NextResponse.json({
       success: true,
       data: {

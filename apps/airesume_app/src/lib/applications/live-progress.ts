@@ -838,17 +838,7 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
   };
 }
 
-/** "greenhouse" → "Greenhouse" — for live text. */
-function prettyAts(ats: string): string {
-  const known: Record<string, string> = {
-    greenhouse: 'Greenhouse',
-    lever: 'Lever',
-    ashby: 'Ashby',
-    workable: 'Workable',
-    workday: 'Workday',
-    naukri: 'Naukri',
-    indeed: 'Indeed',
-    adzuna: 'Adzuna',
-  };
-  return known[ats.toLowerCase()] || ats;
+/** Never expose internal ATS vendor names to end users in live progress copy. */
+function prettyAts(_ats: string): string {
+  return 'ATS';
 }

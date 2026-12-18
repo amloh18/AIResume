@@ -27,6 +27,10 @@ import { repairTailoredCv } from '@/lib/cv-tailoring/tailoringRepair';
 import { parseJsonObjectLoose } from '@/lib/utils/json-extract';
 import { diffCVData } from '@/types/cv-edit-ops';
 import {
+  enrichAndPersistJobDescription,
+  isThinJobDescription,
+} from '@/lib/jobs/enrichJobDescription';
+import {
   buildGenerationContext,
   summarizeGenerationContext,
   type GenerationContext,
@@ -293,6 +297,30 @@ export async function createJourneyDocuments(
         coverLetterId: null,
         error: 'Job not found'
       };
+    }
+
+    // Hydrate 1-line placeholder descriptions from the live job URL before building
+    // intelligence context or tailoring CV/cover letter.
+    if (shouldTailorDocuments && isThinJobDescription(job.jobDescription) && job.jobUrl) {
+      try {
+        const db = mongoose.connection.db;
+        if (db) {
+          const enriched = await enrichAndPersistJobDescription({
+            db,
+            jobApplicationId: job._id.toString(),
+            jobId: (job as any).jobId ? String((job as any).jobId) : undefined,
+            jobUrl: job.jobUrl,
+            userId,
+          });
+          if (enriched?.html) {
+            job.jobDescription = enriched.html;
+          }
+        }
+      } catch (enrichErr) {
+        log.warn('⚠️ Journey Document Service - On-demand JD enrichment skipped', {
+          error: (enrichErr as Error).message,
+        });
+      }
     }
 
     /*

@@ -33,6 +33,7 @@ const ProgressTrackingWidget: React.FC<ProgressTrackingWidgetProps> = ({ userId 
   const [data, setData] = useState<ProgressData[]>([]);
   const [filter, setFilter] = useState<'all' | 'jobs' | 'cvs' | 'coverLetters'>('all');
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d'>('7d');
 
   useEffect(() => {
@@ -41,79 +42,38 @@ const ProgressTrackingWidget: React.FC<ProgressTrackingWidgetProps> = ({ userId 
 
   const fetchProgressData = async () => {
     if (!userId) {
-      console.warn('ProgressTrackingWidget: No userId provided');
-      setData(generateMockData());
+      setData([]);
+      setErrorMsg(null);
       setLoading(false);
       return;
     }
 
     try {
       setLoading(true);
-      console.log('ProgressTrackingWidget: Fetching data for userId:', userId, 'range:', timeRange);
+      setErrorMsg(null);
       const response = await fetch(`/api/analytics/progress?userId=${userId}&range=${timeRange}`);
 
       if (response.ok) {
         const result = await response.json();
-        console.log('ProgressTrackingWidget: API response:', result);
-        if (result.success && result.data) {
-          // Always use real data, even if it's all zeros - this is the actual user data
-          console.log('ProgressTrackingWidget: Received data from API', {
-            dataLength: result.data.length,
-            sampleData: result.data.slice(0, 3),
-            summary: result.summary
-          });
+        if (result.success && Array.isArray(result.data)) {
           setData(result.data);
-          console.log('ProgressTrackingWidget: Using real data, points:', result.data.length);
         } else {
-          console.warn('ProgressTrackingWidget: API returned unsuccessful response:', result);
-          // Only use mock data if API explicitly failed
-          setData(generateMockData());
+          setData([]);
+          setErrorMsg(result?.error || 'Could not load progress data');
         }
       } else {
-        const errorText = await response.text().catch(() => 'Unknown error');
-        console.error('ProgressTrackingWidget: Failed to fetch progress data:', response.status, errorText);
-
-        // If unauthorized, don't use mock data - show empty state
-        if (response.status === 401) {
-          console.warn('ProgressTrackingWidget: Unauthorized - user not authenticated');
-          setData([]);
-        } else {
-          // Only use mock data on other API failures
-          setData(generateMockData());
+        setData([]);
+        if (response.status !== 401) {
+          setErrorMsg('Could not load progress data');
         }
       }
     } catch (error) {
-      // Safely handle error - check if it's an Event object
-      if (error instanceof Error) {
-        console.error('ProgressTrackingWidget: Error fetching progress data:', error.message);
-      } else if (error && typeof error === 'object' && 'target' in error) {
-        console.error('ProgressTrackingWidget: Error fetching progress data: Event object received');
-      } else {
-        console.error('ProgressTrackingWidget: Error fetching progress data:', String(error));
-      }
-      setData(generateMockData());
+      console.error('ProgressTrackingWidget: Error fetching progress data:', error);
+      setData([]);
+      setErrorMsg('Could not load progress data');
     } finally {
       setLoading(false);
     }
-  };
-
-  const generateMockData = (): ProgressData[] => {
-    const days = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90;
-    const data: ProgressData[] = [];
-
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date();
-      date.setDate(date.getDate() - i);
-
-      data.push({
-        date: date.toISOString().split('T')[0],
-        jobs: Math.floor(Math.random() * 5) + 1,
-        cvs: Math.floor(Math.random() * 3) + 1,
-        coverLetters: Math.floor(Math.random() * 4) + 1,
-      });
-    }
-
-    return data;
   };
 
   const getFilteredData = () => {
@@ -150,10 +110,9 @@ const ProgressTrackingWidget: React.FC<ProgressTrackingWidgetProps> = ({ userId 
     });
 
     if (filteredData.length === 0) {
-      console.warn('ProgressTrackingWidget: No data to render');
       return (
         <div className="flex items-center justify-center h-full text-gray-500 dark:text-gray-400">
-          <p>No data available for the selected time range</p>
+          <p>{errorMsg || 'No data available for the selected time range'}</p>
         </div>
       );
     }

@@ -59,7 +59,8 @@ export interface CandidateMatchingProfile {
 export async function extractCandidateProfile(db: Db, userId: string): Promise<CandidateMatchingProfile> {
   const usersColl = db.collection('users');
   const cvsColl = db.collection('cvs');
-  const profilesColl = db.collection('jobSearchProfiles');
+  // Mongoose writes JobSearchProfile to the lowercase `jobsearchprofiles` collection.
+  const profilesColl = db.collection('jobsearchprofiles');
 
   let userObjId: ObjectId | null = null;
   try {
@@ -195,8 +196,9 @@ export async function extractCandidateProfile(db: Db, userId: string): Promise<C
   const onboarding = (user as any)?.onboarding || {};
   const autoApplyPrefs = (user as any)?.autoApplyPreferences || {};
 
-  const targetRoles = onboarding.target_roles
-    || autoApplyPrefs.targetRoles
+  const targetRoles =
+    (Array.isArray(onboarding.target_roles) && onboarding.target_roles.length > 0 ? onboarding.target_roles : null)
+    || (Array.isArray(autoApplyPrefs.targetRoles) && autoApplyPrefs.targetRoles.length > 0 ? autoApplyPrefs.targetRoles : null)
     || (user?.headline ? [user.headline] : ['Software Engineer']);
   const roleFamilies = targetRoles
     .map((r: string) => resolveRoleFamily(r))

@@ -43,6 +43,7 @@ import type { TrackerSidebarOpenContext } from '@/components/dashboard/jobs/trac
 import { useJobsPersistence } from '@/lib/hooks/useJobsPersistence';
 import { useFocusMode } from '@/lib/hooks/useFocusMode';
 import { useDebounce } from '@/hooks/useDebounce';
+import { formatUserJobSource } from '@/lib/utils/job-source-display';
 import { usePaymentModal } from '@/contexts/PaymentModalContext';
 import { isJourneyCv, isJourneyCoverLetter } from '@/lib/utils/document-kind';
 import {
@@ -437,7 +438,10 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
     }
 
     if (sourceFilter !== 'all') {
-      result = result.filter(j => (j.source || 'direct').toLowerCase().includes(sourceFilter.toLowerCase()));
+      const wantLabel = sourceFilter === 'extension' ? 'Extension' : 'ATS';
+      result = result.filter(
+        j => formatUserJobSource(j.source, (j as any).atsType) === wantLabel
+      );
     }
 
     result.sort((a, b) => {
@@ -623,7 +627,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
 
     if (actionId === 'enter_code') {
       const code = window.prompt(
-        'Enter the 8-character verification code sent to your email by Greenhouse:'
+        'Enter the 8-character verification code sent to your email:'
       );
       if (!code || code.trim().length < 4) return;
 
@@ -953,14 +957,9 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
               value={sourceFilter}
               onChange={setSourceFilter}
               options={[
-                { id: 'all', label: 'All Portals / Sources' },
-                { id: 'direct', label: 'Direct ATS' },
-                { id: 'naukri', label: 'Naukri.com' },
-                { id: 'indeed', label: 'Indeed' },
-                { id: 'greenhouse', label: 'Greenhouse ATS' },
-                { id: 'lever', label: 'Lever ATS' },
-                { id: 'adzuna', label: 'Adzuna' },
-                { id: 'linkedin', label: 'LinkedIn' },
+                { id: 'all', label: 'All Sources' },
+                { id: 'ats', label: 'ATS' },
+                { id: 'extension', label: 'Extension' },
               ]}
             />
 

@@ -14,11 +14,29 @@ import nodemailer from 'nodemailer';
 // Configuration
 // ============================================================================
 
+let resolvedJmapBaseUrl: string | null = null;
+
+function getJmapCandidateUrls(): string[] {
+  const configured = process.env.STALWART_JMAP_URL?.trim();
+  const candidates = [
+    resolvedJmapBaseUrl,
+    configured,
+    'http://stalwart-mail:8080/jmap',
+    'http://172.19.0.1:8085/jmap',
+    'http://172.17.0.1:8085/jmap',
+  ].filter((u): u is string => Boolean(u && u.trim()));
+
+  return Array.from(new Set(candidates.map((u) => u.replace(/\/+$/, ''))));
+}
+
 function getJmapConfig() {
-  const baseUrl = process.env.STALWART_JMAP_URL || 'http://stalwart-mail:8080/jmap';
+  const baseUrl =
+    resolvedJmapBaseUrl ||
+    process.env.STALWART_JMAP_URL ||
+    'http://stalwart-mail:8080/jmap';
   const user = process.env.STALWART_JMAP_USER || 'admin';
   const pass = process.env.STALWART_JMAP_PASSWORD || process.env.STALWART_RECOVERY_PASSWORD || 'BuildAIResume2026!';
-  return { baseUrl, user, pass };
+  return { baseUrl: baseUrl.replace(/\/+$/, ''), user, pass };
 }
 
 function getSmtpConfig() {
@@ -65,24 +83,43 @@ export async function getJmapSession(): Promise<JmapSession> {
     return cachedSession;
   }
 
-  const { baseUrl, user, pass } = getJmapConfig();
+  const { user, pass } = getJmapConfig();
   const auth = Buffer.from(`${user}:${pass}`).toString('base64');
+  const candidates = getJmapCandidateUrls();
 
-  const response = await fetch(`${baseUrl}/session`, {
-    headers: {
-      'Authorization': `Basic ${auth}`,
-    },
-  });
+  let response: Response | null = null;
+  let activeBaseUrl = candidates[0];
+  let lastErr: Error | null = null;
 
-  if (!response.ok) {
-    throw new Error(`JMAP session failed: ${response.status} ${response.statusText}`);
+  for (const candidateUrl of candidates) {
+    try {
+      const res = await fetch(`${candidateUrl}/session`, {
+        headers: {
+          'Authorization': `Basic ${auth}`,
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok) {
+        response = res;
+        activeBaseUrl = candidateUrl;
+        resolvedJmapBaseUrl = candidateUrl;
+        break;
+      }
+      lastErr = new Error(`JMAP session failed (${candidateUrl}): ${res.status} ${res.statusText}`);
+    } catch (err: any) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  if (!response || !response.ok) {
+    throw lastErr || new Error('JMAP session failed: unreachable');
   }
 
   const session = await response.json();
 
-  // Option A: If baseUrl is internal, rewrite external URLs to use baseUrl origin
+  // Rewrite returned session URLs to use the reachable origin
   try {
-    const baseOrigin = new URL(baseUrl).origin;
+    const baseOrigin = new URL(activeBaseUrl).origin;
     const rewriteUrl = (url?: string) => {
       if (!url) return url;
       try {

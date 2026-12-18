@@ -20,6 +20,7 @@ import { auditCvForJob, type TailoringIssue, type TailoringAuditReport } from '@
 interface TailoringIssuesPanelProps {
   job: any;
   masterCv?: any;
+  masterCvId?: string;
   className?: string;
   onResolveIssue?: (issue: TailoringIssue) => void;
   compact?: boolean;
@@ -39,6 +40,7 @@ interface TailoringIssuesPanelProps {
 export const TailoringIssuesPanel: React.FC<TailoringIssuesPanelProps> = ({
   job,
   masterCv,
+  masterCvId,
   className = '',
   onResolveIssue,
   compact = false,
@@ -65,8 +67,17 @@ export const TailoringIssuesPanel: React.FC<TailoringIssuesPanelProps> = ({
       onResolveIssue(issue);
       return;
     }
-    // Default action navigates to profile CV editor
-    router.push('/dashboard/resumes');
+    // Route directly to the Profile CV editor (never the dead /dashboard/resumes route).
+    const resolvedMasterId =
+      masterCvId ||
+      (masterCv?.cvType === 'master' || masterCv?.metadata?.isMaster
+        ? masterCv?.id || masterCv?._id
+        : undefined);
+    router.push(
+      resolvedMasterId
+        ? `/editor?mode=edit-master&cvId=${encodeURIComponent(String(resolvedMasterId))}`
+        : '/editor?doc=master-cv&master=true'
+    );
   };
 
   if (isLoading) {

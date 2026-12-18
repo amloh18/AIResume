@@ -3,7 +3,7 @@ import mongoose, { Document, Schema } from 'mongoose';
 // EMAIL ACCOUNT
 export interface IEmailAccount extends Document {
   userId: mongoose.Types.ObjectId | string;
-  provider: 'gmail' | 'outlook' | 'imap';
+  provider: 'gmail' | 'outlook' | 'imap' | 'stalwart';
   emailAddress: string;
   oauthAccessToken?: string;
   oauthRefreshToken?: string;
@@ -22,7 +22,7 @@ export interface IEmailAccount extends Document {
 
 const EmailAccountSchema = new Schema<IEmailAccount>({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  provider: { type: String, enum: ['gmail', 'outlook', 'imap'], required: true },
+  provider: { type: String, enum: ['gmail', 'outlook', 'imap', 'stalwart'], required: true },
   emailAddress: { type: String, required: true },
   oauthAccessToken: { type: String },
   oauthRefreshToken: { type: String },

@@ -10,23 +10,38 @@ export async function GET(request: NextRequest) {
       totalUsers,
       activeUsers,
       totalJobs,
-      totalApplications
+      totalApplications,
+      positiveOutcomes,
+      landedOffers,
     ] = await Promise.all([
       User.countDocuments({}),
       User.countDocuments({ 'subscription.status': 'active' }),
       Job.countDocuments({}),
-      JobApplication.countDocuments({})
+      JobApplication.countDocuments({}),
+      JobApplication.countDocuments({
+        $or: [
+          { currentStage: { $in: ['interview', 'offer', 'accepted'] } },
+          { status: { $in: ['interview', 'offer', 'accepted'] } },
+        ],
+      }),
+      JobApplication.countDocuments({
+        $or: [
+          { currentStage: { $in: ['offer', 'accepted'] } },
+          { status: { $in: ['offer', 'accepted'] } },
+        ],
+      }),
     ]);
 
-    // Calculate success rate based on applications (mock logic for now as we don't have outcome data easily accessible)
-    // In a real scenario, this would check for 'hired' status in applications
-    const successRate = totalApplications > 0 ? 15 : 0;
+    const successRate =
+      totalApplications > 0 ? Math.round((positiveOutcomes / totalApplications) * 100) : 0;
 
     const metrics = {
       totalUsers,
       activeUsers,
+      totalJobs,
+      totalApplications,
       successRate,
-      jobsLanded: totalApplications // Using applications as a proxy for "jobs landed" or similar activity for now
+      jobsLanded: landedOffers,
     };
 
     return NextResponse.json(metrics);

@@ -452,6 +452,23 @@ async function assembleCandidateProfile(
   const country = basics?.location?.countryCode || basics?.location?.country || user?.country || '';
   const location = context.location || basics?.location?.city || user?.location || [city, country].filter(Boolean).join(', ');
 
+  const skillsList: string[] = Array.isArray(cvData?.skills)
+    ? cvData.skills
+        .flatMap((s: any) => (Array.isArray(s?.keywords) ? s.keywords : [s?.name || s]))
+        .map((v: any) => (typeof v === 'string' ? v.trim() : ''))
+        .filter(Boolean)
+    : [];
+
+  const experienceHighlights: string[] = (Array.isArray(work) ? work : [])
+    .slice(0, 4)
+    .map((w: any) => {
+      const title = w?.position || w?.title || '';
+      const company = w?.company || w?.name || '';
+      const bullets = Array.isArray(w?.highlights) ? w.highlights.slice(0, 2).join('; ') : w?.summary || '';
+      return `${title}${company ? ` at ${company}` : ''}${bullets ? `: ${String(bullets).slice(0, 180)}` : ''}`.trim();
+    })
+    .filter(Boolean);
+
   const candidateData = {
     firstName,
     lastName,
@@ -467,6 +484,12 @@ async function assembleCandidateProfile(
     jobTitle: work[0]?.position || work[0]?.title || basics?.label || context.title || '',
     degree: education[0]?.studyType || education[0]?.degree || '',
     school: education[0]?.institution || '',
+    summary: String(basics?.summary || cvData?.summary || '').trim(),
+    skills: skillsList.slice(0, 25),
+    experienceHighlights,
+    targetJobTitle: context.title,
+    targetCompany: context.company,
+    targetJobDescription: context.description || '',
     workAuthorization: user?.workAuthorization !== 'unauthorized',
     visaSponsorship: Boolean(user?.visaSponsorship),
     salaryExpectation: user?.salaryPreference || 'Negotiable',
@@ -624,10 +647,10 @@ export class UnifiedApplyService {
       },
     });
 
-    // 5. Generate screening answers if questions provided
+    // 5. Generate screening answers if questions provided (deterministic + agy_bridge batching)
     let screeningAnswers: ApplyResult['screeningAnswers'] = [];
     if (context.screeningQuestions && context.screeningQuestions.length > 0) {
-      screeningAnswers = this.generateScreeningAnswers(context.screeningQuestions, userProfile, context);
+      screeningAnswers = await this.generateScreeningAnswers(context.screeningQuestions, userProfile, context);
     }
 
     // 6. Application Quality Gate — verify preconditions before submission
@@ -1160,44 +1183,94 @@ export class UnifiedApplyService {
     return Math.max(1, Math.round(totalMonths / 12));
   }
 
-  private static generateScreeningAnswers(
+  private static async generateScreeningAnswers(
     questions: (string | { question: string; type?: string; options?: string[] })[],
     profile: any,
     context: ApplyJobContext
-  ): { question: string; answer: string | number | boolean; confidence: number }[] {
-    return questions.map((q) => {
+  ): Promise<{ question: string; answer: string | number | boolean; confidence: number }[]> {
+    const results: Array<{ question: string; answer: string | number | boolean; confidence: number }> = [];
+    const unresolvedIndices: Array<{ idx: number; qText: string; type: string; options?: string[] }> = [];
+
+    questions.forEach((q, idx) => {
       const qText = typeof q === 'string' ? q : q.question;
       const lower = qText.toLowerCase();
 
       if (/authorized|eligible|legally/i.test(lower)) {
-        return { question: qText, answer: profile.workAuthorization === 'authorized' ? 'Yes' : 'No', confidence: 0.98 };
-      }
-      if (/sponsorship|visa/i.test(lower)) {
-        return { question: qText, answer: profile.visaSponsorship ? 'Yes' : 'No', confidence: 0.95 };
-      }
-      if (/expected.*(?:salary|compensation|ctc|pay)/i.test(lower)) {
+        results[idx] = { question: qText, answer: profile.workAuthorization === 'authorized' ? 'Yes' : 'No', confidence: 0.98 };
+      } else if (/sponsorship|visa/i.test(lower)) {
+        results[idx] = { question: qText, answer: profile.visaSponsorship ? 'Yes' : 'No', confidence: 0.95 };
+      } else if (/expected.*(?:salary|compensation|ctc|pay)/i.test(lower)) {
         if (context.atsType === 'naukri') {
-          return { question: qText, answer: `₹ ${profile.expectedCtcLakhs} LPA`, confidence: 0.95 };
+          results[idx] = { question: qText, answer: `₹ ${profile.expectedCtcLakhs} LPA`, confidence: 0.95 };
+        } else {
+          const symbol = profile.salaryCurrency === 'GBP' ? '£' : profile.salaryCurrency === 'INR' ? '₹' : '$';
+          results[idx] = { question: qText, answer: `${symbol}${profile.minSalary.toLocaleString()}`, confidence: 0.95 };
         }
-        const symbol = profile.salaryCurrency === 'GBP' ? '£' : profile.salaryCurrency === 'INR' ? '₹' : '$';
-        return { question: qText, answer: `${symbol}${profile.minSalary.toLocaleString()}`, confidence: 0.95 };
+      } else if (/years? of (?:experience|work)/i.test(lower) || /total.*experience/i.test(lower)) {
+        results[idx] = { question: qText, answer: `${profile.experienceYears} years`, confidence: 0.95 };
+      } else if (/notice\s*period/i.test(lower)) {
+        results[idx] = { question: qText, answer: `${profile.noticePeriodDays} days`, confidence: 0.95 };
+      } else if (/remote|work from home|wfh/i.test(lower)) {
+        results[idx] = { question: qText, answer: profile.remotePreference === 'remote' ? 'Yes, fully remote preferred' : 'Yes, open to remote work', confidence: 0.9 };
+      } else {
+        unresolvedIndices.push({
+          idx,
+          qText,
+          type: typeof q === 'string' ? 'text' : q.type || 'text',
+          options: typeof q === 'string' ? undefined : q.options,
+        });
       }
-      if (/years? of (?:experience|work)/i.test(lower) || /total.*experience/i.test(lower)) {
-        return { question: qText, answer: `${profile.experienceYears} years`, confidence: 0.95 };
-      }
-      if (/notice\s*period/i.test(lower)) {
-        return { question: qText, answer: `${profile.noticePeriodDays} days`, confidence: 0.95 };
-      }
-      if (/remote|work from home|wfh/i.test(lower)) {
-        return { question: qText, answer: profile.remotePreference === 'remote' ? 'Yes, fully remote preferred' : 'Yes, open to remote work', confidence: 0.9 };
-      }
-
-      return {
-        question: qText,
-        answer: 'Yes, I have relevant hands-on experience and can deliver effectively in this role.',
-        confidence: 0.8,
-      };
     });
+
+    if (unresolvedIndices.length > 0) {
+      try {
+        const { answerFormFieldsWithAgy } = await import('./aiFormFillerService');
+        const aiAnswers = await answerFormFieldsWithAgy(
+          unresolvedIndices.map((u) => ({
+            key: `q_${u.idx}`,
+            label: u.qText,
+            type: u.type,
+            required: true,
+            options: u.options,
+          })),
+          {
+            fullName: profile.name,
+            email: profile.email,
+            phone: profile.phone,
+            location: profile.location,
+            yearsOfExperience: profile.experienceYears,
+            skills: profile.skills,
+            summary: profile.summary,
+            noticePeriod: `${profile.noticePeriodDays} days`,
+            salaryExpectation: String(profile.minSalary || ''),
+            workAuthorization: profile.workAuthorization === 'authorized',
+            visaSponsorship: Boolean(profile.visaSponsorship),
+            targetJobTitle: context.title,
+            targetCompany: context.company,
+            targetJobDescription: context.description,
+          }
+        );
+
+        for (const u of unresolvedIndices) {
+          const aiVal = aiAnswers[`q_${u.idx}`];
+          results[u.idx] = {
+            question: u.qText,
+            answer: aiVal || `Bringing ${profile.experienceYears || 3}+ years of relevant experience for ${context.title}.`,
+            confidence: aiVal ? 0.9 : 0.65,
+          };
+        }
+      } catch {
+        for (const u of unresolvedIndices) {
+          results[u.idx] = {
+            question: u.qText,
+            answer: `Bringing ${profile.experienceYears || 3}+ years of relevant experience for ${context.title}.`,
+            confidence: 0.65,
+          };
+        }
+      }
+    }
+
+    return results;
   }
 
   private static async getSessionCredentials(userId: string, atsType: ATSType): Promise<SessionCredentials | null> {
@@ -1369,11 +1442,11 @@ export class UnifiedApplyService {
             status: 'action_required',
             message:
               submissionResult.error ||
-              `CAPTCHA detected during submission on Greenhouse. Manual completion required.`,
+              `CAPTCHA detected during submission. Manual completion required.`,
             operatorDetail: submissionResult.error,
             screeningAnswers,
             nextStep: isSecurityCheck
-              ? 'Check your email for the Greenhouse security code to finalize submission'
+              ? 'Check your email for the verification code to finalize submission'
               : `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
           };
         }
@@ -1385,7 +1458,7 @@ export class UnifiedApplyService {
             atsType: 'greenhouse',
             applicationId: jobApp._id.toString(),
             status: 'applied',
-            message: `Successfully submitted to ${context.title} at ${context.company} via Greenhouse${submissionResult.confirmationId ? ` (ID: ${submissionResult.confirmationId})` : ''}`,
+            message: `Successfully submitted to ${context.title} at ${context.company} via ATS${submissionResult.confirmationId ? ` (ID: ${submissionResult.confirmationId})` : ''}`,
             screeningAnswers,
             confirmationId: submissionResult.confirmationId,
             confirmationUrl: submissionResult.confirmationUrl,
@@ -1400,7 +1473,7 @@ export class UnifiedApplyService {
           status: 'action_required',
           message:
             submissionResult.error ||
-            `Application form filled on Greenhouse but submission could not be verified. Please review and submit manually.`,
+            `Application form filled via ATS, but submission could not be verified. Please review and submit manually.`,
           operatorDetail: submissionResult.error,
           screeningAnswers,
           nextStep: `Review and submit at ${context.jobUrl}`,
@@ -1447,7 +1520,7 @@ export class UnifiedApplyService {
             atsType: 'lever',
             applicationId: jobApp._id.toString(),
             status: 'action_required',
-            message: `CAPTCHA detected on Lever application (${captchaCheck.type}). Manual completion required.`,
+            message: `CAPTCHA detected on application (${captchaCheck.type}). Manual completion required.`,
             screeningAnswers,
             nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
           };
@@ -1514,7 +1587,7 @@ export class UnifiedApplyService {
             atsType: 'lever',
             applicationId: jobApp._id.toString(),
             status: 'applied',
-            message: `Application submitted to ${context.company} via Lever.`,
+            message: `Application submitted to ${context.company} via ATS.`,
             screeningAnswers,
             confirmationId: submissionResult.confirmationId,
             confirmationUrl: submissionResult.confirmationUrl,
@@ -1637,7 +1710,7 @@ export class UnifiedApplyService {
             atsType: 'ashby',
             applicationId: jobApp._id.toString(),
             status: 'applied',
-            message: `Application submitted to ${context.company} via Ashby.`,
+            message: `Application submitted to ${context.company} via ATS.`,
             screeningAnswers,
             confirmationId: submissionResult.confirmationId,
             confirmationUrl: submissionResult.confirmationUrl,
@@ -1693,7 +1766,7 @@ export class UnifiedApplyService {
             atsType: 'workable',
             applicationId: jobApp._id.toString(),
             status: 'action_required',
-            message: `CAPTCHA detected on Workable application (${captchaCheck.type}). Manual completion required.`,
+            message: `CAPTCHA detected on application (${captchaCheck.type}). Manual completion required.`,
             screeningAnswers,
             nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
           };
@@ -1760,7 +1833,7 @@ export class UnifiedApplyService {
             atsType: 'workable',
             applicationId: jobApp._id.toString(),
             status: 'applied',
-            message: `Application submitted to ${context.company} via Workable.`,
+            message: `Application submitted to ${context.company} via ATS.`,
             screeningAnswers,
             confirmationId: submissionResult.confirmationId,
             confirmationUrl: submissionResult.confirmationUrl,

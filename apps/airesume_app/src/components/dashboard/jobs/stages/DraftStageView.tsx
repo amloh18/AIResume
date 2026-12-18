@@ -6,6 +6,7 @@ import { FileText, Building, MapPin, TrendingUp, Sparkles, DollarSign, MoreHoriz
 import CompanyLogo from '@/components/ui/CompanyLogo';
 import { getCurrencySymbol } from '@/lib/config/job-constants';
 import { metricTone } from '@/components/ui/chip-styles';
+import { formatUserJobSource } from '@/lib/utils/job-source-display';
 
 interface JobApplication {
   id: string;
@@ -177,7 +178,7 @@ const DraftStageView: React.FC<DraftStageViewProps> = ({
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="flex items-center gap-1.5 text-small text-gray-500 dark:text-gray-400">
                       <Globe size={14} />
-                      <span className="capitalize">{(job.source || 'manual').replace(/-/g, ' ')}</span>
+                      <span>{formatUserJobSource(job.source, (job as any).atsType)}</span>
                     </div>
                   </td>
 

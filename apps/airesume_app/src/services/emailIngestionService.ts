@@ -331,10 +331,15 @@ async function processInboundEmail(
     // treats '' the same as undefined for required Strings (fails validation).
     const bodySnippet = email.preview || textBody.substring(0, 500) || '(no text body)';
 
-    // 1. Check idempotency
+    // 1. Check idempotency across both jmapEmailId and Message-ID header
+    const messageIdHeader = email.headers?.find(h => h.name.toLowerCase() === 'message-id')?.value || email.id;
     const existing = await Communication.findOne({
       userId,
-      messageId: email.id,
+      $or: [
+        { jmapEmailId: email.id },
+        { messageId: email.id },
+        { messageId: messageIdHeader },
+      ],
     });
     if (existing) {
       return null; // Already processed
@@ -343,7 +348,6 @@ async function processInboundEmail(
     // 2. Extract headers
     const inReplyTo = email.headers?.find(h => h.name.toLowerCase() === 'in-reply-to')?.value;
     const references = email.headers?.find(h => h.name.toLowerCase() === 'references')?.value?.split(/\s+/) || [];
-    const messageIdHeader = email.headers?.find(h => h.name.toLowerCase() === 'message-id')?.value || email.id;
 
     // 3. Classify
     const classification = classifyEmail(subject, bodySnippet);
@@ -821,23 +825,78 @@ export function getIngestionStatus() {
 // ============================================================================
 
 /**
- * Manually trigger ingestion for a specific user
+ * Resolve all email addresses owned by a user (Stalwart application address, login email,
+ * and connected EmailAccount addresses).
+ */
+async function getUserKnownAddresses(userId: string): Promise<Set<string>> {
+  const [userDoc, accounts] = await Promise.all([
+    User.findById(userId).select('email stalwartEmail').lean() as Promise<any>,
+    EmailAccount.find({ userId }).select('emailAddress').lean() as Promise<any[]>,
+  ]);
+
+  const addresses = new Set<string>();
+  const add = (addr?: string | null) => {
+    if (typeof addr === 'string' && addr.includes('@')) {
+      addresses.add(addr.toLowerCase().trim());
+    }
+  };
+
+  add(userDoc?.stalwartEmail);
+  add(userDoc?.email);
+  for (const acc of accounts || []) {
+    add(acc?.emailAddress);
+  }
+  return addresses;
+}
+
+function extractEmailAddresses(list?: Array<{ email?: string }>): string[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((r) => (typeof r?.email === 'string' ? r.email.toLowerCase().trim() : ''))
+    .filter(Boolean);
+}
+
+/**
+ * Manually trigger live JMAP sync for a specific user.
+ * Strictly scopes messages to those addressed to (inbox) or sent from (sent) this user.
  */
 export async function ingestForUser(userId: string): Promise<{
   processed: number;
   errors: number;
+  lastError?: string;
 }> {
   let processed = 0;
   let errors = 0;
+  let lastError: string | undefined;
 
   try {
-    const emails = await searchEmails({
-      limit: 50,
-      mailboxRole: 'inbox',
-    });
+    const defaultOwnerId = process.env.STALWART_USER_ID;
+    const knownAddresses = await getUserKnownAddresses(userId);
+    const isSingleOwner = Boolean(
+      defaultOwnerId && mongoose.isValidObjectId(defaultOwnerId) && String(defaultOwnerId) === String(userId)
+    );
 
-    for (const email of emails) {
+    const [inboxEmails, sentEmails] = await Promise.all([
+      searchEmails({ limit: 50, mailboxRole: 'inbox' }),
+      searchEmails({ limit: 50, mailboxRole: 'sent' }).catch(() => [] as JmapEmail[]),
+    ]);
+
+    for (const email of inboxEmails) {
       try {
+        const recipientAddresses = [
+          ...extractEmailAddresses(email.to),
+          ...extractEmailAddresses(email.cc),
+        ];
+        const addressedToUser = recipientAddresses.some((addr) => knownAddresses.has(addr));
+        const resolvedOwner = addressedToUser
+          ? String(userId)
+          : await resolveRecipientUser(email, defaultOwnerId);
+
+        // Only ingest into this user's inbox when addressed to them or when this user is the explicit single-owner mailbox fallback.
+        if (!addressedToUser && !(isSingleOwner && resolvedOwner === String(userId))) {
+          continue;
+        }
+
         const result = await processInboundEmail(userId, email);
         if (result) processed++;
       } catch (error) {
@@ -845,12 +904,77 @@ export async function ingestForUser(userId: string): Promise<{
         log.error('Ingestion error:', error as Error);
       }
     }
-  } catch (error) {
+
+    // Sync outbound messages present in Sent mailbox matching this user's addresses
+    for (const email of sentEmails) {
+      try {
+        const senderEmail = email.from?.[0]?.email?.toLowerCase().trim() || '';
+        if (!senderEmail || (!knownAddresses.has(senderEmail) && !isSingleOwner)) {
+          continue;
+        }
+
+        const messageIdHeader = email.headers?.find((h) => h.name.toLowerCase() === 'message-id')?.value || email.id;
+        const existing = await Communication.findOne({
+          userId,
+          $or: [{ jmapEmailId: email.id }, { messageId: email.id }, { messageId: messageIdHeader }],
+        }).select('_id').lean();
+        if (existing) continue;
+
+        const textBody = resolveBodyText(email.textBody, email.bodyValues);
+        const htmlBody = resolveBodyText(email.htmlBody, email.bodyValues);
+        const bodySnippet = email.preview || textBody.substring(0, 500) || '(no text body)';
+        const subject = email.subject || '(No Subject)';
+        const inReplyTo = email.headers?.find((h) => h.name.toLowerCase() === 'in-reply-to')?.value;
+        const references = email.headers?.find((h) => h.name.toLowerCase() === 'references')?.value?.split(/\s+/) || [];
+        const firstRecipient = email.to?.[0]?.email || '';
+        const recipientDomain = firstRecipient.split('@')[1] || '';
+        const match = await matchToApplication(userId, firstRecipient, recipientDomain, subject, [inReplyTo, ...references].filter(Boolean) as string[]);
+
+        await Communication.create({
+          userId,
+          jmapEmailId: email.id,
+          jmapThreadId: email.threadId,
+          messageId: messageIdHeader,
+          inReplyTo,
+          references,
+          direction: 'outbound',
+          type: 'user_composed',
+          status: 'sent',
+          subject,
+          bodySnippet,
+          textBody,
+          htmlBody,
+          senderEmail,
+          senderName: email.from?.[0]?.name || '',
+          recipients: (email.to || []).map((r) => ({ email: r.email, name: r.name, type: 'to' as const })),
+          jobId: match.jobId,
+          applicationId: match.applicationId,
+          isRead: true,
+          isStarred: false,
+          hasAttachments: false,
+          isAutomated: false,
+          receivedAt: new Date(email.receivedAt),
+          stalwartMailboxIds: Object.keys(email.mailboxIds || {}),
+          stalwartKeywords: email.keywords,
+        });
+        processed++;
+      } catch (error) {
+        errors++;
+        log.error('Sent mail sync error:', error as Error);
+      }
+    }
+
+    await EmailAccount.updateOne(
+      { userId, provider: 'stalwart' },
+      { $set: { lastSyncedAt: new Date(), syncStatus: 'connected' } }
+    ).catch(() => {});
+  } catch (error: any) {
     errors++;
+    lastError = error?.message || String(error);
     log.error('Ingestion batch error:', error as Error);
   }
 
-  return { processed, errors };
+  return { processed, errors, lastError };
 }
 
 export default {

@@ -30,6 +30,7 @@ import { CVJourney } from "@/types/cv";
 import { isJobStale, getFollowUpNudge, calculateSuccessProbability } from "@/lib/utils/jobIntelligence";
 import { resolveJobScores } from '@/lib/utils/scoreResolver';
 import { getJourneyAtsScore } from "@/lib/utils/cv-scoring";
+import { formatUserJobSource } from "@/lib/utils/job-source-display";
 import {
   getJourneyDocumentsForJob,
   getJourneyDocumentStateForJob,
@@ -720,8 +721,8 @@ const JobKanbanCard: React.FC<JobKanbanCardProps> = ({
           <Clock size={12} />
           <span>Applied {getDaysAgo(job.applicationDate)}</span>
         </div>
-        <div className="text-small text-gray-400 font-medium capitalize">
-          {(job.source || "manual").replace(/-/g, " ")}
+        <div className="text-small text-gray-400 font-medium">
+          {formatUserJobSource(job.source, (job as any).atsType)}
         </div>
       </div>
 

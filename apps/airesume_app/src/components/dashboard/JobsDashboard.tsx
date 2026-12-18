@@ -372,6 +372,15 @@ export default function JobsDashboard() {
     }
   }, [searchParams]);
 
+  useEffect(() => {
+    const onNavigateToComms = () => {
+      setActiveTab('comms');
+      tabSetByUrl.current = true;
+    };
+    window.addEventListener('navigate-to-comms', onNavigateToComms);
+    return () => window.removeEventListener('navigate-to-comms', onNavigateToComms);
+  }, []);
+
   /*
     ── Public → authenticated handoff ────────────────────────────────────────
     A visitor who clicked "Apply with AIResume" on `/explore/jobs/:id` arrives
@@ -1917,7 +1926,10 @@ export default function JobsDashboard() {
             {/* Recommended needs target roles to curate on. Without them the
                 server can only return the catalogue, which looks like a broken
                 feed unless we say so. */}
-            {needsProfile && !filters.savedOnly && (
+            {needsProfile &&
+              !filters.savedOnly &&
+              !(userPreferences?.targetRoles && userPreferences.targetRoles.length > 0) &&
+              !(filters.roles && filters.roles.length > 0) && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[#013f2e]/20 dark:border-[#36D39B]/25 bg-[#013f2e]/[0.04] dark:bg-[#36D39B]/[0.06]">
                 <div className="flex items-start gap-2.5">
                   <Sparkles className="w-4 h-4 mt-0.5 shrink-0 text-[#013f2e] dark:text-[#36D39B]" />

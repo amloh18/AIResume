@@ -311,6 +311,10 @@ export class JobSearchProfileService {
    */
   private static async invalidateCaches(userId: string, newVersion: number): Promise<void> {
     try {
+      // Invalidate normalized matching profile cache (used by /api/jobs/discover)
+      const { invalidateProfile } = await import('@/lib/search/userProfileCache');
+      invalidateProfile(userId);
+
       // Invalidate discovery cache (user-isolated)
       const { invalidateDiscoveryCache } = await import('./jobDiscoveryService');
       invalidateDiscoveryCache(userId);

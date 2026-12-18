@@ -45,12 +45,12 @@ export const AISuggestionsPanel: React.FC<AISuggestionsPanelProps> = ({
 
   if (!isVisible) return null;
 
-  const dummySuggestions: AISuggestion[] = [
-    { method: 'STAR', size: 'Detailed', content: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.' },
-    { method: 'CAR', size: 'Detailed', content: 'Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.' }
+  const lockedPreviewSuggestions: AISuggestion[] = [
+    { method: 'STAR', size: 'Detailed', content: 'Led cross-functional redesign of core analytics pipeline, reducing report latency by 42% across 18 enterprise accounts.' },
+    { method: 'CAR', size: 'Detailed', content: 'Resolved recurring API timeout bottlenecks by introducing batched caching and async worker queues, improving p99 response times.' }
   ];
 
-  const activeSuggestions = isLocked ? dummySuggestions : suggestions;
+  const activeSuggestions = isLocked ? lockedPreviewSuggestions : suggestions;
 
   // Filter suggestions based on toggle
   const filteredSuggestions = activeSuggestions.filter(s => {

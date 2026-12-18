@@ -217,9 +217,6 @@ const CLASSIFICATION_CONFIG: Record<
 
 export default function CommsPanel({ metrics }: { metrics?: any }) {
   const { data: session } = useSession();
-  const isAdmin =
-    (session?.user as any)?.role === 'admin' ||
-    (session?.user as any)?.role === 'superadmin';
 
   const [communications, setCommunications] = useState<Communication[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -243,10 +240,6 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
   const [emailStatus, setEmailStatus] = useState<string>('checking');
   const [generatingEmail, setGeneratingEmail] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
-  const [adminBypass, setAdminBypass] = useState(false);
-
-  // Admin seed state
-  const [seeding, setSeeding] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   /*
@@ -428,6 +421,40 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
     filter,
   ]);
 
+  // Live-sync inbox in the background on mount & every 60s so real emails appear without manual intervention
+  useEffect(() => {
+    let cancelled = false;
+    const LAST_SYNC_KEY = `comms:lastLiveSync:${userId}`;
+
+    const runBackgroundSync = async (force = false) => {
+      try {
+        if (!force && typeof window !== 'undefined') {
+          const lastAt = Number(sessionStorage.getItem(LAST_SYNC_KEY) || '0');
+          if (Date.now() - lastAt < 30_000) return;
+        }
+        if (typeof window !== 'undefined') {
+          sessionStorage.setItem(LAST_SYNC_KEY, String(Date.now()));
+        }
+        const res = await fetch('/api/communications/sync', { method: 'POST' });
+        if (!res.ok || cancelled) return;
+        const json = await res.json().catch(() => null);
+        const processed = json?.data?.processed ?? 0;
+        if (processed > 0 && !cancelled) {
+          await Promise.all([fetchCommunications(), fetchUnreadCounts(), fetchJobs()]);
+        }
+      } catch {
+        // Silent background sync: manual Sync button surfaces errors explicitly
+      }
+    };
+
+    void runBackgroundSync(false);
+    const interval = setInterval(() => void runBackgroundSync(true), 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [userId, fetchCommunications, fetchUnreadCounts, fetchJobs]);
+
   // Mirror optimistic mutations (mark read/unread, star) into the session cache so
   // returning to the tab shows the change rather than the snapshot from before it.
   // Keyed on the revision counter alone, on purpose: adding `communications` to the
@@ -497,15 +524,19 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
     }
   };
 
-  // Sync emails
+  // Sync emails live from mail server
   const handleSync = async () => {
     setSyncing(true);
     try {
       const res = await fetch('/api/communications/sync', { method: 'POST' });
       if (res.ok) {
-        await fetchCommunications();
-        await fetchUnreadCounts();
-        setActionNotice({ type: 'success', message: 'Synced inbox with mail server' });
+        const json = await res.json().catch(() => null);
+        const processed = json?.data?.processed ?? 0;
+        await Promise.all([fetchCommunications(), fetchUnreadCounts(), fetchJobs()]);
+        setActionNotice({
+          type: 'success',
+          message: processed > 0 ? `Synced ${processed} new email(s) from mail server` : 'Inbox is up to date',
+        });
         setTimeout(() => setActionNotice(null), 4000);
       } else {
         const errBody: any = await res.json().catch(() => null);
@@ -523,37 +554,6 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
       setTimeout(() => setActionNotice(null), 4000);
     } finally {
       setSyncing(false);
-    }
-  };
-
-  // Admin: Seed Mock Application Emails
-  const handleSeedMockEmails = async () => {
-    setSeeding(true);
-    try {
-      const res = await fetch('/api/communications/seed', { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        setActionNotice({
-          type: 'success',
-          message: data.message || 'Seeded mock application emails successfully',
-        });
-        setAdminBypass(true);
-        await fetchCommunications();
-        await fetchJobs();
-        await fetchUnreadCounts();
-        await fetchAssignedEmail();
-        setTimeout(() => setActionNotice(null), 5000);
-      } else {
-        const err = await res.json();
-        setActionNotice({ type: 'error', message: err.error || 'Failed to seed emails' });
-        setTimeout(() => setActionNotice(null), 4000);
-      }
-    } catch (error: any) {
-      console.error('Seed mock emails error:', error);
-      setActionNotice({ type: 'error', message: 'Failed to seed mock emails' });
-      setTimeout(() => setActionNotice(null), 4000);
-    } finally {
-      setSeeding(false);
     }
   };
 
@@ -760,7 +760,7 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
   }
 
   // 2. Full Step Before UI: Dedicated Application Email Setup (When not linked)
-  if (!assignedEmail && !adminBypass) {
+  if (!assignedEmail) {
     return (
       <div className="flex flex-col h-auto bg-white dark:bg-[#121811] rounded-2xl border border-gray-200 dark:border-white/10 shadow-sm overflow-hidden relative">
         {/* Subtle animated accent shimmer line across the top */}
@@ -876,27 +876,6 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
                 </button>
               </div>
             )}
-
-            {/* Admin options */}
-            {isAdmin && (
-              <div className="pt-2 flex flex-wrap items-center justify-center gap-4 text-xs">
-                <button
-                  onClick={handleSeedMockEmails}
-                  disabled={seeding}
-                  className="text-purple-700 dark:text-purple-400 hover:underline inline-flex items-center gap-1.5 font-medium"
-                >
-                  <Sparkles className={`w-3.5 h-3.5 ${seeding ? 'animate-spin' : ''}`} />
-                  <span>(Admin) Seed mock emails</span>
-                </button>
-                <span className="text-gray-300 dark:text-gray-700">•</span>
-                <button
-                  onClick={() => setAdminBypass(true)}
-                  className="text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:underline"
-                >
-                  (Admin) Preview inbox UI
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </div>
@@ -989,38 +968,10 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
               </div>
             </div>
           )}
-
-          {/* Admin Preview Mode Pill */}
-          {adminBypass && !assignedEmail && (
-            <div className="hidden sm:flex items-center gap-2 pl-3 border-l border-gray-200 dark:border-white/10">
-              <span className={`${CHIP_INLINE} ${CHIP_TONES.purple} font-medium`}>
-                Admin Preview Mode
-              </span>
-              <button
-                onClick={() => setAdminBypass(false)}
-                className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
-              >
-                Back to Setup
-              </button>
-            </div>
-          )}
         </div>
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2">
-          {/* Admin Mock Seed Button */}
-          {isAdmin && (
-            <button
-              onClick={handleSeedMockEmails}
-              disabled={seeding}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 border border-purple-200 dark:border-purple-700/50 rounded-lg hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-colors disabled:opacity-50"
-              title="Seed mock recruiter emails linked to tracker jobs (Admin only)"
-            >
-              <Sparkles className={`w-3.5 h-3.5 ${seeding ? 'animate-spin' : ''}`} />
-              <span>{seeding ? 'Seeding...' : 'Seed Mock Emails'}</span>
-            </button>
-          )}
-
           {/* Compose — a new message, not a reply to a thread */}
           <button
             onClick={openCompose}
@@ -1290,18 +1241,6 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
                       <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
                       <span>{syncing ? 'Syncing...' : 'Sync Inbox'}</span>
                     </button>
-
-
-                    {isAdmin && (
-                      <button
-                        onClick={handleSeedMockEmails}
-                        disabled={seeding}
-                        className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 border border-purple-200 dark:border-purple-700/50 rounded-xl hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-all"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>{seeding ? 'Seeding emails...' : 'Seed Mock Emails (Admin Demo)'}</span>
-                      </button>
-                    )}
                   </>
                 )}
               </div>

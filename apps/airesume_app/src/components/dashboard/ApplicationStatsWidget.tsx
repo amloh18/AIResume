@@ -24,20 +24,22 @@ interface ApplicationStatsWidgetProps {
   userId: string;
 }
 
+const EMPTY_STATS: ApplicationStats = {
+  totalApplications: 0,
+  appliedApplications: 0,
+  pendingApplications: 0,
+  rejectedApplications: 0,
+  interviewApplications: 0,
+  offerApplications: 0,
+  draft: 0,
+  created: 0,
+  applied: 0,
+  accepted: 0,
+  rejected: 0,
+};
+
 const ApplicationStatsWidget: React.FC<ApplicationStatsWidgetProps> = ({ userId }) => {
-  const [stats, setStats] = useState<ApplicationStats>({
-    totalApplications: 0,
-    appliedApplications: 0,
-    pendingApplications: 0,
-    rejectedApplications: 0,
-    interviewApplications: 0,
-    offerApplications: 0,
-    draft: 0,
-    created: 0,
-    applied: 0,
-    accepted: 0,
-    rejected: 0,
-  });
+  const [stats, setStats] = useState<ApplicationStats>(EMPTY_STATS);
   const [loading, setLoading] = useState(true);
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | '90d'>('7d');
 
@@ -47,63 +49,30 @@ const ApplicationStatsWidget: React.FC<ApplicationStatsWidgetProps> = ({ userId 
 
   const fetchApplicationStats = async () => {
     if (!userId) {
-      console.warn('ApplicationStatsWidget: No userId provided');
-      setStats(generateMockStats());
+      setStats(EMPTY_STATS);
       setLoading(false);
       return;
     }
 
     try {
       setLoading(true);
-      // Note: userId is passed but API uses authentication - keeping for backward compatibility
       const response = await fetch(`/api/analytics/applications?userId=${userId}&range=${timeRange}`);
       if (response.ok) {
         const result = await response.json();
         if (result.success && result.data) {
-          console.log('Application Stats API Response:', result.data);
-          // Always use real data, even if all values are zero - this is the actual user data
           setStats(result.data);
         } else {
-          console.warn('Application Stats API returned unsuccessful response:', result);
-          // Only use mock data if API explicitly failed
-          setStats(generateMockStats());
+          setStats(EMPTY_STATS);
         }
       } else {
-        const errorText = await response.text().catch(() => 'Unknown error');
-        console.error('Failed to fetch application stats:', response.status, errorText);
-        // Only use mock data on actual API failure
-        setStats(generateMockStats());
+        setStats(EMPTY_STATS);
       }
     } catch (error) {
-      // Safely handle error - check if it's an Event object
-      if (error instanceof Error) {
-        console.error('Error fetching application stats:', error.message);
-      } else if (error && typeof error === 'object' && 'target' in error) {
-        console.error('Error fetching application stats: Event object received');
-      } else {
-        console.error('Error fetching application stats:', String(error));
-      }
-      setStats(generateMockStats());
+      console.error('Error fetching application stats:', error);
+      setStats(EMPTY_STATS);
     } finally {
       setLoading(false);
     }
-  };
-
-  const generateMockStats = (): ApplicationStats => {
-    const base = timeRange === '7d' ? 5 : timeRange === '30d' ? 20 : 60;
-    return {
-      totalApplications: base + Math.floor(Math.random() * 10),
-      appliedApplications: Math.floor(base * 0.8) + Math.floor(Math.random() * 5),
-      pendingApplications: Math.floor(base * 0.3) + Math.floor(Math.random() * 3),
-      rejectedApplications: Math.floor(base * 0.2) + Math.floor(Math.random() * 2),
-      interviewApplications: Math.floor(base * 0.15) + Math.floor(Math.random() * 2),
-      offerApplications: Math.floor(base * 0.05) + Math.floor(Math.random() * 1),
-      draft: Math.floor(base * 0.1) + Math.floor(Math.random() * 2),
-      created: Math.floor(base * 0.3) + Math.floor(Math.random() * 3),
-      applied: Math.floor(base * 0.4) + Math.floor(Math.random() * 4),
-      accepted: Math.floor(base * 0.1) + Math.floor(Math.random() * 2),
-      rejected: Math.floor(base * 0.2) + Math.floor(Math.random() * 2),
-    };
   };
 
   // Prepare data for spider/radar chart - memoized to prevent duplicate renders

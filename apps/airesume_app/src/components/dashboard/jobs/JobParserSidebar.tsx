@@ -14,6 +14,7 @@ import toast from '@/lib/hot-toast';
 import { useUnifiedAuth } from '@/lib/hooks/useUnifiedAuth';
 import { useEntitlements } from '@/lib/hooks/useEntitlements';
 import UpgradeCard from '@/components/dashboard/UpgradeCard';
+import { formatUserJobSource } from '@/lib/utils/job-source-display';
 
 interface ParsedJobData {
   jobTitle: string;
@@ -925,9 +926,12 @@ const JobParserSidebar: React.FC<JobParserSidebarProps> = ({
                         
                         {parsedData.extractedJd.application_info?.ats_platform && (
                           <div className="p-3 rounded-xl bg-blue-500/5 dark:bg-blue-500/5 border border-blue-500/20 flex flex-col justify-center">
-                            <span className="text-[9px] text-gray-400 uppercase font-bold tracking-wider">ATS Platform</span>
-                            <span className="text-small font-bold text-blue-600 dark:text-blue-400 mt-1 capitalize">
-                              {parsedData.extractedJd.application_info.ats_platform}
+                            <span className="text-[9px] text-gray-400 uppercase font-bold tracking-wider">Source</span>
+                            <span className="text-small font-bold text-blue-600 dark:text-blue-400 mt-1">
+                              {formatUserJobSource(
+                                parsedData.source,
+                                parsedData.extractedJd.application_info.ats_platform
+                              )}
                             </span>
                           </div>
                         )}

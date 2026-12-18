@@ -24,6 +24,7 @@ import { getJourneyDocumentsForJob } from '@/lib/utils/journey-documents';
 import type { BadgeActionId } from '@/lib/utils/application-status-badge';
 import JobStatusActionChip from '@/components/jobs/JobStatusActionChip';
 import { CHIP_INLINE, CHIP_TONES, chipTone, type ChipTone } from '@/components/ui/chip-styles';
+import { formatUserJobSource } from '@/lib/utils/job-source-display';
 
 interface JobApplication {
   id: string;
@@ -94,35 +95,12 @@ interface JobsListViewProps {
  * The hues are the source's own brand-ish colour, which is why they are a tone
  * table rather than a single neutral — but the *shape* is the shared capsule.
  */
-const SOURCE_CHIPS: Array<{ key: string; label: string; tone: ChipTone }> = [
-  { key: 'naukri', label: 'Naukri', tone: 'blue' },
-  { key: 'indeed', label: 'Indeed', tone: 'indigo' },
-  { key: 'greenhouse', label: 'Greenhouse', tone: 'emerald' },
-  { key: 'lever', label: 'Lever', tone: 'teal' },
-  { key: 'adzuna', label: 'Adzuna', tone: 'cyan' },
-  { key: 'linkedin', label: 'LinkedIn', tone: 'sky' },
-  { key: 'ashby', label: 'Ashby', tone: 'violet' },
-  { key: 'workday', label: 'Workday', tone: 'orange' },
-  { key: 'workable', label: 'Workable', tone: 'orange' },
-  { key: 'extension', label: 'Extension', tone: 'purple' },
-  { key: 'discover', label: 'Discover', tone: 'green' },
-]
-
-function getSourceBadge(source?: string) {
-  if (!source) {
-    return (
-      <span className={`${CHIP_INLINE} ${CHIP_TONES.neutral} font-medium`}>
-        Direct ATS
-      </span>
-    );
-  }
-  const s = source.toLowerCase();
-  const hit = SOURCE_CHIPS.find((c) => s.includes(c.key));
+function getSourceBadge(source?: string, atsType?: string) {
+  const label = formatUserJobSource(source, atsType);
+  const tone: ChipTone = label === 'Extension' ? 'purple' : 'emerald';
   return (
-    <span
-      className={`${CHIP_INLINE} ${CHIP_TONES[hit ? hit.tone : 'neutral']} font-medium ${hit ? '' : 'capitalize'}`}
-    >
-      {hit ? hit.label : source.replace(/-/g, ' ')}
+    <span className={`${CHIP_INLINE} ${CHIP_TONES[tone]} font-medium`}>
+      {label}
     </span>
   );
 }
@@ -353,9 +331,9 @@ const JobsListView: React.FC<JobsListViewProps> = ({
                       </div>
                     </td>
 
-                    {/* Portal / ATS */}
+                    {/* Source */}
                     <td className="py-3.5 px-4">
-                      {getSourceBadge(job.source)}
+                      {getSourceBadge(job.source, (job as any).atsType)}
                     </td>
 
                     {/* Match Score */}

@@ -7,9 +7,14 @@ import JobApplication from '@/models/JobApplication';
 import User from '@/models/User';
 import mongoose from 'mongoose';
 
+import { seedGateFailure } from '@/lib/api/seed-guard';
+
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
+  const blocked = seedGateFailure(request, 'COMMUNICATIONS_SEED');
+  if (blocked) return blocked;
+
   try {
     await getConnection();
     const session = await getServerSession(authOptions);

@@ -93,10 +93,51 @@ export function JobDetailModal({
   const [newTagInput, setNewTagInput] = useState('');
   const [isSavingNotes, setIsSavingNotes] = useState(false);
   const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [hydratedDescription, setHydratedDescription] = useState<string | null>(null);
+  const [isHydratingDescription, setIsHydratingDescription] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  // Hydrate full job description on demand when an ingested listing only has a 1-line stub.
+  useEffect(() => {
+    setHydratedDescription(null);
+    if (!open || !job) return;
+    const current = (job.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const looksThin =
+      current.length < 220 ||
+      (current.length < 400 &&
+        (/\bATS Platform:/i.test(current) ||
+          /\.\s*(?:Dept|Department|Office|Type|Skill Level):/i.test(current)));
+    if (!looksThin || (!job._id && !job.applyUrl)) return;
+
+    let cancelled = false;
+    setIsHydratingDescription(true);
+    authenticatedFetch('/api/jobs/enrich-description', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jobId: job._id,
+        jobUrl: job.applyUrl,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.enriched && data.description) {
+          setHydratedDescription(data.description);
+          job.description = data.description;
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsHydratingDescription(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, job?._id, job?.applyUrl]);
 
   // Initialize and fetch notes whenever a new job is selected
   useEffect(() => {
@@ -221,7 +262,7 @@ export function JobDetailModal({
   };
 
   // Decode HTML entities first, then sanitize for safe rendering
-  const rawDescription = job?.description || '';
+  const rawDescription = hydratedDescription || job?.description || '';
   const decodedDescription = decodeHtmlEntities(rawDescription);
   const safeDescription = renderRichText(decodedDescription);
 
@@ -519,9 +560,17 @@ export function JobDetailModal({
 
               {/* Description */}
               <section>
-                <h4 className="text-small font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
-                  Job description
-                </h4>
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-small font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    Job description
+                  </h4>
+                  {isHydratingDescription && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 dark:text-gray-500">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Loading full details…
+                    </span>
+                  )}
+                </div>
                 <div className="bg-gray-50 dark:bg-[#1a230f] border border-gray-200 dark:border-gray-800 rounded-xl p-4">
                   {safeDescription ? (
                     <div

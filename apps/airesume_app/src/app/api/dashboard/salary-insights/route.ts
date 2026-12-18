@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getConnection } from '@/lib/database';
 import { getAuthenticatedUser } from '@/lib/auth-helpers';
 import mongoose from 'mongoose';
+import Job from '@/models/Job';
 import JobApplication from '@/models/JobApplication';
 import { mixedIdFilter } from '@/lib/utils/mixed-id';
 
@@ -16,56 +17,87 @@ export async function GET(request: NextRequest) {
 
     const { userId } = authResult;
     const userObjectId = new mongoose.Types.ObjectId(userId);
-    // `JobApplication.userId` is Mixed, so a bare ObjectId misses string-stored rows (SB-06).
     const userFilter = mixedIdFilter(userId);
 
-    // Fetch user profile for region detection
     const User = mongoose.models.User;
-    const user = (await User.findById(userObjectId).select('region location subscription').lean()) as any;
+    const user = (await User.findById(userObjectId).select('region location country subscription').lean()) as any;
 
-    // Fetch job applications with salary info
-    const jobs = await JobApplication.find({
+    const regionRaw = String(user?.country || user?.region || user?.location || '').toLowerCase();
+    const currency =
+      /\b(india|ind)\b/i.test(regionRaw)
+        ? 'INR'
+        : /\b(uk|united kingdom|gb|britain)\b/i.test(regionRaw)
+          ? 'GBP'
+          : 'USD';
+
+    // 1. Prefer real salaries from user's tracked job applications
+    const appJobs = await JobApplication.find({
       userId: userFilter,
-      'salary.min': { $exists: true }
-    }).select('salary jobTitle company').lean();
+      'salary.min': { $gt: 0 },
+    })
+      .select('salary jobTitle company')
+      .lean();
 
-    let averageSalary = 0;
-    let minSalary = Infinity;
-    let maxSalary = -Infinity;
-    let currency = 'USD';
+    let sourceSalaries: number[] = appJobs
+      .map((j: any) => (j.salary.min + (j.salary.max || j.salary.min)) / 2)
+      .filter((n: number) => Number.isFinite(n) && n > 0);
+    let resolvedCurrency = appJobs[0]?.salary?.currency || currency;
 
-    // Region-based currency and mock data
-    const userRegion = (user?.region || user?.location || '').toLowerCase();
-    if (userRegion.includes('india') || userRegion.includes('in')) {
-      currency = 'INR';
-      averageSalary = 2400000;
-      minSalary = 1200000;
-      maxSalary = 4500000;
-    } else if (userRegion.includes('uk') || userRegion.includes('united kingdom')) {
-      currency = 'GBP';
-      averageSalary = 65000;
-      minSalary = 45000;
-      maxSalary = 95000;
+    // 2. If user has no tracked jobs with salary, derive real market figures from active catalog listings
+    if (sourceSalaries.length === 0) {
+      const catalogQuery: Record<string, any> = {
+        status: 'active',
+        'salary.min': { $gt: 0 },
+      };
+      if (resolvedCurrency !== 'USD') {
+        catalogQuery['salary.currency'] = resolvedCurrency;
+      }
+      const catalogJobs = await Job.find(catalogQuery)
+        .sort({ scrapedAt: -1 })
+        .limit(200)
+        .select('salary')
+        .lean();
+
+      sourceSalaries = catalogJobs
+        .map((j: any) => (j.salary.min + (j.salary.max || j.salary.min)) / 2)
+        .filter((n: number) => Number.isFinite(n) && n > 0);
+
+      if (sourceSalaries.length > 0 && catalogJobs[0]?.salary?.currency) {
+        resolvedCurrency = catalogJobs[0].salary.currency;
+      }
     }
 
-    const validSalaries = jobs.filter((j: any) => j.salary?.min !== undefined);
-    if (validSalaries.length > 0) {
-      const salaries = validSalaries.map((j: any) => (j.salary.min + (j.salary.max || j.salary.min)) / 2);
-      averageSalary = salaries.reduce((a, b) => a + b, 0) / salaries.length;
-      minSalary = Math.min(...salaries);
-      maxSalary = Math.max(...salaries);
-      currency = validSalaries[0]?.salary?.currency || currency;
+    if (sourceSalaries.length === 0) {
+      return NextResponse.json({
+        success: true,
+        data: {
+          average: 0,
+          min: 0,
+          max: 0,
+          currency: resolvedCurrency,
+          percentile: null,
+          sampleSize: 0,
+        },
+      });
     }
+
+    const sorted = [...sourceSalaries].sort((a, b) => a - b);
+    const averageSalary = sorted.reduce((a, b) => a + b, 0) / sorted.length;
+    const minSalary = sorted[0];
+    const maxSalary = sorted[sorted.length - 1];
+    const belowOrEqualAvg = sorted.filter((s) => s <= averageSalary).length;
+    const percentile = sorted.length >= 3 ? Math.round((belowOrEqualAvg / sorted.length) * 100) : null;
 
     return NextResponse.json({
       success: true,
       data: {
         average: Math.round(averageSalary),
-        min: minSalary === Infinity ? 0 : Math.round(minSalary),
-        max: maxSalary === -Infinity ? 0 : Math.round(maxSalary),
-        currency,
-        percentile: 75 // Mock percentile
-      }
+        min: Math.round(minSalary),
+        max: Math.round(maxSalary),
+        currency: resolvedCurrency,
+        percentile,
+        sampleSize: sorted.length,
+      },
     });
 
   } catch (error: any) {

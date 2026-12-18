@@ -64,6 +64,7 @@ import { LiveProgressBar } from '@/components/applications/LiveProgressBar';
 import { formatQueueEta } from '@/lib/utils/queue-eta';
 import type { BadgeActionId } from '@/lib/utils/application-status-badge';
 import { TailoringIssuesPanel } from '@/components/jobs/TailoringIssuesPanel';
+import { formatUserJobSource } from '@/lib/utils/job-source-display';
 
 interface JobApplication {
   id: string;
@@ -196,17 +197,24 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
   const commsThreadCacheKey = commsListCacheKey(commsUserId, { jobId: job._id });
   const [commsThread, setCommsThread] = useState<Communication[]>([]);
   const [commsLoading, setCommsLoading] = useState(false);
+  const [commsSyncing, setCommsSyncing] = useState(false);
   const [commsError, setCommsError] = useState<string | null>(null);
   // Bumped only by the optimistic mutations below, so the mirror effect can tell a local change
   // apart from a publish. Same pattern as CommsPanel, for the same reason.
   const [commsMutationRevision, setCommsMutationRevision] = useState(0);
 
-  const fetchCommsThread = useCallback(async () => {
+  const fetchCommsThread = useCallback(async (syncLive = false) => {
     const jobId = job._id;
     if (!jobId) return;
     try {
-      setCommsLoading(true);
+      if (syncLive) setCommsSyncing(true);
+      else setCommsLoading(true);
       setCommsError(null);
+
+      if (syncLive) {
+        await fetch('/api/communications/sync', { method: 'POST' }).catch(() => null);
+      }
+
       // `limit` matches the Comms tab's list fetch so a shared entry holds the same window.
       const res = await fetch(`/api/communications?jobId=${encodeURIComponent(jobId)}&limit=100`);
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
@@ -225,6 +233,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
       setCommsError(error?.message || 'Could not load messages');
     } finally {
       setCommsLoading(false);
+      setCommsSyncing(false);
     }
   }, [job._id, commsThreadCacheKey]);
 
@@ -234,11 +243,31 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
     if (cached) {
       setCommsThread(cached.list || []);
       setCommsError(null);
-      return;
+    } else {
+      setCommsThread([]);
+      void fetchCommsThread(false);
     }
-    setCommsThread([]);
-    fetchCommsThread();
-  }, [activeTab, commsThreadCacheKey, fetchCommsThread]);
+
+    // Background live JMAP sync on Comms tab open (throttled every 30s) so newly arrived emails surface immediately
+    let cancelled = false;
+    const lastSyncKey = `comms:lastLiveSync:${commsUserId}`;
+    const lastAt = typeof window !== 'undefined' ? Number(sessionStorage.getItem(lastSyncKey) || '0') : 0;
+    if (Date.now() - lastAt >= 30_000) {
+      if (typeof window !== 'undefined') sessionStorage.setItem(lastSyncKey, String(Date.now()));
+      fetch('/api/communications/sync', { method: 'POST' })
+        .then((res) => (res.ok ? res.json().catch(() => null) : null))
+        .then((json) => {
+          if (!cancelled && (json?.data?.processed ?? 0) > 0) {
+            void fetchCommsThread(false);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, commsThreadCacheKey, commsUserId, fetchCommsThread]);
 
   // Mirror read/star changes into the cache so reopening this tab — or switching to the Comms
   // tab — shows them. Keyed on the revision alone: the key is fixed while a job is open, but
@@ -394,6 +423,45 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
   };
 
   const [fallbackMasterCvId, setFallbackMasterCvId] = useState<string | null>(null);
+  const [hydratedJobDescription, setHydratedJobDescription] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHydratedJobDescription(null);
+    const current = (job?.jobDescription || (job as any)?.description || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const looksThin =
+      current.length < 220 ||
+      (current.length < 400 &&
+        (/\bATS Platform:/i.test(current) ||
+          /\.\s*(?:Dept|Department|Office|Type|Skill Level):/i.test(current)));
+    const targetUrl = job?.jobUrl || (job as any)?.applyUrl;
+    if (!looksThin || (!targetUrl && !job?._id && !(job as any)?.jobId)) return;
+
+    let cancelled = false;
+    authenticatedFetch('/api/jobs/enrich-description', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jobApplicationId: job?._id || job?.id,
+        jobId: (job as any)?.jobId,
+        jobUrl: targetUrl,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.enriched && data.description) {
+          setHydratedJobDescription(data.description);
+          if (job) job.jobDescription = data.description;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [job?._id, job?.id, job?.jobUrl]);
 
   const handleDownloadDocument = (docType: 'cv' | 'coverLetter') => {
     const targetId =
@@ -681,7 +749,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
     if (user?.name) {
       return user.name;
     }
-    return '[Your Name]';
+    return '';
   };
 
   // Get user email — prefer Stalwart/application sender email, not CV data
@@ -755,7 +823,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
     if (job.contactDetails?.name) {
       return job.contactDetails.name;
     }
-    return '[Hiring Manager]';
+    return 'Hiring Team';
   };
 
   // Get interviewer name (could be contact name or hiring manager)
@@ -766,7 +834,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
     if (job.contactDetails?.role) {
       return job.contactDetails.role;
     }
-    return '[Interviewer Name]';
+    return 'Hiring Team';
   };
 
   const getEmailTemplate = (job: JobApplication) => {
@@ -1613,7 +1681,7 @@ ${userName}`
 
     if (actionId === 'enter_code') {
       const code = window.prompt(
-        'Enter the 8-character verification code sent to your email by Greenhouse:'
+        'Enter the 8-character verification code sent to your email:'
       );
       if (!code || code.trim().length < 4) return;
 
@@ -2445,7 +2513,7 @@ ${userName}`
           badgeClasses: 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40',
           toneClasses: 'border-amber-200/80 bg-gradient-to-b from-amber-50/30 to-white dark:border-amber-500/20 dark:from-amber-950/20 dark:to-[#131810]',
           title: 'Enter Verification Code',
-          description: reviewReason || 'Greenhouse sent an 8-character verification code to your email. Enter it below to complete submission.',
+          description: reviewReason || 'A verification code was sent to your email. Enter it below to complete submission.',
           primaryAction: {
             label: 'Enter Verification Code',
             icon: Send,
@@ -2697,7 +2765,7 @@ ${userName}`
         toneClasses: 'border-blue-200/80 bg-gradient-to-b from-blue-50/30 to-white dark:border-blue-500/20 dark:from-blue-950/20 dark:to-[#131810]',
         title: 'Tailor Your Application to Stand Out',
         description: isAtsSupported
-          ? `This role supports 1-click Auto-Apply (${atsType?.toUpperCase()}). Generate tailored documents now to maximize keyword alignment and submit automatically.`
+          ? 'This role supports 1-click Auto-Apply (ATS). Generate tailored documents now to maximize keyword alignment and submit automatically.'
           : 'This position requires a direct company application. Generate tailored documents to download your custom CV and cover letter before applying on the company portal.',
         primaryAction: {
           label: isAtsSupported ? 'Tailor & Auto-Apply' : 'Tailor Application',
@@ -2729,7 +2797,7 @@ ${userName}`
           toneClasses: 'border-emerald-200/80 bg-gradient-to-b from-emerald-50/30 to-white dark:border-emerald-500/20 dark:from-emerald-950/20 dark:to-[#131810]',
           title: isAtsSupported ? 'Tailored Documents Ready for Auto-Apply' : 'Tailored Documents Ready for Application',
           description: isAtsSupported
-            ? `Your CV and cover letter are tailored and calibrated for ${atsType?.toUpperCase()}. Click Submit Auto-Apply to send your application, or review and refine your CV in the editor.`
+            ? 'Your CV and cover letter are tailored and calibrated for ATS submission. Click Submit Auto-Apply to send your application, or review and refine your CV in the editor.'
             : 'Your tailored documents are ready. Open the company job portal to complete the direct application, or download and fine-tune your CV in the editor.',
           primaryAction: isAtsSupported
             ? {
@@ -3161,13 +3229,11 @@ ${userName}`
                 </div>
               )}
 
-              {/* Portal / ATS Type Badge */}
-              {(job as any).atsType && (job as any).atsType !== 'unknown' && (
-                <div className={`${CHIP_INLINE} ${CHIP_TONES.blue} font-bold uppercase tracking-wider ml-0 sm:ml-1`}>
-                  <Building2 size={11} />
-                  <span>{(job as any).atsType}</span>
-                </div>
-              )}
+              {/* Source Badge — only expose "Extension" or "ATS" to users */}
+              <div className={`${CHIP_INLINE} ${CHIP_TONES.blue} font-bold uppercase tracking-wider ml-0 sm:ml-1`}>
+                <Building2 size={11} />
+                <span>{formatUserJobSource(job.source, (job as any).atsType)}</span>
+              </div>
 
               {/* Manual Application Required Badge */}
               {(job as any).atsType && (job as any).atsType === 'unknown' && job.status === 'draft' && (
@@ -3585,8 +3651,8 @@ ${userName}`
                         </div>
 
                         <div className="space-y-1">
-                          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Portal / Source</p>
-                          <p className="text-small font-semibold text-gray-900 dark:text-white capitalize">{job.source || 'Direct ATS'}</p>
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Source</p>
+                          <p className="text-small font-semibold text-gray-900 dark:text-white">{formatUserJobSource(job.source, (job as any).atsType)}</p>
                         </div>
 
                         {job.jobUrl && (
@@ -3610,7 +3676,7 @@ ${userName}`
                     <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/5">
                       <h4 className="text-h3 font-semibold text-gray-900 dark:text-white mb-3">Job Description</h4>
                       <div className="max-h-[350px] overflow-y-auto pr-2 border border-gray-100 dark:border-white/5 rounded-xl p-4 bg-gray-50/50 dark:bg-white/[0.02]">
-                        <FormattedJobDescription content={job.jobDescription || fallbacks.defaultJobDescription} />
+                        <FormattedJobDescription content={hydratedJobDescription || job.jobDescription || fallbacks.defaultJobDescription} />
                       </div>
                     </div>
 
@@ -3948,6 +4014,7 @@ ${userName}`
                     <TailoringIssuesPanel
                       job={job}
                       masterCv={masterCvData || cvData || undefined}
+                      masterCvId={fallbackMasterCvId || undefined}
                       isLoading={loadingCV && !masterCvData && !cvData}
                     />
 
@@ -4288,6 +4355,21 @@ ${userName}`
                         whenever there were any, and showed a reassuring "your application has
                         been received" to a job with no reply at all. */}
                     <div className="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-white/5 overflow-hidden flex flex-col max-h-[68vh]">
+                      <div className="px-4 py-2 border-b border-gray-200 dark:border-white/10 flex items-center justify-between gap-2 bg-gray-50/70 dark:bg-white/[0.02] shrink-0">
+                        <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 truncate">
+                          {commsAssignedEmail ? `Mailbox: ${commsAssignedEmail}` : 'Live Email Thread'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void fetchCommsThread(true)}
+                          disabled={commsSyncing || commsLoading}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-gray-700 dark:text-gray-200 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/10 transition disabled:opacity-50"
+                          title="Fetch latest live emails from mail server"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${commsSyncing ? 'animate-spin' : ''}`} />
+                          <span>{commsSyncing ? 'Syncing...' : 'Sync'}</span>
+                        </button>
+                      </div>
                       {commsLoading ? (
                         <div className="p-6 space-y-5 animate-pulse" aria-busy="true">
                           <div className="space-y-2">
@@ -4313,7 +4395,7 @@ ${userName}`
                           onSetReadState={(isRead) =>
                             handleSetCommsReadState(selectedComm._id, isRead)
                           }
-                          onThreadUpdated={() => fetchCommsThread()}
+                          onThreadUpdated={() => fetchCommsThread(false)}
                         />
                       ) : (
                         <div className="flex flex-col items-center justify-center p-8 text-center">
@@ -4328,6 +4410,15 @@ ${userName}`
                               ? commsError
                               : `Nothing has arrived from ${job.company} for this application yet. Recruiter replies show up here automatically once they reach your application email.`}
                           </p>
+                          <button
+                            type="button"
+                            onClick={() => void fetchCommsThread(true)}
+                            disabled={commsSyncing}
+                            className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#013f2e] dark:bg-[#36D39B] dark:text-gray-950 hover:opacity-90 transition disabled:opacity-50"
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${commsSyncing ? 'animate-spin' : ''}`} />
+                            <span>{commsSyncing ? 'Syncing Inbox...' : 'Sync Live Emails'}</span>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -4348,8 +4439,9 @@ ${userName}`
                         </button>
                         <button
                           onClick={() => {
-                            // Navigate to Comms tab in JobsDashboard home view
+                            onClose();
                             window.dispatchEvent(new CustomEvent('navigate-to-comms'));
+                            router.push('/dashboard/jobs?tab=comms');
                           }}
                           className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/[0.03] transition text-left"
                         >
@@ -4726,8 +4818,8 @@ ${userName}`
                               <span className="font-bold text-gray-900 dark:text-white capitalize">{job.status}</span>
                             </div>
                             <div className="p-3 rounded-xl bg-gray-50 dark:bg-white/[0.02] border border-gray-100 dark:border-white/5">
-                              <span className="text-gray-500 dark:text-gray-400 block text-[11px]">Portal / ATS</span>
-                              <span className="font-bold text-gray-900 dark:text-white capitalize">{job.source || (job as any).atsType || 'Direct Portal'}</span>
+                              <span className="text-gray-500 dark:text-gray-400 block text-[11px]">Source</span>
+                              <span className="font-bold text-gray-900 dark:text-white">{formatUserJobSource(job.source, (job as any).atsType)}</span>
                             </div>
                             <div className="p-3 rounded-xl bg-gray-50 dark:bg-white/[0.02] border border-gray-100 dark:border-white/5">
                               <span className="text-gray-500 dark:text-gray-400 block text-[11px]">Submission Record</span>
@@ -5085,7 +5177,7 @@ ${userName}`
                       <div className="rounded-2xl border border-gray-200 bg-gray-50 p-5 dark:border-white/10 dark:bg-white/10">
                         <h4 className="mb-4 text-body font-semibold text-gray-900 dark:text-white">Job Description</h4>
                         <div className="max-h-[300px] overflow-y-auto pr-2">
-                          <FormattedJobDescription content={job.jobDescription || fallbacks.defaultJobDescription} />
+                          <FormattedJobDescription content={hydratedJobDescription || job.jobDescription || fallbacks.defaultJobDescription} />
                         </div>
                       </div>
 

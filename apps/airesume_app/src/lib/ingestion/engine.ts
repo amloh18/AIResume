@@ -1680,37 +1680,129 @@ function normalizeCompany(name: string, url: string): NormalizedJob['company'] {
   };
 }
 
+const ENGINE_COUNTRIES_BY_CODE: Record<string, { name: string; code: string }> = {
+  US: { name: 'United States', code: 'US' },
+  GB: { name: 'United Kingdom', code: 'GB' },
+  IN: { name: 'India', code: 'IN' },
+  CA: { name: 'Canada', code: 'CA' },
+  DE: { name: 'Germany', code: 'DE' },
+  FR: { name: 'France', code: 'FR' },
+  AU: { name: 'Australia', code: 'AU' },
+  IE: { name: 'Ireland', code: 'IE' },
+  ES: { name: 'Spain', code: 'ES' },
+  SG: { name: 'Singapore', code: 'SG' },
+  NL: { name: 'Netherlands', code: 'NL' },
+  CH: { name: 'Switzerland', code: 'CH' },
+  SE: { name: 'Sweden', code: 'SE' },
+  PL: { name: 'Poland', code: 'PL' },
+  JP: { name: 'Japan', code: 'JP' },
+  AE: { name: 'United Arab Emirates', code: 'AE' },
+  NZ: { name: 'New Zealand', code: 'NZ' },
+  ZA: { name: 'South Africa', code: 'ZA' },
+  BR: { name: 'Brazil', code: 'BR' },
+  PH: { name: 'Philippines', code: 'PH' },
+  CN: { name: 'China', code: 'CN' },
+  KR: { name: 'South Korea', code: 'KR' },
+  UA: { name: 'Ukraine', code: 'UA' },
+};
+
+const ENGINE_US_STATES = new Set([
+  'AL', 'AK', 'AZ', 'AR', 'CO', 'CT', 'FL', 'GA', 'HI', 'ID', 'IL', 'IA',
+  'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE',
+  'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI',
+  'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'DC',
+]);
+
+const ENGINE_INDIAN_CITIES = new Set([
+  'bangalore', 'bengaluru', 'mumbai', 'delhi', 'new delhi', 'hyderabad', 'pune',
+  'chennai', 'kolkata', 'gurugram', 'gurgaon', 'noida', 'ahmedabad', 'jaipur', 'kochi',
+]);
+
+const ENGINE_COUNTRY_PATTERNS: Array<{ re: RegExp; name: string; code: string }> = [
+  { re: /\b(united kingdom|great britain|england|scotland|wales|london)\b/i, name: 'United Kingdom', code: 'GB' },
+  { re: /\b(united states|united states of america|usa|new york|san francisco|seattle|shoreline|austin|boston|chicago|los angeles|indianapolis)\b/i, name: 'United States', code: 'US' },
+  { re: /\b(india|bangalore|bengaluru|mumbai|hyderabad|pune|chennai|gurugram|gurgaon|noida|new delhi)\b/i, name: 'India', code: 'IN' },
+  { re: /\b(ireland|dublin|cork|galway)\b/i, name: 'Ireland', code: 'IE' },
+  { re: /\b(spain|españa|madrid|barcelona|valencia)\b/i, name: 'Spain', code: 'ES' },
+  { re: /\b(germany|deutschland|berlin|munich|münchen|frankfurt|hamburg)\b/i, name: 'Germany', code: 'DE' },
+  { re: /\b(france|paris|lyon|toulouse)\b/i, name: 'France', code: 'FR' },
+  { re: /\b(canada|toronto|vancouver|montreal|ottawa|calgary)\b/i, name: 'Canada', code: 'CA' },
+  { re: /\b(australia|sydney|melbourne|brisbane|perth)\b/i, name: 'Australia', code: 'AU' },
+  { re: /\b(netherlands|amsterdam|rotterdam|utrecht)\b/i, name: 'Netherlands', code: 'NL' },
+  { re: /\b(singapore)\b/i, name: 'Singapore', code: 'SG' },
+  { re: /\b(japan|tokyo|osaka)\b/i, name: 'Japan', code: 'JP' },
+  { re: /\b(united arab emirates|uae|dubai|abu dhabi)\b/i, name: 'United Arab Emirates', code: 'AE' },
+  { re: /\b(switzerland|zurich|zürich|geneva)\b/i, name: 'Switzerland', code: 'CH' },
+  { re: /\b(sweden|stockholm|gothenburg)\b/i, name: 'Sweden', code: 'SE' },
+  { re: /\b(poland|warsaw|krakow|wroclaw)\b/i, name: 'Poland', code: 'PL' },
+  { re: /\b(south korea|seoul)\b/i, name: 'South Korea', code: 'KR' },
+  { re: /\b(brazil|sao paulo|são paulo|rio de janeiro)\b/i, name: 'Brazil', code: 'BR' },
+  { re: /\b(south africa|cape town|johannesburg)\b/i, name: 'South Africa', code: 'ZA' },
+  { re: /\b(new zealand|auckland|wellington)\b/i, name: 'New Zealand', code: 'NZ' },
+  { re: /\b(philippines|manila)\b/i, name: 'Philippines', code: 'PH' },
+  { re: /\b(china|shanghai|beijing|shenzhen)\b/i, name: 'China', code: 'CN' },
+  { re: /\b(ukraine|kyiv)\b/i, name: 'Ukraine', code: 'UA' },
+];
+
 function normalizeLocation(location?: string): NormalizedJob['location'] {
   if (!location) return { city: 'Unknown', country: 'Unknown', countryCode: 'XX', remote: false };
 
   const clean = location.replace(/\s+/g, ' ').trim();
   const lower = clean.toLowerCase();
-  const remote = lower.includes('remote');
+  const remote = /\bremote\b/i.test(lower);
+  const parts = clean.split(/(?:[,/|;()]+|\s+[-–—]\s+)/).map((p) => p.trim()).filter(Boolean);
+  const cityParts = parts[0] || clean;
 
   let country = 'Unknown';
   let countryCode = 'XX';
-  if (lower.includes('united kingdom') || lower.includes('london') || lower.includes('uk')) { country = 'United Kingdom'; countryCode = 'GB'; }
-  else if (lower.includes('united states') || lower.includes('usa') || lower.includes(' us')) { country = 'United States'; countryCode = 'US'; }
-  else if (lower.includes('germany') || lower.includes('berlin')) { country = 'Germany'; countryCode = 'DE'; }
-  else if (lower.includes('france') || lower.includes('paris')) { country = 'France'; countryCode = 'FR'; }
-  else if (lower.includes('india') || lower.includes('bangalore') || lower.includes('mumbai')) { country = 'India'; countryCode = 'IN'; }
-  else if (lower.includes('canada') || lower.includes('toronto')) { country = 'Canada'; countryCode = 'CA'; }
-  else if (lower.includes('australia') || lower.includes('sydney') || lower.includes('melbourne')) { country = 'Australia'; countryCode = 'AU'; }
-  else if (lower.includes('netherlands') || lower.includes('amsterdam')) { country = 'Netherlands'; countryCode = 'NL'; }
-  else if (lower.includes('singapore')) { country = 'Singapore'; countryCode = 'SG'; }
-  else if (lower.includes('japan') || lower.includes('tokyo')) { country = 'Japan'; countryCode = 'JP'; }
-  else if (lower.includes('united arab emirates') || lower.includes('dubai') || lower.includes('abu dhabi')) { country = 'United Arab Emirates'; countryCode = 'AE'; }
-  else if (lower.includes('ireland') || lower.includes('dublin')) { country = 'Ireland'; countryCode = 'IE'; }
-  else if (lower.includes('switzerland') || lower.includes('zurich') || lower.includes('geneva')) { country = 'Switzerland'; countryCode = 'CH'; }
-  else if (lower.includes('sweden') || lower.includes('stockholm')) { country = 'Sweden'; countryCode = 'SE'; }
-  else if (lower.includes('poland') || lower.includes('warsaw') || lower.includes('krakow')) { country = 'Poland'; countryCode = 'PL'; }
-  else if (lower.includes('spain') || lower.includes('madrid') || lower.includes('barcelona')) { country = 'Spain'; countryCode = 'ES'; }
-  else if (lower.includes('south korea') || lower.includes('seoul')) { country = 'South Korea'; countryCode = 'KR'; }
-  else if (lower.includes('brazil') || lower.includes('sao paulo') || lower.includes('rio de janeiro')) { country = 'Brazil'; countryCode = 'BR'; }
-  else if (lower.includes('south africa') || lower.includes('cape town') || lower.includes('johannesburg')) { country = 'South Africa'; countryCode = 'ZA'; }
-  else if (lower.includes('new zealand') || lower.includes('auckland') || lower.includes('wellington')) { country = 'New Zealand'; countryCode = 'NZ'; }
 
-  const cityParts = clean.split(',')[0]?.trim() || clean;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const seg = parts[i];
+    const upper = seg.toUpperCase();
+    const isUpperCode = seg === upper && /^[A-Z]{2,3}$/.test(seg);
+    if (isUpperCode && upper === 'IN') {
+      const hasIndian = parts.some((p) => p.toLowerCase() === 'india' || ENGINE_INDIAN_CITIES.has(p.toLowerCase()));
+      country = hasIndian || parts.length === 1 ? 'India' : 'United States';
+      countryCode = hasIndian || parts.length === 1 ? 'IN' : 'US';
+      break;
+    }
+    if (isUpperCode && upper === 'CA') {
+      const hasCanadian = parts.some((p) => /canada|toronto|vancouver|montreal|ottawa|ontario|quebec/i.test(p));
+      country = hasCanadian || parts.length === 1 ? 'Canada' : 'United States';
+      countryCode = hasCanadian || parts.length === 1 ? 'CA' : 'US';
+      break;
+    }
+    if (isUpperCode && (upper === 'UK' || upper === 'GB' || upper === 'GBR')) {
+      country = 'United Kingdom';
+      countryCode = 'GB';
+      break;
+    }
+    if (isUpperCode && (upper === 'US' || upper === 'USA')) {
+      country = 'United States';
+      countryCode = 'US';
+      break;
+    }
+    if (isUpperCode && ENGINE_US_STATES.has(upper)) {
+      country = 'United States';
+      countryCode = 'US';
+      break;
+    }
+    if (isUpperCode && ENGINE_COUNTRIES_BY_CODE[upper]) {
+      country = ENGINE_COUNTRIES_BY_CODE[upper].name;
+      countryCode = ENGINE_COUNTRIES_BY_CODE[upper].code;
+      break;
+    }
+  }
+
+  if (countryCode === 'XX') {
+    for (const entry of ENGINE_COUNTRY_PATTERNS) {
+      if (entry.re.test(lower)) {
+        country = entry.name;
+        countryCode = entry.code;
+        break;
+      }
+    }
+  }
 
   return { city: cityParts, country, countryCode, remote };
 }

@@ -17,6 +17,11 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import {
+  answerFormFieldsWithAgy,
+  matchOptionText,
+  type FormFieldPromptDescriptor,
+} from './aiFormFillerService';
 
 // Playwright types loaded dynamically at runtime
 type Page = any;
@@ -57,7 +62,15 @@ export interface CandidateData {
   jobTitle?: string;
   degree?: string;
   school?: string;
+  summary?: string;
+  skills?: string[];
+  experienceHighlights?: string[];
+  targetJobTitle?: string;
+  targetCompany?: string;
+  targetJobDescription?: string;
   screeningAnswers?: Array<{ question: string; answer: string | number | boolean }>;
+  /** Populated per-page by `prefetchAiFieldAnswersForPage` (keyed by selector & normalized label). */
+  aiFieldAnswers?: Record<string, string>;
 }
 
 export interface ATSDetectionResult {
@@ -169,16 +182,20 @@ export async function detectCAPTCHA(page: Page): Promise<{ detected: boolean; ty
 }
 
 /**
- * Resolve candidate value for a given field label
+ * Resolve candidate value for a given field label (deterministic first, then AI-resolved via agy_bridge).
  */
-function resolveCandidateValueForLabel(label: string, candidateData: CandidateData): string {
-  const lowerLabel = (label || '').toLowerCase();
+function resolveCandidateValueForLabel(
+  label: string,
+  candidateData: CandidateData,
+  selector?: string
+): string {
+  const lowerLabel = (label || '').toLowerCase().trim();
 
   // 1. Check explicit screening answers first
   if (candidateData.screeningAnswers && candidateData.screeningAnswers.length > 0) {
     for (const sa of candidateData.screeningAnswers) {
-      const qLower = (sa.question || '').toLowerCase();
-      if (lowerLabel.includes(qLower) || qLower.includes(lowerLabel)) {
+      const qLower = (sa.question || '').toLowerCase().trim();
+      if (qLower && (lowerLabel.includes(qLower) || qLower.includes(lowerLabel))) {
         return String(sa.answer);
       }
     }
@@ -224,7 +241,7 @@ function resolveCandidateValueForLabel(label: string, candidateData: CandidateDa
     return 'Yes';
   }
 
-  // 7. Employment history & custom screening questions
+  // 7. Employment history & compliance questions
   if (/employed by|worked for|previous.*employee/i.test(lowerLabel)) {
     return 'No';
   }
@@ -234,32 +251,32 @@ function resolveCandidateValueForLabel(label: string, candidateData: CandidateDa
   if (/government|public official/i.test(lowerLabel)) {
     return 'No';
   }
-  if (/employer|current.*company|previous.*company|organization/i.test(lowerLabel)) {
-    return candidateData.currentCompany || 'Self-Employed';
+  if (/^current\s*(employer|company|organization)$/i.test(lowerLabel)) {
+    return candidateData.currentCompany || '';
   }
-  if (/job title|current.*title|previous.*title|role|position/i.test(lowerLabel)) {
-    return candidateData.jobTitle || 'Professional';
+  if (/^(current\s*)?(job\s*title|role|position)$/i.test(lowerLabel)) {
+    return candidateData.jobTitle || '';
   }
-  if (/school|university|institution|college/i.test(lowerLabel)) {
-    return candidateData.school || 'University';
+  if (/^(school|university|institution|college)$/i.test(lowerLabel)) {
+    return candidateData.school || '';
   }
-  if (/degree|education level|field of study/i.test(lowerLabel)) {
-    return candidateData.degree || "Bachelor's Degree";
+  if (/^(degree|education level)$/i.test(lowerLabel)) {
+    return candidateData.degree || '';
   }
   if (/whatsapp|sms|text message/i.test(lowerLabel)) {
     return 'Yes';
   }
 
-  // 8. Location / Residence
+  // 8. Location / Residence (never fabricate a default city)
   if (/country.*reside|residence|current.*country/i.test(lowerLabel)) {
-    return candidateData.country || 'India';
+    return candidateData.country || '';
   }
-  if (/location|city|address|where are you located|state/i.test(lowerLabel)) {
-    return candidateData.city || candidateData.location || 'San Francisco, CA';
+  if (/^(location|city|current\s*location|current\s*city)$/i.test(lowerLabel)) {
+    return candidateData.city || candidateData.location || '';
   }
 
-  // 8. EEO / Demographics (Standard compliance fields)
-  if (/gender|sex\b/i.test(lowerLabel)) {
+  // 9. EEO / Demographics (Standard compliance fields)
+  if (/^gender$|\bgender\b|\bsex\b/i.test(lowerLabel)) {
     return 'Decline to self-identify';
   }
   if (/race|ethnicity|hispanic|latino/i.test(lowerLabel)) {
@@ -272,21 +289,167 @@ function resolveCandidateValueForLabel(label: string, candidateData: CandidateDa
     return 'No, I do not have a disability';
   }
 
-  // 9. Work parameters & Preferences
-  if (/notice\s*period|availability|start date|when can you start/i.test(lowerLabel)) {
+  // 10. Work parameters & Preferences (simple exact matches)
+  if (/notice\s*period|availability|earliest start/i.test(lowerLabel)) {
     return candidateData.noticePeriod || 'Immediately';
   }
-  if (/years.*experience|experience.*years|total experience/i.test(lowerLabel)) {
-    return String(candidateData.yearsOfExperience || '5');
+  if (/total.*years.*experience|years.*experience/i.test(lowerLabel) && candidateData.yearsOfExperience) {
+    return String(candidateData.yearsOfExperience);
   }
-  if (/salary|compensation|expected pay|desired pay/i.test(lowerLabel)) {
-    return candidateData.salaryExpectation || 'Negotiable';
+  if (/salary|compensation|expected pay|desired pay/i.test(lowerLabel) && candidateData.salaryExpectation) {
+    return candidateData.salaryExpectation;
   }
-  if (/how did you hear|source|referral/i.test(lowerLabel)) {
-    return 'LinkedIn';
+  if (/how did you hear/i.test(lowerLabel)) {
+    return 'Online Job Board';
+  }
+
+  // 11. Check AI-resolved custom field answers from agy_bridge
+  if (candidateData.aiFieldAnswers) {
+    if (selector && candidateData.aiFieldAnswers[selector]) {
+      return candidateData.aiFieldAnswers[selector];
+    }
+    if (lowerLabel && candidateData.aiFieldAnswers[lowerLabel]) {
+      return candidateData.aiFieldAnswers[lowerLabel];
+    }
   }
 
   return '';
+}
+
+/**
+ * Inspect detected form fields + live DOM controls on the current ATS page and
+ * batch-query VPS `agy_bridge` once for any non-trivial / custom / open-ended fields.
+ */
+async function prefetchAiFieldAnswersForPage(
+  page: Page,
+  fields: ATSField[],
+  candidateData: CandidateData
+): Promise<CandidateData> {
+  try {
+    const unresolved: Array<{ descriptor: FormFieldPromptDescriptor; lookupKeys: string[] }> = [];
+    const seenKeys = new Set<string>();
+
+    for (const field of fields) {
+      if (field.type === 'file') continue;
+      const label = (field.label || field.name || '').trim();
+      if (!label) continue;
+      const deterministic = resolveCandidateValueForLabel(label, { ...candidateData, aiFieldAnswers: undefined });
+      if (deterministic) continue;
+
+      const key = field.selector || label.toLowerCase();
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      let options: string[] | undefined;
+      let maxLength: number | undefined;
+      let placeholder: string | undefined;
+
+      try {
+        const meta = await page.$eval(field.selector, (el: any) => {
+          const tag = el.tagName?.toLowerCase();
+          const ph = el.getAttribute?.('placeholder') || undefined;
+          const mlRaw = el.getAttribute?.('maxlength');
+          const ml = mlRaw ? parseInt(mlRaw, 10) : undefined;
+          let opts: string[] | undefined;
+          if (tag === 'select') {
+            opts = Array.from((el as HTMLSelectElement).options || [])
+              .map((o) => o.text.trim())
+              .filter(Boolean);
+          } else if (el.getAttribute?.('type') === 'radio') {
+            const name = el.getAttribute('name');
+            if (name) {
+              opts = Array.from(document.querySelectorAll(`input[type="radio"][name="${name}"]`)).map((r: any) => {
+                const rid = r.getAttribute('id');
+                const lbl = rid ? document.querySelector(`label[for="${rid}"]`)?.textContent : r.parentElement?.textContent;
+                return (lbl || r.value || '').trim();
+              }).filter(Boolean);
+            }
+          }
+          return { opts, ml: Number.isFinite(ml) ? ml : undefined, ph };
+        }).catch(() => null);
+
+        if (meta?.opts && meta.opts.length > 0) options = meta.opts;
+        if (meta?.ml) maxLength = meta.ml;
+        if (meta?.ph) placeholder = meta.ph;
+      } catch {}
+
+      unresolved.push({
+        descriptor: {
+          key,
+          label,
+          type: field.type || 'text',
+          required: Boolean(field.required),
+          options,
+          placeholder,
+          maxLength,
+        },
+        lookupKeys: [key, label.toLowerCase()],
+      });
+    }
+
+    // Also scan extra container questions (e.g. React-Selects / button groups / unlabeled wrappers)
+    const extraDescriptors = await page.evaluate(() => {
+      const found: Array<{ key: string; label: string; type: string; required: boolean; options?: string[] }> = [];
+      const containers = document.querySelectorAll(
+        '.field-wrapper, .field, .application-question, [id^="job_application_answers_attributes"], div[data-ui="field"], div[data-ui="form-field"]'
+      );
+      containers.forEach((c: Element, idx: number) => {
+        const lbl = c.querySelector('label, [class*="label"], legend');
+        const labelText = (lbl?.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim();
+        if (!labelText) return;
+        const input = c.querySelector('input:not([type="hidden"]):not([type="file"]), textarea, select, [role="combobox"]');
+        if (!input) return;
+        const id = input.getAttribute('id') || '';
+        const name = input.getAttribute('name') || '';
+        const key = id ? `#${id}` : name ? `[name="${name}"]` : `wrapper_${idx}`;
+        const tag = input.tagName.toLowerCase();
+        const type = input.getAttribute('role') === 'combobox'
+          ? 'combobox'
+          : tag === 'select'
+            ? 'select'
+            : tag === 'textarea'
+              ? 'textarea'
+              : input.getAttribute('type') || 'text';
+        const required = input.hasAttribute('required') || input.getAttribute('aria-required') === 'true' || (c.textContent || '').includes('*');
+        let options: string[] | undefined;
+        if (tag === 'select') {
+          options = Array.from((input as HTMLSelectElement).options).map((o) => o.text.trim()).filter(Boolean);
+        }
+        found.push({ key, label: labelText, type, required, options });
+      });
+      return found;
+    }).catch(() => []);
+
+    for (const ex of extraDescriptors) {
+      const deterministic = resolveCandidateValueForLabel(ex.label, { ...candidateData, aiFieldAnswers: undefined });
+      if (deterministic || seenKeys.has(ex.key)) continue;
+      seenKeys.add(ex.key);
+      unresolved.push({
+        descriptor: ex,
+        lookupKeys: [ex.key, ex.label.toLowerCase()],
+      });
+    }
+
+    if (unresolved.length === 0) return candidateData;
+
+    const resolvedMap = await answerFormFieldsWithAgy(
+      unresolved.map((u) => u.descriptor),
+      candidateData
+    );
+
+    const mergedAnswers: Record<string, string> = { ...(candidateData.aiFieldAnswers || {}) };
+    for (const item of unresolved) {
+      const val = resolvedMap[item.descriptor.key];
+      if (!val) continue;
+      for (const lk of item.lookupKeys) {
+        if (!mergedAnswers[lk]) mergedAnswers[lk] = val;
+      }
+    }
+
+    return { ...candidateData, aiFieldAnswers: mergedAnswers };
+  } catch {
+    return candidateData;
+  }
 }
 
 /**
@@ -311,10 +474,61 @@ async function fillFieldIntelligently(
 
   const tagName = await el.evaluate((n: HTMLElement) => n.tagName.toLowerCase()).catch(() => '');
   const inputType = await el.evaluate((n: HTMLElement) => n.getAttribute('type')?.toLowerCase() || '').catch(() => '');
-  const effectiveType = tagName === 'select' ? 'select' : (tagName === 'textarea' ? 'textarea' : inputType || fieldType || 'text');
+  const roleAttr = await el.evaluate((n: HTMLElement) => n.getAttribute('role')?.toLowerCase() || '').catch(() => '');
+  const effectiveType =
+    roleAttr === 'combobox' || fieldType === 'combobox'
+      ? 'combobox'
+      : tagName === 'select'
+        ? 'select'
+        : tagName === 'textarea'
+          ? 'textarea'
+          : inputType || fieldType || 'text';
 
   const lowerLabel = (label || '').toLowerCase();
-  const answer = resolveCandidateValueForLabel(lowerLabel, candidateData);
+  const answer = resolveCandidateValueForLabel(lowerLabel, candidateData, selector);
+
+  // 0. Custom ARIA Combobox (Ashby / Workable / modern React dropdowns)
+  if (effectiveType === 'combobox') {
+    try {
+      await el.click().catch(() => {});
+      await page.waitForTimeout(350);
+
+      const optionTexts: string[] = await page.evaluate(() => {
+        const els = Array.from(
+          document.querySelectorAll('[role="listbox"] [role="option"], [role="option"], .select__option, [class*="select__option"]')
+        );
+        return els.map((o) => (o.textContent || '').trim()).filter(Boolean);
+      }).catch(() => []);
+
+      let chosenText = answer ? matchOptionText(optionTexts, answer) : null;
+      if (!chosenText && optionTexts.length > 0 && label) {
+        const aiChoice = await answerFormFieldsWithAgy(
+          [{ key: 'cb', label, type: 'select', required: isRequired, options: optionTexts }],
+          candidateData,
+          15_000
+        );
+        if (aiChoice.cb) chosenText = matchOptionText(optionTexts, aiChoice.cb);
+      }
+
+      if (chosenText) {
+        const optEls = await page.$$('[role="listbox"] [role="option"], [role="option"], .select__option, [class*="select__option"]');
+        for (const optEl of optEls) {
+          const txt = ((await optEl.textContent().catch(() => '')) || '').trim();
+          if (txt === chosenText) {
+            await optEl.click().catch(() => {});
+            await page.waitForTimeout(250);
+            return true;
+          }
+        }
+      } else if (answer && tagName === 'input') {
+        await el.fill(answer).catch(() => {});
+        await page.waitForTimeout(500);
+        await page.keyboard.press('Enter').catch(() => {});
+        return true;
+      }
+    } catch {}
+    return false;
+  }
 
   // 1. Select / Dropdown elements
   if (effectiveType === 'select') {
@@ -336,7 +550,10 @@ async function fillFieldIntelligently(
       const opt = options.find(o => /decline|prefer not|wish not|not disclose|choose not/i.test(o.text) || /decline/i.test(o.value));
       if (opt) matchedVal = opt.value;
     } else if (answer) {
-      const opt = options.find(o => o.text.toLowerCase().includes(answer.toLowerCase()) || o.value.toLowerCase() === answer.toLowerCase());
+      const matchedLabel = matchOptionText(options.map((o) => o.text), answer);
+      const opt = matchedLabel
+        ? options.find((o) => o.text === matchedLabel)
+        : options.find(o => o.text.toLowerCase().includes(answer.toLowerCase()) || o.value.toLowerCase() === answer.toLowerCase());
       if (opt) matchedVal = opt.value;
     }
 
@@ -375,10 +592,12 @@ async function fillFieldIntelligently(
         if (id) {
           rText += ' ' + (await page.$eval(`label[for="${id}"]`, (l: any) => l.textContent || '').catch(() => ''));
         }
-        rText = rText.toLowerCase();
+        rText = rText.trim().toLowerCase();
 
         let shouldCheck = false;
-        if (/yes|authorized/i.test(answer) && (/yes|1|authorized|true/.test(val) || /yes|authorized/.test(rText))) {
+        if (answer && (rText === answer.toLowerCase() || val === answer.toLowerCase() || rText.includes(answer.toLowerCase()))) {
+          shouldCheck = true;
+        } else if (/yes|authorized/i.test(answer) && (/yes|1|authorized|true/.test(val) || /yes|authorized/.test(rText))) {
           shouldCheck = true;
         } else if (/no|not require/i.test(answer) && (/no|0|false/.test(val) || /no|do not/.test(rText))) {
           shouldCheck = true;
@@ -397,7 +616,7 @@ async function fillFieldIntelligently(
 
   // 3. Checkboxes
   if (effectiveType === 'checkbox') {
-    if (isRequired || /agree|consent|certify|acknowledge|terms|privacy/i.test(lowerLabel)) {
+    if (answer === 'true' || answer.toLowerCase() === 'yes' || isRequired || /agree|consent|certify|acknowledge|terms|privacy/i.test(lowerLabel)) {
       await el.check().catch(async () => await el.click().catch(() => {}));
       return true;
     }
@@ -414,8 +633,8 @@ async function fillFieldIntelligently(
       await el.fill(answer);
       return true;
     }
-    if (isRequired) {
-      await el.fill('I have strong hands-on experience and look forward to contributing to the team.');
+    if (isRequired && candidateData.coverLetterText) {
+      await el.fill(candidateData.coverLetterText.slice(0, 600));
       return true;
     }
     return false;
@@ -427,20 +646,18 @@ async function fillFieldIntelligently(
     return true;
   }
   if (isRequired) {
-    if (/salary|compensation|pay/i.test(lowerLabel)) {
-      await el.fill(candidateData.salaryExpectation || 'Negotiable');
+    if (/salary|compensation|pay/i.test(lowerLabel) && candidateData.salaryExpectation) {
+      await el.fill(candidateData.salaryExpectation);
       return true;
     }
-    if (/experience|years/i.test(lowerLabel)) {
-      await el.fill(String(candidateData.yearsOfExperience || '5'));
+    if (/experience|years/i.test(lowerLabel) && candidateData.yearsOfExperience) {
+      await el.fill(String(candidateData.yearsOfExperience));
       return true;
     }
-    if (/city|location|state|country|address/i.test(lowerLabel)) {
-      await el.fill(candidateData.city || candidateData.location || 'San Francisco, CA');
+    if (/city|location|state|country|address/i.test(lowerLabel) && (candidateData.city || candidateData.location || candidateData.country)) {
+      await el.fill(candidateData.city || candidateData.location || candidateData.country || '');
       return true;
     }
-    await el.fill('N/A');
-    return true;
   }
 
   return false;
@@ -553,6 +770,9 @@ export async function fillGreenhouseFields(
     skippedFields: [],
     errors: [],
   };
+
+  // Batch-resolve custom/unknown form questions via VPS agy_bridge before filling
+  candidateData = await prefetchAiFieldAnswersForPage(page, fields, candidateData);
 
   const standardSelectors: Record<string, string> = {
     '#first_name': candidateData.firstName || '',
@@ -735,21 +955,41 @@ export async function fillGreenhouseFields(
             }).catch(() => []);
 
             let chosenIdx = -1;
-            if (/authorized|eligible/i.test(labelLower)) {
-              chosenIdx = options.findIndex(o => /^yes/i.test(o));
-            } else if (/sponsor/i.test(labelLower) || /employed by/i.test(labelLower) || /relative/i.test(labelLower) || /government/i.test(labelLower)) {
-              chosenIdx = options.findIndex(o => /^no/i.test(o));
-            } else if (/country.*reside|residence/i.test(labelLower)) {
-              if (candidateData.country) {
-                chosenIdx = options.findIndex(o => new RegExp(candidateData.country!, 'i').test(o));
+            const resolvedHint = resolveCandidateValueForLabel(info.label, candidateData, info.reactSelectId ? `#${info.reactSelectId}` : undefined);
+            if (resolvedHint && options.length > 0) {
+              const matched = matchOptionText(options, resolvedHint);
+              if (matched) chosenIdx = options.indexOf(matched);
+            }
+            if (chosenIdx === -1) {
+              if (/authorized|eligible/i.test(labelLower)) {
+                chosenIdx = options.findIndex(o => /^yes/i.test(o));
+              } else if (/sponsor/i.test(labelLower) || /employed by/i.test(labelLower) || /relative/i.test(labelLower) || /government/i.test(labelLower)) {
+                chosenIdx = options.findIndex(o => /^no/i.test(o));
+              } else if (/country.*reside|residence/i.test(labelLower)) {
+                if (candidateData.country) {
+                  chosenIdx = options.findIndex(o => new RegExp(candidateData.country!, 'i').test(o));
+                }
+              } else if (/degree/i.test(labelLower)) {
+                chosenIdx = options.findIndex(o => /master|bachelor/i.test(o));
+              } else if (/whatsapp/i.test(labelLower)) {
+                chosenIdx = options.findIndex(o => /^yes/i.test(o));
               }
-            } else if (/degree/i.test(labelLower)) {
-              chosenIdx = options.findIndex(o => /master|bachelor/i.test(o));
-            } else if (/whatsapp/i.test(labelLower)) {
-              chosenIdx = options.findIndex(o => /^yes/i.test(o));
             }
 
-            if (chosenIdx === -1 && options.length > 0) {
+            // Last-resort: ask agy_bridge with the live dropdown options if still unresolved
+            if (chosenIdx === -1 && options.length > 0 && info.label) {
+              const aiChoice = await answerFormFieldsWithAgy(
+                [{ key: 'sel', label: info.label, type: 'select', required: info.isRequired, options }],
+                candidateData,
+                15_000
+              );
+              if (aiChoice.sel) {
+                const matched = matchOptionText(options, aiChoice.sel);
+                if (matched) chosenIdx = options.indexOf(matched);
+              }
+            }
+
+            if (chosenIdx === -1 && options.length > 0 && info.isRequired) {
               const nonPlaceholder = options.findIndex(o => !/select|choose|please/i.test(o));
               chosenIdx = nonPlaceholder !== -1 ? nonPlaceholder : 0;
             }
@@ -807,14 +1047,13 @@ export async function fillGreenhouseFields(
           if (inp) {
             const currentVal = await inp.inputValue().catch(() => '');
             if (!currentVal) {
-              let val = resolveCandidateValueForLabel(labelLower, candidateData);
+              let val = resolveCandidateValueForLabel(info.label, candidateData, `#${info.textInputId}`);
               if (!val) {
                 if (/linkedin/i.test(labelLower)) val = candidateData.linkedin || '';
-                else if (/employer|company/i.test(labelLower)) val = candidateData.currentCompany || 'Self-Employed';
-                else if (/title|role|position/i.test(labelLower)) val = candidateData.jobTitle || 'Professional';
-                else if (/school|university/i.test(labelLower)) val = candidateData.school || 'University';
+                else if (/employer|company/i.test(labelLower)) val = candidateData.currentCompany || '';
+                else if (/title|role|position/i.test(labelLower)) val = candidateData.jobTitle || '';
+                else if (/school|university/i.test(labelLower)) val = candidateData.school || '';
                 else if (/city|location/i.test(labelLower)) val = candidateData.city || candidateData.location || '';
-                else if (info.isRequired) val = 'N/A';
               }
               if (val) {
                 await inp.fill(val);
@@ -830,8 +1069,8 @@ export async function fillGreenhouseFields(
         try {
           const sel = await wrapper.$(`[id="${info.selectId}"]`);
           if (sel) {
-            await fillFieldIntelligently(page, `[id="${info.selectId}"]`, info.label, info.isRequired, 'select', candidateData);
-            result.fieldsFilled++;
+            const filled = await fillFieldIntelligently(page, `[id="${info.selectId}"]`, info.label, info.isRequired, 'select', candidateData);
+            if (filled) result.fieldsFilled++;
           }
         } catch {}
       }
@@ -843,9 +1082,12 @@ export async function fillGreenhouseFields(
           if (txt) {
             const currentVal = await txt.inputValue().catch(() => '');
             if (!currentVal) {
-              const val = candidateData.coverLetterText || 'I am excited to apply and look forward to contributing my experience.';
-              await txt.fill(val);
-              result.fieldsFilled++;
+              const resolved = resolveCandidateValueForLabel(info.label, candidateData, `#${info.textareaId}`);
+              const val = resolved || candidateData.coverLetterText || '';
+              if (val) {
+                await txt.fill(val);
+                result.fieldsFilled++;
+              }
             }
           }
         } catch {}
@@ -1124,30 +1366,34 @@ export async function detectLeverFields(page: Page): Promise<ATSDetectionResult>
     } catch {}
   }
 
-  // Detect custom questions
+  // Detect custom questions (Lever wraps questions in li.application-question or .custom-question)
   try {
-    const customFields = await page.$$eval('div.field, div.custom-question, .application-question', (divs: any[]) => {
+    const customFields = await page.$$eval('li.application-question, div.field, div.custom-question, .application-question', (divs: any[]) => {
       return divs.map((div: any) => {
-        const label = div.querySelector('label');
-        const input = div.querySelector('input, textarea, select');
+        const label = div.querySelector('label, .application-label, .label');
+        const input = div.querySelector('input:not([type="hidden"]):not([type="file"]), textarea, select');
         if (!label || !input) return null;
+        const name = input.getAttribute('name') || '';
+        const id = input.getAttribute('id') || '';
+        if (!name && !id) return null;
         const tagName = input.tagName.toLowerCase();
         return {
-          name: input.getAttribute('name') || '',
-          label: label.textContent?.trim() || '',
+          name,
+          selector: name ? `[name="${name}"]` : `#${id}`,
+          label: (label.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim(),
           type: tagName === 'select' ? 'select' : (tagName === 'textarea' ? 'textarea' : input.getAttribute('type') || 'text'),
-          required: input.hasAttribute('required') || label.textContent?.includes('*'),
+          required: input.hasAttribute('required') || (label.textContent || '').includes('*') || (div.textContent || '').includes('✱'),
         };
       }).filter(Boolean);
     });
 
     for (const cf of customFields) {
-      if (cf && !fields.find((f) => f.selector.includes(cf.name))) {
+      if (cf && !fields.find((f) => f.selector === cf.selector || (cf.name && f.selector.includes(cf.name)))) {
         fields.push({
-          name: cf.name,
+          name: cf.name || cf.label.toLowerCase().replace(/[^a-z0-9]/g, '_'),
           type: cf.type,
           required: cf.required,
-          selector: `[name="${cf.name}"]`,
+          selector: cf.selector,
           label: cf.label,
         });
       }
@@ -1175,11 +1421,13 @@ export async function fillLeverFields(
     errors: [],
   };
 
+  candidateData = await prefetchAiFieldAnswersForPage(page, fields, candidateData);
+
   const fieldMap: Record<string, string | undefined> = {
     'input[name="name"]': candidateData.fullName || `${candidateData.firstName || ''} ${candidateData.lastName || ''}`.trim(),
     'input[name="email"]': candidateData.email,
     'input[name="phone"]': candidateData.phone,
-    'input[name="org"]': candidateData.city || 'Self-Employed / Independent',
+    'input[name="org"]': candidateData.currentCompany,
     'input[name="urls[LinkedIn]"]': candidateData.linkedin,
     'input[name="urls[Portfolio]"]': candidateData.portfolio,
     'input[name="urls[Website]"]': candidateData.portfolio,
@@ -1393,10 +1641,10 @@ export async function detectAshbyFields(page: Page): Promise<ATSDetectionResult>
   }
 
   const ashbySelectors: Array<{ name: string; type: string; selector: string; label: string; required: boolean }> = [
-    { name: 'name', type: 'text', selector: 'input[name="name"]', label: 'Full Name', required: true },
-    { name: 'email', type: 'email', selector: 'input[name="email"]', label: 'Email', required: true },
-    { name: 'phone', type: 'tel', selector: 'input[name="phone"]', label: 'Phone', required: false },
-    { name: 'resume', type: 'file', selector: 'input[name="resume"], input[type="file"][accept*="pdf"]', label: 'Resume/CV', required: true },
+    { name: 'name', type: 'text', selector: 'input[name="_systemfield_name"], input[name="name"]', label: 'Full Name', required: true },
+    { name: 'email', type: 'email', selector: 'input[name="_systemfield_email"], input[name="email"]', label: 'Email', required: true },
+    { name: 'phone', type: 'tel', selector: 'input[name="_systemfield_phone"], input[name="phone"]', label: 'Phone', required: false },
+    { name: 'resume', type: 'file', selector: 'input[name="_systemfield_resume"], input[name="resume"], input[type="file"][accept*="pdf"]', label: 'Resume/CV', required: true },
     { name: 'cover_letter', type: 'file', selector: 'input[name="cover_letter"], textarea[name="coverLetter"]', label: 'Cover Letter', required: false },
     { name: 'linkedin', type: 'url', selector: 'input[name="linkedInUrl"]', label: 'LinkedIn', required: false },
     { name: 'portfolio', type: 'url', selector: 'input[name="website"]', label: 'Website', required: false },
@@ -1419,28 +1667,36 @@ export async function detectAshbyFields(page: Page): Promise<ATSDetectionResult>
 
   // Detect custom questions
   try {
-    const customFields = await page.$$eval('div[class*="field"], div[class*="form-group"], div[class*="question"]', (divs: any[]) => {
+    const customFields = await page.$$eval('div[class*="ashby-application-form-field-entry"], div[class*="field"], div[class*="form-group"], div[class*="question"]', (divs: any[]) => {
       return divs.map((div: any) => {
         const label = div.querySelector('label');
-        const input = div.querySelector('input, textarea, select');
+        const input = div.querySelector('input:not([type="hidden"]):not([type="file"]), textarea, select, [role="combobox"]');
         if (!label || !input) return null;
+        const name = input.getAttribute('name') || '';
+        const id = input.getAttribute('id') || '';
+        if (!name && !id) return null;
         const tagName = input.tagName.toLowerCase();
         return {
-          name: input.getAttribute('name') || '',
-          label: label.textContent?.trim() || '',
-          type: tagName === 'select' ? 'select' : (tagName === 'textarea' ? 'textarea' : input.getAttribute('type') || 'text'),
-          required: input.hasAttribute('required') || label.textContent?.includes('*'),
+          name,
+          selector: id ? `#${id}` : `[name="${name}"]`,
+          label: (label.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim(),
+          type: input.getAttribute('role') === 'combobox'
+            ? 'combobox'
+            : tagName === 'select'
+              ? 'select'
+              : (tagName === 'textarea' ? 'textarea' : input.getAttribute('type') || 'text'),
+          required: input.hasAttribute('required') || (label.textContent || '').includes('*'),
         };
       }).filter(Boolean);
     });
 
     for (const cf of customFields) {
-      if (cf && !fields.find((f) => f.selector.includes(cf.name))) {
+      if (cf && !fields.find((f) => f.selector === cf.selector || (cf.name && f.selector.includes(cf.name)))) {
         fields.push({
-          name: cf.name,
+          name: cf.name || cf.label.toLowerCase().replace(/[^a-z0-9]/g, '_'),
           type: cf.type,
           required: cf.required,
-          selector: `[name="${cf.name}"]`,
+          selector: cf.selector,
           label: cf.label,
         });
       }
@@ -1468,8 +1724,14 @@ export async function fillAshbyFields(
     errors: [],
   };
 
+  candidateData = await prefetchAiFieldAnswersForPage(page, fields, candidateData);
+
+  const fullNameVal = candidateData.fullName || `${candidateData.firstName || ''} ${candidateData.lastName || ''}`.trim();
   const fieldMap: Record<string, string | undefined> = {
-    'input[name="name"]': candidateData.fullName || `${candidateData.firstName || ''} ${candidateData.lastName || ''}`.trim(),
+    'input[name="_systemfield_name"], input[name="name"]': fullNameVal,
+    'input[name="_systemfield_email"], input[name="email"]': candidateData.email,
+    'input[name="_systemfield_phone"], input[name="phone"]': candidateData.phone,
+    'input[name="name"]': fullNameVal,
     'input[name="email"]': candidateData.email,
     'input[name="phone"]': candidateData.phone,
     'input[name="linkedInUrl"]': candidateData.linkedin,
@@ -1521,7 +1783,7 @@ export async function fillAshbyFields(
 
   // File uploads
   try {
-    const resumeInput = await page.$('input[name="resume"], input[type="file"][accept*="pdf"]');
+    const resumeInput = await page.$('input[name="_systemfield_resume"], input[name="resume"], input[type="file"][accept*="pdf"]');
     if (resumeInput && candidateData.resumePdf) {
       await resumeInput.setInputFiles({
         name: candidateData.resumeFileName || 'Resume.pdf',
@@ -1754,6 +2016,8 @@ export async function fillWorkableFields(
     skippedFields: [],
     errors: [],
   };
+
+  candidateData = await prefetchAiFieldAnswersForPage(page, fields, candidateData);
 
   const fieldMap: Record<string, string | undefined> = {
     'input[name="name"]': candidateData.fullName || `${candidateData.firstName || ''} ${candidateData.lastName || ''}`.trim(),

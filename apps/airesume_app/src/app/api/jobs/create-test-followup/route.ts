@@ -2,19 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getConnection } from '@/lib/database';
 import { getAuthenticatedUser } from '@/lib/auth-helpers';
 import { JobApplication } from '@/models';
+import { seedGateFailure } from '@/lib/api/seed-guard';
 
 /**
- * API endpoint to create a test job that triggers follow-up notifications
- * 
- * This creates a job with:
- * - Status: 'applied'
- * - updatedAt: 7 days ago (to trigger follow-up)
- * - applicationDate: 7 days ago
- * - Contact information for email testing
- * 
- * Usage: POST /api/jobs/create-test-followup
+ * Development/test helper endpoint to create a follow-up test job.
+ * Guarded by `seedGateFailure` so it cannot execute in production.
  */
 export async function POST(request: NextRequest) {
+  const blocked = seedGateFailure(request, 'CREATE_TEST_FOLLOWUP');
+  if (blocked) return blocked;
+
   try {
     // Authenticate user
     const authResult = await getAuthenticatedUser();
