@@ -32,7 +32,6 @@ import toast from '@/lib/hot-toast';
 import { CVJourney } from '@/types/cv';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
 import { readSessionCache, writeSessionCache } from '@/lib/utils/session-cache';
-import JobParserSidebar from '@/components/dashboard/jobs/JobParserSidebar';
 import JobsListView from '@/components/dashboard/jobs/JobsListView';
 import JobsKanbanView from '@/components/dashboard/jobs/JobsKanbanView';
 import TrackerCreatedStageModal from '@/components/dashboard/jobs/TrackerCreatedStageModal';
@@ -152,7 +151,6 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
   const bulkUpdatingRef = useRef(false);
   const [draggedJob, setDraggedJob] = useState<string | null>(null);
   const [zoomedStage, setZoomedStage] = useState<string | null>(null);
-  const [showJobParserDialog, setShowJobParserDialog] = useState(false);
   const [showPaywall, setShowPaywall] = useState(false);
   const [showTrackerAccessPrompt, setShowTrackerAccessPrompt] = useState(false);
   const [paywallInfo, setPaywallInfo] = useState<{ currentCount: number; limit: number } | null>(null);
@@ -198,7 +196,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
 
   useEffect(() => {
     if (deepLinkNewJob) {
-      setShowJobParserDialog(true);
+      window.dispatchEvent(new CustomEvent('open-mori-copilot', { detail: { mode: 'add_jd' } }));
     }
   }, [deepLinkNewJob]);
 
@@ -549,7 +547,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
   };
 
   const handleAddJob = () => {
-    setShowJobParserDialog(true);
+    window.dispatchEvent(new CustomEvent('open-mori-copilot', { detail: { mode: 'add_jd' } }));
   };
 
   const handleEditJob = (job: JobApplication) => {
@@ -798,52 +796,6 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
   const handleDownload = (jobId: string) => {
     setDownloadJobId(jobId);
     setShowDownloadModal(true);
-  };
-
-  const handleParseComplete = async (data?: any) => {
-    setShowJobParserDialog(false);
-    if (!data) {
-      loadData(true);
-      return;
-    }
-
-    try {
-      const payload = {
-        jobTitle: data.jobTitle || 'Untitled Role',
-        company: data.company || 'Unknown Company',
-        location: data.location || 'Remote',
-        jobUrl: data.jobUrl || '',
-        jobDescription: data.jobDescription || data.jobDescriptionRaw || '',
-        salary: data.salary,
-        experienceLevel: data.experienceLevel,
-        tags: data.tags || [],
-        sponsorship: data.sponsorship,
-        benefits: data.benefits,
-        status: 'created',
-        source: 'manual',
-      };
-
-      const res = await authenticatedFetch('/api/jobs', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
-        toast.success('Job application created successfully!');
-        window.dispatchEvent(new CustomEvent('creditsUpdated'));
-        window.dispatchEvent(new CustomEvent('jobUpdated'));
-        loadData(true);
-      } else {
-        const errorData = await res.json().catch(() => ({}));
-        toast.error(errorData.error || errorData.message || 'Failed to save job application');
-      }
-    } catch (err) {
-      console.error('Failed to create job application:', err);
-      toast.error('Failed to create job application');
-    }
   };
 
   /*
@@ -1234,12 +1186,6 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
           openContext={sidebarOpenContext || undefined}
         />
       )}
-
-      <JobParserSidebar
-        isOpen={showJobParserDialog}
-        onClose={() => setShowJobParserDialog(false)}
-        onParseComplete={handleParseComplete}
-      />
 
       {showPaywall && paywallInfo && (
         <JobCreationPaywall

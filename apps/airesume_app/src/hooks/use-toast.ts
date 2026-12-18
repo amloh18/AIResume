@@ -15,8 +15,9 @@ import { isToastSuppressed, setToastSuppression } from "@/lib/utils/toast-suppre
 // Re-exported: ToastSuppressionGate has always imported the setter from here.
 export { setToastSuppression }
 
-const TOAST_LIMIT = 6
-const TOAST_REMOVE_DELAY = 1000000
+const TOAST_LIMIT = 4
+const TOAST_REMOVE_DELAY = 350
+const DEFAULT_TOAST_DURATION_MS = 5000
 
 // ── Toast Suppression (public/onboarding pages) ───────────────────────
 // Implemented in src/lib/utils/toast-suppression.ts and shared with the
@@ -70,6 +71,15 @@ interface State {
 }
 
 const toastTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
+const autoDismissTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
+
+const clearAutoDismiss = (toastId: string) => {
+  const timer = autoDismissTimeouts.get(toastId)
+  if (timer) {
+    clearTimeout(timer)
+    autoDismissTimeouts.delete(toastId)
+  }
+}
 
 const addToRemoveQueue = (toastId: string) => {
   if (toastTimeouts.has(toastId)) {
@@ -109,9 +119,11 @@ export const reducer = (state: State, action: Action): State => {
       // ! Side effects ! - This could be extracted into a dismissToast() action,
       // but I'll keep it here for simplicity
       if (toastId) {
+        clearAutoDismiss(toastId)
         addToRemoveQueue(toastId)
       } else {
         state.toasts.forEach((toast) => {
+          clearAutoDismiss(toast.id)
           addToRemoveQueue(toast.id)
         })
       }
@@ -163,17 +175,24 @@ function toast({ ...props }: Toast) {
 
   const id = genId()
 
+  const durationMs =
+    typeof props.duration === 'number' ? props.duration : DEFAULT_TOAST_DURATION_MS
+
   const update = (props: ToasterToast) =>
     dispatch({
       type: "UPDATE_TOAST",
       toast: { ...props, id },
     })
-  const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id })
+  const dismiss = () => {
+    clearAutoDismiss(id)
+    dispatch({ type: "DISMISS_TOAST", toastId: id })
+  }
 
   dispatch({
     type: "ADD_TOAST",
     toast: {
       ...props,
+      duration: durationMs,
       id,
       open: true,
       onOpenChange: (open) => {
@@ -181,6 +200,13 @@ function toast({ ...props }: Toast) {
       },
     },
   })
+
+  if (Number.isFinite(durationMs) && durationMs > 0) {
+    const autoTimer = setTimeout(() => {
+      dismiss()
+    }, durationMs)
+    autoDismissTimeouts.set(id, autoTimer)
+  }
 
   return {
     id: id,
@@ -192,6 +218,8 @@ function toast({ ...props }: Toast) {
 function clearToasts() {
   toastTimeouts.forEach((timeout) => clearTimeout(timeout))
   toastTimeouts.clear()
+  autoDismissTimeouts.forEach((timeout) => clearTimeout(timeout))
+  autoDismissTimeouts.clear()
   dispatch({ type: "REMOVE_TOAST" })
 }
 
@@ -206,7 +234,7 @@ function useToast() {
         listeners.splice(index, 1)
       }
     }
-  }, [state])
+  }, [])
 
   return {
     ...state,

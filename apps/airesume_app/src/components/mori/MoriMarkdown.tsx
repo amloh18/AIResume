@@ -94,8 +94,10 @@ export default function MoriMarkdown({ content, className = '' }: MoriMarkdownPr
 
     // Unordered list item
     if (/^[-*]\s+/.test(trimmed)) {
-      flushList();
-      listType = 'ul';
+      if (listType !== 'ul') {
+        flushList();
+        listType = 'ul';
+      }
       const itemText = trimmed.replace(/^[-*]\s+/, '');
       currentList.push(
         <li key={idx} className="text-[13px] leading-relaxed">
@@ -107,8 +109,10 @@ export default function MoriMarkdown({ content, className = '' }: MoriMarkdownPr
 
     // Ordered list item
     if (/^\d+\.\s+/.test(trimmed)) {
-      flushList();
-      listType = 'ol';
+      if (listType !== 'ol') {
+        flushList();
+        listType = 'ol';
+      }
       const itemText = trimmed.replace(/^\d+\.\s+/, '');
       currentList.push(
         <li key={idx} className="text-[13px] leading-relaxed">

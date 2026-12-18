@@ -1,7 +1,7 @@
 import { INotification } from '@/models/Notification';
 
 export const TOAST_DEBOUNCE_MS = 400;
-export const TOAST_REPEAT_SUPPRESSION_MS = 60 * 1000; // 1 minute
+export const TOAST_REPEAT_SUPPRESSION_MS = 15 * 60 * 1000; // 15 minutes
 export const INITIAL_FETCH_TOAST_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
 export type ToastGateState = 'allowed' | 'debounce' | 'repeat-suppressed';

@@ -25,7 +25,6 @@ import type { JobListing } from '@/types/automation-schema';
 import { toUserFacingMessage } from '@/lib/utils/user-facing-error';
 import { useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
 import { useApplicationProgress, invalidateApplicationProgress } from '@/hooks/useApplicationProgress';
-import JobParserSidebar from '@/components/dashboard/jobs/JobParserSidebar';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
 import type { JobCardTrackerInfo } from '@/components/jobs/JobCard';
 import { useEntitlements } from '@/lib/hooks/useEntitlements';
@@ -155,7 +154,6 @@ export default function TopJobMatchesSection() {
   const [trackerSidebarOpen, setTrackerSidebarOpen] = useState(false);
   const [selectedTrackerJob, setSelectedTrackerJob] = useState<any | null>(null);
   const [trackerAppMap, setTrackerAppMap] = useState<Map<string, any>>(new Map());
-  const [isParserOpen, setIsParserOpen] = useState(false);
   const [isApplyingAll, setIsApplyingAll] = useState(false);
   const [appliedIds, setAppliedIds] = useState<Set<string>>(new Set());
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
@@ -772,56 +770,8 @@ export default function TopJobMatchesSection() {
     }
   };
 
-  const handleParseComplete = async (parsedData?: any) => {
-    setIsParserOpen(false);
-    if (!parsedData) return;
-
-    try {
-      const payload = {
-        jobTitle: parsedData.jobTitle || 'Untitled Role',
-        company: parsedData.company || 'Unknown Company',
-        location: parsedData.location || 'Remote',
-        jobUrl: parsedData.jobUrl || '',
-        jobDescription: parsedData.jobDescription || parsedData.jobDescriptionRaw || '',
-        salary: parsedData.salary,
-        experienceLevel: parsedData.experienceLevel,
-        tags: parsedData.tags || [],
-        sponsorship: parsedData.sponsorship,
-        benefits: parsedData.benefits,
-        status: 'created',
-        source: 'manual',
-      };
-
-      const res = await fetch('/api/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
-        toast({
-          title: 'Job Analyzed & Added',
-          description: `Added "${payload.jobTitle}" at ${payload.company} to your applications.`,
-        });
-        window.dispatchEvent(new CustomEvent('creditsUpdated'));
-        window.dispatchEvent(new CustomEvent('jobUpdated'));
-        fetchTopMatches();
-      } else {
-        const errorData = await res.json().catch(() => ({}));
-        toast({
-          title: 'Failed to Save Job',
-          description: errorData.error || errorData.message || 'Could not save parsed job.',
-          variant: 'destructive',
-        });
-      }
-    } catch (err: any) {
-      console.error('Failed to save parsed job:', err);
-      toast({
-        title: 'Error',
-        description: 'Failed to save parsed job application.',
-        variant: 'destructive',
-      });
-    }
+  const handleOpenMoriAddJob = () => {
+    window.dispatchEvent(new CustomEvent('open-mori-copilot', { detail: { mode: 'add_jd' } }));
   };
 
   const handleApplyAll = async () => {
@@ -1085,7 +1035,7 @@ export default function TopJobMatchesSection() {
           )}
           <button
             type="button"
-            onClick={() => setIsParserOpen(true)}
+            onClick={handleOpenMoriAddJob}
             className="px-3.5 py-1.5 rounded-full border border-gray-200 dark:border-white/10 bg-white dark:bg-[#141810] text-gray-700 dark:text-gray-300 text-xs font-semibold hover:border-gray-400 dark:hover:border-white/20 hover:text-gray-900 dark:hover:text-white transition-all flex items-center gap-1.5 shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -1238,13 +1188,6 @@ export default function TopJobMatchesSection() {
         isOpen={entitlementNoticeOpen}
         onClose={() => setEntitlementNoticeOpen(false)}
         data={entitlementNoticeData}
-      />
-
-      {/* Smart Job Analysis Sidebar */}
-      <JobParserSidebar
-        isOpen={isParserOpen}
-        onClose={() => setIsParserOpen(false)}
-        onParseComplete={handleParseComplete}
       />
     </div>
   );

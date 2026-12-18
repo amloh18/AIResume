@@ -15,7 +15,7 @@ export function Toaster() {
   const { toasts } = useToast()
 
   return (
-    <ToastProvider>
+    <ToastProvider duration={5000}>
       {toasts.map(function ({ id, title, description, action, company, logoUrl, ...props }) {
         // Check if description is a React element (custom component)
         const isCustomComponent = typeof description === 'object' && description !== null && 'type' in description;

@@ -171,32 +171,25 @@ function NotificationProviderWithSession({ children }: { children: React.ReactNo
         // Set notifications - this will trigger the toast display effect
         setNotifications(filtered);
       
-      // Manually trigger toast display for unread notifications IMMEDIATELY
-      // This is a fallback when SSE isn't working - show toasts for all unread notifications
+      // Manually trigger toast display for recent unread notifications IMMEDIATELY
+      // (capped to avoid flooding when multiple unread notifications exist).
       if (unreadCount > 0) {
-        console.log(`🔄 NotificationContext - Found ${unreadCount} unread notifications, showing toasts immediately`);
-        // Use requestAnimationFrame to ensure DOM is ready, then show toasts
-        requestAnimationFrame(() => {
-          filtered.forEach((notification: INotification) => {
-            const notifId = notification._id ? (typeof notification._id === 'string' ? notification._id : String(notification._id)) : '';
-            if (!notification.read && notifId && !displayedToastIdsRef.current.has(notifId)) {
-              // Check if notification has in-app channel (default to true if not set)
-              const channels = notification.channels || ['in-app'];
-              if (channels.includes('in-app')) {
-                console.log('🍞 NotificationContext - Showing toast for unread notification from fetch:', {
-                  id: notifId,
-                  title: notification.title,
-                  read: notification.read,
-                  channels: notification.channels
-                });
-                // Show toast immediately
-                showToastForNotification(notification);
-              } else {
-                console.log('⏭️ NotificationContext - Skipping toast (no in-app channel):', notification.title);
+        const recentUnread = filtered
+          .filter((n: INotification) => !n.read && isRecentNotification(n.createdAt))
+          .slice(0, 3);
+        if (recentUnread.length > 0) {
+          requestAnimationFrame(() => {
+            recentUnread.forEach((notification: INotification) => {
+              const notifId = notification._id ? (typeof notification._id === 'string' ? notification._id : String(notification._id)) : '';
+              if (notifId && !displayedToastIdsRef.current.has(notifId)) {
+                const channels = notification.channels || ['in-app'];
+                if (channels.includes('in-app')) {
+                  showToastForNotification(notification);
+                }
               }
-            }
+            });
           });
-        });
+        }
       }
       } else {
         console.error('Notifications response is not JSON. Content-Type:', contentType);
@@ -474,6 +467,7 @@ function NotificationProviderWithSession({ children }: { children: React.ReactNo
 
     const now = Date.now();
     const activeIds = new Set<string>();
+    let shownThisPass = 0;
 
     notifications.forEach((notification) => {
       const notifId = notification._id
@@ -495,18 +489,15 @@ function NotificationProviderWithSession({ children }: { children: React.ReactNo
         return;
       }
 
-      // Show toast for ALL unread notifications (not just recent ones)
-      // This ensures users see notifications even if SSE isn't working or they refresh the page
-      // Only skip if we've already shown this toast
-      if (!notification.read) {
+      // Show toast for recent unread notifications (capped to 3 so initial hydration doesn't flood)
+      if (!notification.read && isRecentNotification(notification.createdAt) && shownThisPass < 3) {
+        shownThisPass += 1;
         console.log('🍞 NotificationContext - Showing toast for unread notification:', notification.title, {
           id: notifId,
           read: notification.read,
           createdAt: notification.createdAt
         });
         showToastForNotification(notification);
-      } else {
-        console.log('⏭️ NotificationContext - Skipping toast (already read):', notification.title);
       }
     });
 

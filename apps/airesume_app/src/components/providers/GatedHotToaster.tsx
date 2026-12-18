@@ -34,7 +34,12 @@ export default function GatedHotToaster() {
   return (
     <Toaster
       position="bottom-right"
-      containerStyle={{ zIndex: 2147483000, bottom: 'var(--auto-apply-tray-offset, 16px)' }}
+      toastOptions={{ duration: 4500 }}
+      containerStyle={{
+        zIndex: 2147483000,
+        bottom: 'var(--auto-apply-tray-offset, 16px)',
+        right: 'var(--overlay-right-offset, 16px)',
+      }}
     />
   );
 }

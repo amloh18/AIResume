@@ -49,7 +49,7 @@ import { AnimatedScore, AnimatedProgressBar } from '@/components/ui/AnimatedScor
 import JobCard from './JobCard';
 import JobRoleCard from './JobRoleCard';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
-import JobParserSidebar from '@/components/dashboard/jobs/JobParserSidebar';
+import SmartJDModal from '@/components/resume-enhancer/SmartJDModal';
 import AuthPromptModal from './AuthPromptModal';
 import { CVJourney } from '@/types/cv';
 import { authenticatedFetchWithUserId } from '@/lib/utils/apiUtils';
@@ -4137,7 +4137,7 @@ export default function ResumeEnhancerContainer({
         )}
       </AnimatePresence>
 
-      <JobParserSidebar
+      <SmartJDModal
         isOpen={showRoleModal || showJobParserDialog}
         onClose={() => {
           setShowRoleModal(false);
@@ -4145,15 +4145,16 @@ export default function ResumeEnhancerContainer({
           setPendingRoleData(null);
         }}
         initialData={{
+          title: state.targetRole || '',
+          experienceLevel: state.seniorityLevel || '',
           jobDescription: state.jobData?.jobDescription || state.jobData?.description || state.jobData?.jd || ''
         }}
-        matchScore={analysisScore || 82}
-        onParseComplete={(data) => {
+        onSubmit={(data) => {
           handleRoleModalSubmit({
-            targetRole: data.jobTitle,
-            seniorityLevel: 'Mid Level (3-5 years)', // Mocked default since parser doesn't extract experience level explicitly yet
-            jobDescription: data.jobDescription || data.jobDescriptionRaw || '',
-            hasJD: !!(data.jobDescription || data.jobDescriptionRaw)?.trim()
+            targetRole: data.title,
+            seniorityLevel: data.experienceLevel || 'Mid Level (3-5 years)',
+            jobDescription: data.jobDescription || '',
+            hasJD: !!(data.jobDescription)?.trim()
           });
         }}
       />

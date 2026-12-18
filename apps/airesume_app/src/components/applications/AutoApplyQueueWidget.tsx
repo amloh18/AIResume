@@ -447,7 +447,8 @@ export default function AutoApplyQueueWidget() {
         ref={minimizedPillRef}
         role="region"
         aria-label="Application agent queue status"
-        className="fixed bottom-4 right-4 z-[2147482900]"
+        className="fixed bottom-4 z-[2147482900] transition-[right] duration-200"
+        style={{ right: 'var(--overlay-right-offset, 16px)' }}
       >
         <button
           type="button"
@@ -488,7 +489,8 @@ export default function AutoApplyQueueWidget() {
       ref={expandedCardRef}
       role="region"
       aria-label="Application agent queue"
-      className="fixed bottom-4 right-4 z-[2147482900] w-[calc(100vw-2rem)] sm:w-[400px] rounded-2xl border border-black/10 dark:border-white/15 bg-white/95 dark:bg-[#111513]/95 text-zinc-900 dark:text-zinc-100 shadow-2xl backdrop-blur-xl overflow-hidden"
+      className="fixed bottom-4 z-[2147482900] w-[calc(100vw-2rem)] sm:w-[400px] rounded-2xl border border-black/10 dark:border-white/15 bg-white/95 dark:bg-[#111513]/95 text-zinc-900 dark:text-zinc-100 shadow-2xl backdrop-blur-xl overflow-hidden transition-[right] duration-200"
+      style={{ right: 'var(--overlay-right-offset, 16px)' }}
     >
       {/* Header Bar */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 bg-zinc-950 text-white border-b border-white/10">

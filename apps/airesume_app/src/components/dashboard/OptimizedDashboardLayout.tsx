@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
-import { Sparkles } from 'lucide-react';
 import { useUnifiedAuth } from '@/lib/hooks/useUnifiedAuth';
 import { useUserData } from '@/lib/hooks/useUserData';
 import { MobileSidebarProvider, useMobileSidebar } from '@/contexts/MobileSidebarContext';
@@ -15,6 +14,7 @@ import GlobalSearchBar from '@/components/layout/GlobalSearchBar';
 import NotificationCenter from '@/components/notifications/NotificationCenter';
 import RecentAppliedJobsHeader from '@/components/layout/RecentAppliedJobsHeader';
 import MoriCopilotSidebar from '@/components/dashboard/MoriCopilotSidebar';
+import { MoriAssistantIcon } from '@/components/mori';
 
 interface OptimizedDashboardLayoutProps {
   children?: React.ReactNode;
@@ -54,6 +54,54 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
 
     window.addEventListener('mori-copilot-toggle', handleToggle);
     return () => window.removeEventListener('mori-copilot-toggle', handleToggle);
+  }, []);
+
+  // Shift floating notifications & status tray into the page content column when
+  // the docked Mori AI sidebar is open on desktop viewports.
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return undefined;
+    const rootStyle = document.documentElement.style;
+
+    const updateOffset = () => {
+      if (!isMoriOpen || window.innerWidth < 1024) {
+        rootStyle.setProperty('--overlay-right-offset', '16px');
+        return;
+      }
+      const aside = document.getElementById('mori-copilot-sidebar');
+      const measured = aside ? Math.round(aside.getBoundingClientRect().width) : 0;
+      const targetWidth = measured > 40 ? measured : window.innerWidth >= 1280 ? 444 : 414;
+      rootStyle.setProperty('--overlay-right-offset', `${targetWidth + 16}px`);
+    };
+
+    updateOffset();
+    window.addEventListener('resize', updateOffset);
+
+    let ro: ResizeObserver | null = null;
+    const aside = document.getElementById('mori-copilot-sidebar');
+    if (aside && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(updateOffset);
+      ro.observe(aside);
+    }
+
+    return () => {
+      window.removeEventListener('resize', updateOffset);
+      ro?.disconnect();
+      rootStyle.setProperty('--overlay-right-offset', '16px');
+    };
+  }, [isMoriOpen]);
+
+  // Allow any dashboard view (e.g. "+ Add job") to open Mori AI directly
+  useEffect(() => {
+    const handleOpenMori = () => {
+      setIsMoriOpen(true);
+      try {
+        sessionStorage.setItem('mori_copilot_open', '1');
+      } catch {
+        // Ignore storage access errors
+      }
+    };
+    window.addEventListener('open-mori-copilot', handleOpenMori);
+    return () => window.removeEventListener('open-mori-copilot', handleOpenMori);
   }, []);
 
   const toggleMoriCopilot = () => {
@@ -139,7 +187,7 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
                     : 'bg-white dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 hover:text-emerald-600 dark:hover:text-[#36D39B]'
                 }`}
               >
-                <Sparkles size={16} />
+                <MoriAssistantIcon size={17} />
               </button>
             </div>
           </header>
