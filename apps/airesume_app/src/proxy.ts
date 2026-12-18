@@ -12,15 +12,9 @@ const protectedRoutes = [
   '/profile',
 ];
 
-const adminRoutes = [
-  '/admin',
-];
-
 const publicRoutes = [
   '/',
   '/sign-in',
-  '/admin/login',
-  '/admin/unauthorized',
   '/sign-up',
   '/auth/verify-email',
   '/auth/error',
@@ -54,10 +48,6 @@ const isProtectedRoute = (req: NextRequest) => {
   return protectedRoutes.some((route) => req.nextUrl.pathname.startsWith(route));
 };
 
-const isAdminRoute = (req: NextRequest) => {
-  return adminRoutes.some((route) => req.nextUrl.pathname.startsWith(route));
-};
-
 const isPublicRoute = (req: NextRequest) => {
   const pathname = req.nextUrl.pathname;
   return publicRoutes.some((route) => {
@@ -75,7 +65,6 @@ const isPublicRoute = (req: NextRequest) => {
 const isStaticAssetPath = (pathname: string): boolean => {
   if (pathname.startsWith('/api/')) return false;
   if (protectedRoutes.some((r) => pathname.startsWith(r))) return false;
-  if (adminRoutes.some((r) => pathname.startsWith(r))) return false;
   return STATIC_EXTENSION.test(pathname);
 };
 
@@ -114,8 +103,6 @@ export default async function proxy(req: NextRequest) {
   const startTime = Date.now();
   const pathname = req.nextUrl.pathname;
   const method = req.method;
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || '';
-  const isAdminHost = host.startsWith('admin.') || host.includes('admin.localhost');
 
   /*
     Correlation ID — the entry point of the request → queue → worker trace.
@@ -139,7 +126,6 @@ export default async function proxy(req: NextRequest) {
   const pass = () => tag(NextResponse.next({ request: { headers: downstreamHeaders } }));
   const json = (body: any, init?: ResponseInit) => tag(NextResponse.json(body, init));
   const redirect = (url: URL) => tag(NextResponse.redirect(url));
-  const rewrite = (url: URL) => tag(NextResponse.rewrite(url));
   const ctx = (extra: Record<string, any> = {}) => ({ correlationId, ...extra });
 
   // Skip static assets and internal Next.js assets.
@@ -165,24 +151,9 @@ export default async function proxy(req: NextRequest) {
     return json({ error: 'Server configuration error' }, { status: 500 });
   }
 
-  // Handle Admin Subdomain Rewriting (admin.buildairesume.com / admin.localhost)
-  if (isAdminHost) {
-    if (pathname === '/') {
-      const url = req.nextUrl.clone();
-      url.pathname = '/admin/dashboard';
-      return rewrite(url);
-    }
-    if (pathname === '/login') {
-      const url = req.nextUrl.clone();
-      url.pathname = '/admin/login';
-      return rewrite(url);
-    }
-    if (!pathname.startsWith('/admin') && !pathname.startsWith('/api')) {
-      const url = req.nextUrl.clone();
-      url.pathname = `/admin/${pathname.replace(/^\//, '')}`;
-      return rewrite(url);
-    }
-  }
+  // `/admin` panel now lives exclusively on the separate admin app (`admin.buildairesume.com`).
+  // Redirect bare `/admin*` navigation requests on the user host? No — pages were removed completely;
+  // Next.js serves a clean 404 for `/admin*`, while `/api/admin/*` stays fail-closed below.
 
   // `/studio` used to have a blanket `startsWith` bypass here, before every auth check. It was
   // redundant — `/studio` is already in `publicRoutes`, which is checked just below — and it would
@@ -318,39 +289,6 @@ export default async function proxy(req: NextRequest) {
       userId: token.id,
       role: token.role,
     }));
-    return pass();
-  }
-
-  // Admin Web Pages Protection
-  if (isAdminRoute(req)) {
-    if (!isAuth) {
-      log.warn('Unauthenticated admin access attempt', ctx({
-        pathname,
-        ip: req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown',
-      }));
-      const origin = getPublicOrigin(req);
-      const loginUrl = new URL('/admin/login', origin);
-      const callbackUrl = new URL(req.nextUrl.pathname + req.nextUrl.search, origin).toString();
-      loginUrl.searchParams.set('callbackUrl', callbackUrl);
-      return redirect(loginUrl);
-    }
-
-    if (!isUserAdmin) {
-      log.warn('Insufficient permissions for admin access', ctx({
-        pathname,
-        userId: token.id,
-        role: token.role,
-        type: token.type || 'none',
-      }));
-      const origin = getPublicOrigin(req);
-      return redirect(new URL('/admin/unauthorized', origin));
-    }
-
-    log.debug('Admin access granted', {
-      pathname,
-      userId: token.id,
-      role: token.role,
-    });
     return pass();
   }
 

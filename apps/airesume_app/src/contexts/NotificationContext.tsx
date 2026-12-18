@@ -12,6 +12,7 @@ import {
   isRecentNotification,
   resolveToastGateState,
 } from '@/contexts/utils/notificationToast';
+import { useAutoApplyTrayStore } from '@/lib/stores/autoApplyTrayStore';
 
 interface NotificationContextType {
   notifications: INotification[];
@@ -378,6 +379,18 @@ function NotificationProviderWithSession({ children }: { children: React.ReactNo
           channels: notification.channels,
           isAuthenticated
         });
+        return;
+      }
+
+      // Suppress redundant job/application toasts when the bottom-right queue card is active
+      const isJobRelatedNotification =
+        /^(application|tracker|auto-?apply|job)/i.test(String(notification.category || '')) ||
+        /^(application|auto_apply|document|journey|job)/i.test(String(notification.type || '')) ||
+        ['review_job', 'move_to_next_stage'].includes(String(notification.actionType || '')) ||
+        /tracker documents are ready|action needed|application submitted|applying for|queued for auto-apply/i.test(
+          `${notification.title || ''} ${notification.message || ''}`
+        );
+      if (isJobRelatedNotification && useAutoApplyTrayStore.getState().isActive) {
         return;
       }
 

@@ -397,11 +397,55 @@ const SNAKE_CASE_TOKEN = /\b[a-z][a-z0-9]*(_[a-z0-9]+)+\b/;
  * Return a reason only when a customer could read it as English.
  * Otherwise `undefined`, so the caller's default copy wins.
  */
+export function formatUserFacingReviewReason(raw?: string): string | undefined {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return undefined;
+
+  // Strip massive scraped dropdown option dumps (e.g. "Phone* 244 results foundNo results foundAfghanistan+93...")
+  let text = trimmed
+    .replace(/\d+\s+results\s+found[\s\S]*/i, '')
+    .replace(/No\s+results\s+found[\s\S]*/i, '')
+    .replace(/(?:[A-Z][a-zA-Z\s().'’\-]+?\+\d{1,4}\s*){3,}[\s\S]*/g, '')
+    .trim();
+
+  // Summarize "Validation errors: Country*, Select a country, Phone*..." cleanly
+  if (/validation\s+errors?:/i.test(text)) {
+    const afterColon = text.split(/validation\s+errors?:/i)[1] || '';
+    const fields = Array.from(
+      new Set(
+        afterColon
+          .split(/[,;\n]/)
+          .map((part) => part.replace(/\*/g, '').trim())
+          .filter(
+            (part) =>
+              part.length > 0 &&
+              part.length <= 36 &&
+              !/^select\s+/i.test(part) &&
+              !/\+\d{1,4}/.test(part)
+          )
+      )
+    ).slice(0, 5);
+    if (fields.length > 0) {
+      return `Please complete required fields on the employer form: ${fields.join(', ')}.`;
+    }
+    return 'Some required fields on the employer form still need your input.';
+  }
+
+  // Collapse long multi-sentence dumps into concise summary
+  if (text.length > 180) {
+    const firstSentence = text.split(/(?<=[.!?])\s+/)[0]?.trim() || '';
+    if (firstSentence.length >= 12 && firstSentence.length <= 180) {
+      return firstSentence;
+    }
+    return `${text.slice(0, 160).trimEnd()}…`;
+  }
+
+  return text;
+}
+
 function sanitizeReason(reason?: string): string | undefined {
-  const text = (reason || '').trim();
+  const text = formatUserFacingReviewReason(reason);
   if (!text) return undefined;
-  // A paragraph is a log line, not a message.
-  if (text.length > 180) return undefined;
   /*
     Must read as a sentence. Server reasons are usually fragments like
     "no application form detected" or "captcha present" — comprehensible, but

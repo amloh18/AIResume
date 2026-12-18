@@ -63,6 +63,7 @@ import { useApplicationProgress } from '@/hooks/useApplicationProgress';
 import { LiveProgressBar } from '@/components/applications/LiveProgressBar';
 import { formatQueueEta } from '@/lib/utils/queue-eta';
 import type { BadgeActionId } from '@/lib/utils/application-status-badge';
+import { formatUserFacingReviewReason } from '@/lib/applications/live-progress';
 import { TailoringIssuesPanel } from '@/components/jobs/TailoringIssuesPanel';
 import { formatUserJobSource } from '@/lib/utils/job-source-display';
 
@@ -1131,7 +1132,7 @@ ${userName}`
     return `${diffDay}d ago`;
   }, []);
   const getStageTransitionDate = useCallback((stageKey: string) => {
-    if (stageKey === 'draft') {
+    if (stageKey === 'draft' || stageKey === 'saved') {
       return job.createdAt || null;
     }
 
@@ -1146,12 +1147,20 @@ ${userName}`
       return matchingHistory[0].changedAt;
     }
 
+    if (stageKey === 'created') {
+      return (journeys?.[0] as any)?.lastWorkedOn || (journeys?.[0] as any)?.createdAt || job.createdAt || null;
+    }
+
+    if (stageKey === 'applied' && (job as any).appliedAt) {
+      return (job as any).appliedAt;
+    }
+
     if (stageKey === job.status) {
       return job.updatedAt || null;
     }
 
     return null;
-  }, [job.createdAt, job.status, job.statusHistory, job.updatedAt]);
+  }, [job.createdAt, job.status, job.statusHistory, job.updatedAt, journeys]);
   type StageStatus = 'completed' | 'current' | 'processing' | 'blocked' | 'failed' | 'upcoming';
 
   /*
@@ -1316,8 +1325,10 @@ ${userName}`
       }
 
       let dateLabel = 'Upcoming';
-      if (status === 'completed' && stageDate) {
-        dateLabel = formatStageDateTime(stageDate) || formatTimelineDate(stageDate);
+      if (status === 'completed') {
+        dateLabel = stageDate
+          ? (formatStageDateTime(stageDate) || formatTimelineDate(stageDate) || 'Completed')
+          : 'Completed';
       } else if (status === 'current') {
         if (stageDate) {
           dateLabel = formatTimeAgo(stageDate) || formatStageDateTime(stageDate) || 'In progress';
@@ -2240,9 +2251,9 @@ ${userName}`
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Calculate sidebar width (70% width on desktop with margins, 100% full width on mobile)
+  // Calculate sidebar width (~58% width on desktop for a compact drawer without excess whitespace, 100% on mobile)
   const sidebarWidth = useMemo(() => {
-    return windowWidth >= 768 ? 'calc(70vw - 24px)' : '100%';
+    return windowWidth >= 768 ? 'min(940px, max(640px, calc(58vw - 24px)))' : '100%';
   }, [windowWidth]);
 
   // Swipe gesture handling for mobile
@@ -2543,7 +2554,7 @@ ${userName}`
             badgeClasses: 'bg-violet-100 text-violet-800 dark:bg-violet-950/40 dark:text-violet-300 border border-violet-200 dark:border-violet-800/40',
             toneClasses: 'border-violet-200/80 bg-gradient-to-b from-violet-50/30 to-white dark:border-violet-500/20 dark:from-violet-950/20 dark:to-[#131810]',
             title: 'Documents Ready — Your Approval Needed',
-            description: `${reviewReason || 'Your tailored documents are prepared and waiting.'} Approve to let BuildAIResume submit this application automatically, or apply yourself — the choice is yours.`,
+            description: `${formatUserFacingReviewReason(reviewReason) || 'Your tailored documents are prepared and waiting.'} Approve to let BuildAIResume submit this application automatically, or apply yourself — the choice is yours.`,
             primaryAction: {
               label: 'Approve & Submit',
               icon: Send,
@@ -2575,7 +2586,7 @@ ${userName}`
             badgeClasses: 'bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800/40',
             toneClasses: 'border-rose-200/80 bg-gradient-to-b from-rose-50/30 to-white dark:border-rose-500/20 dark:from-rose-950/20 dark:to-[#131810]',
             title: 'Confirm Whether It Was Submitted',
-            description: `${reviewReason} Open the posting to check your application status, then mark it applied so your tracker stays accurate.`,
+            description: `${formatUserFacingReviewReason(reviewReason) || 'Form submitted, but confirmation could not be verified automatically.'} Open the posting to check your application status, then mark it applied so your tracker stays accurate.`,
             primaryAction: openPosting
               ? {
                   label: 'Open Job Posting',
@@ -2614,7 +2625,7 @@ ${userName}`
           badgeClasses: 'bg-orange-100 text-orange-800 dark:bg-orange-950/40 dark:text-orange-300 border border-orange-200 dark:border-orange-800/40',
           toneClasses: 'border-orange-200/80 bg-gradient-to-b from-orange-50/30 to-white dark:border-orange-500/20 dark:from-orange-950/20 dark:to-[#131810]',
           title: 'Automation Needs You',
-          description: `${reviewReason || 'Automation paused and needs your input.'} Open the posting to apply yourself, or take over to stop automation for this application.`,
+          description: `${formatUserFacingReviewReason(reviewReason) || 'Automation paused and needs your input.'} Open the posting to apply yourself, or take over to stop automation for this application.`,
           primaryAction: {
             label: 'Apply Manually',
             icon: ExternalLink,
@@ -3297,11 +3308,11 @@ ${userName}`
 
           {/* Scrollable Content */}
           <div className="flex-1 overflow-y-auto min-h-0">
-            <div className="space-y-3 px-5 py-4 pb-6">
+            <div className="space-y-3 px-4 sm:px-5 py-4 pb-6">
               {/* Two-Column Main Workspace */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
-                {/* Column 1: Small Width & Borderless Vertical Stage Timeline */}
-                <div className="lg:col-span-4 w-full lg:max-w-[260px] shrink-0 space-y-2 lg:sticky lg:top-0">
+              <div className="grid grid-cols-1 lg:grid-cols-[215px_minmax(0,1fr)] gap-4 lg:gap-5 items-start">
+                {/* Column 1: Compact Vertical Stage Timeline */}
+                <div className="w-full shrink-0 space-y-2 lg:sticky lg:top-0">
                   <div className="px-1 py-0.5">
                     {terminalStageLabel && (
                       <div className="mb-4">
@@ -3538,7 +3549,7 @@ ${userName}`
                 </div>
 
                 {/* Column 2: Tab Content */}
-                <div className="lg:col-span-8 space-y-3 min-w-0">
+                <div className="space-y-3 min-w-0">
 
               {/* 5 Tab Navigation: Analytics, Job Details, Communication, Documents, Notes */}
               <section className="space-y-3 pt-3 pb-3">
@@ -4923,7 +4934,7 @@ ${userName}`
               animate={{ x: 0 }}
               exit={{ x: 'calc(100% + 12px)' }}
               transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="fixed top-0 right-0 bottom-0 left-0 md:left-auto md:top-3 md:right-3 md:bottom-3 w-full md:w-[calc(70vw-24px)] md:max-w-[70vw] bg-white dark:bg-[#141810] shadow-2xl z-[100002] flex flex-col rounded-none md:rounded-2xl overflow-hidden"
+              className="fixed top-0 right-0 bottom-0 left-0 md:left-auto md:top-3 md:right-3 md:bottom-3 w-full md:w-[calc(58vw-24px)] md:max-w-[940px] bg-white dark:bg-[#141810] shadow-2xl z-[100002] flex flex-col rounded-none md:rounded-2xl overflow-hidden"
             >
               <div className="p-6 border-b border-gray-200 dark:border-white/10 flex-shrink-0 flex items-start justify-between gap-4">
                 <div>

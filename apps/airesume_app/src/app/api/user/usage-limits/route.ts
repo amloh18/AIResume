@@ -74,25 +74,27 @@ export async function GET(request: NextRequest) {
 
     // Get credit information (include usage for all plans)
     let creditInfo = null;
-    const planKey = user?.currentPlanKey || 'free';
+    const isAdminUser = user?.role === 'admin' || user?.role === 'superadmin';
+    const planKey = isAdminUser ? 'focused_yearly' : (user?.currentPlanKey || 'free');
     const creditStatus = await creditService.getCreditStatus(userId);
     if (creditStatus) {
       // Always call checkCreditAvailability for accurate limit info
-      // For unlimited plans this returns { limit: -1, creditsRemaining: -1 }
+      // For unlimited plans / admins this returns { limit: -1, creditsRemaining: -1 }
       const creditCheck = await creditService.checkCreditAvailability(userId, 'job_create');
-      const remaining = creditCheck.creditsRemaining;
-      const limit = creditCheck.limit;
+      const rawLimit = isAdminUser || creditCheck.creditsRemaining === -1 ? -1 : creditCheck.limit;
+      const limit = rawLimit;
+      const remaining = limit === -1 ? -1 : Math.max(0, creditCheck.creditsRemaining);
 
       // Use actual job count from DB instead of historical counter
       const totalCreatedJobs = actualJobCount;
       const used = limit === -1
         ? totalCreatedJobs
-        : Math.max(0, limit - (remaining === -1 ? 0 : remaining));
+        : Math.max(0, limit - remaining);
 
       // Get AI credits availability
       const aiCreditCheck = await creditService.checkCreditAvailability(userId, 'ai_generation');
-      const aiCreditsRemaining = aiCreditCheck.creditsRemaining;
-      const aiCreditsLimit = aiCreditCheck.limit;
+      const aiCreditsRemaining = isAdminUser ? -1 : aiCreditCheck.creditsRemaining;
+      const aiCreditsLimit = isAdminUser ? -1 : aiCreditCheck.limit;
 
       creditInfo = {
         remaining,

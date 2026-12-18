@@ -51,6 +51,10 @@ const OptimizedNavigation: React.FC = () => {
     resetSchedule?: string;
   } | null>(null);
   const [creditInfoLoading, setCreditInfoLoading] = useState(true);
+  const creditInfoRef = React.useRef<typeof creditInfo>(null);
+  useEffect(() => {
+    creditInfoRef.current = creditInfo;
+  }, [creditInfo]);
   const [isAnyPaymentModalOpen, setIsAnyPaymentModalOpen] = useState(false);
 
   // Update time every minute for annual countdown
@@ -139,7 +143,7 @@ const OptimizedNavigation: React.FC = () => {
     };
   }, []);
 
-  // Fetch credit information for membership card
+  // Fetch credit information for membership card without flashing existing card on refresh
   const fetchCreditInfo = useCallback(async () => {
     if (!userData?.id) {
       setCreditInfo(null);
@@ -147,7 +151,9 @@ const OptimizedNavigation: React.FC = () => {
       return;
     }
 
-    setCreditInfoLoading(true);
+    if (!creditInfoRef.current) {
+      setCreditInfoLoading(true);
+    }
 
     try {
       const response = await fetch('/api/user/usage-limits');
@@ -155,15 +161,10 @@ const OptimizedNavigation: React.FC = () => {
         const data = await response.json();
         if (data.success && data.credits) {
           setCreditInfo(data.credits);
-        } else {
-          setCreditInfo(null);
         }
-      } else {
-        setCreditInfo(null);
       }
     } catch (error) {
       console.error('Error fetching credit info:', error);
-      setCreditInfo(null);
     } finally {
       setCreditInfoLoading(false);
     }
@@ -276,8 +277,6 @@ const OptimizedNavigation: React.FC = () => {
       setActiveSection('documents');
     } else if (pathname.includes('/settings')) {
       setActiveSection('settings');
-    } else if (pathname.startsWith('/admin')) {
-      setActiveSection('admin-dashboard');
     }
   }, [pathname, searchParams]);
 
@@ -291,6 +290,12 @@ const OptimizedNavigation: React.FC = () => {
       setIsOpen(false);
     }
 
+    if (sectionId === 'admin-dashboard') {
+      const adminUrl = process.env.NEXT_PUBLIC_ADMIN_URL || 'https://admin.buildairesume.com';
+      window.open(adminUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
     // Navigate immediately
     const routes = {
       'analytics': '/dashboard/jobs',
@@ -302,7 +307,6 @@ const OptimizedNavigation: React.FC = () => {
       'interview-coach': '/dashboard/interview',
       'linkedin-enhancer': '/linkedin-enhancer',
       'ats-resume-checker': '/ats-resume-checker',
-      'admin-dashboard': '/admin/dashboard',
     };
 
     const targetRoute = routes[sectionId as keyof typeof routes];
@@ -359,26 +363,6 @@ const OptimizedNavigation: React.FC = () => {
 
   const toolSections = [
     {
-      id: 'documents',
-      name: 'Resumes',
-      icon: FileText,
-      description: 'Build and manage your resumes',
-      route: '/dashboard/jobs?tab=docs',
-      color: 'text-gray-600 dark:text-gray-400',
-      bg: 'bg-gray-50 dark:bg-white/5',
-      activeBg: 'bg-[#013f2e]/10 border-[#013f2e]/30 dark:bg-white/10 dark:border-[#36D39B]/40',
-    },
-    {
-      id: 'tracker',
-      name: 'Jobs',
-      icon: Kanban,
-      description: 'Discover and track applications',
-      route: '/dashboard/jobs?tab=applications',
-      color: 'text-gray-600 dark:text-gray-400',
-      bg: 'bg-gray-50 dark:bg-white/5',
-      activeBg: 'bg-[#013f2e]/10 border-[#013f2e]/30 dark:bg-white/10 dark:border-[#36D39B]/40',
-    },
-    {
       id: 'interview-coach',
       name: 'Interview',
       icon: Mic,
@@ -415,7 +399,8 @@ const OptimizedNavigation: React.FC = () => {
       name: 'Admin Dashboard',
       icon: Shield,
       description: 'System & user controls',
-      route: '/admin/dashboard',
+      route: process.env.NEXT_PUBLIC_ADMIN_URL || 'https://admin.buildairesume.com',
+      external: true,
       color: 'text-purple-600 dark:text-purple-400',
       bg: 'bg-purple-50 dark:bg-purple-900/30',
       activeBg: 'bg-purple-100 border-purple-500/30 dark:bg-purple-900/40 dark:border-purple-400/40',
@@ -434,9 +419,12 @@ const OptimizedNavigation: React.FC = () => {
           aria-label="Home Dashboard"
         >
           {/* Logo Icon & Text */}
-          <div className="flex items-center justify-center">
-            <div className={`flex items-center ${!isDesktopExpanded ? 'lg:hidden' : ''}`}>
+          <div className="flex items-center justify-center gap-2.5">
+            <div className={`flex items-center gap-2.5 ${!isDesktopExpanded ? 'lg:hidden' : ''}`}>
               <Logo size="md" />
+              <span className="text-base font-extrabold tracking-tight text-gray-900 dark:text-white">
+                AIResume
+              </span>
             </div>
             <div className={`hidden ${!isDesktopExpanded ? 'lg:flex lg:items-center lg:justify-center' : ''}`}>
               <Logo size="xs" />
@@ -466,7 +454,9 @@ const OptimizedNavigation: React.FC = () => {
       </div>
 
       {/* Navigation */}
-      <nav className={`flex-1 p-6 space-y-2 overflow-y-auto scrollbar-hide ${isDesktopExpanded ? 'lg:p-4 lg:space-y-1' : 'lg:p-2 lg:space-y-1'}`}>
+      <nav className={`flex-1 overflow-y-auto scrollbar-hide ${isDesktopExpanded ? 'lg:px-4' : 'lg:px-2'} px-6`}>
+        {/* Home section sized to match content area header + bottom divider line height (py-5 + header + pb-4 = 96px) */}
+        <div className={`pt-4 pb-4 border-b border-gray-200 dark:border-gray-800 ${isDesktopExpanded ? 'lg:pt-5 lg:pb-4' : 'lg:pt-5 lg:pb-4'} lg:min-h-[97px] flex flex-col justify-center space-y-1`}>
         {sections.map((section) => {
           const Icon = section.icon;
           const isActive = activeSection === section.id;
@@ -527,10 +517,10 @@ const OptimizedNavigation: React.FC = () => {
             </Component>
           );
         })}
-
+        </div>
 
         {/* Tools Section */}
-        <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-800 space-y-2 lg:space-y-1">
+        <div className="pt-4 space-y-2 lg:space-y-1">
           {/* Section Label — only when expanded */}
           <div className={`px-3 mb-2 ${!isDesktopExpanded ? 'hidden lg:hidden' : 'lg:block'}`}>
             <h3 className="text-[10px] font-black text-gray-400 dark:text-gray-500 uppercase tracking-[0.18em]">
@@ -635,10 +625,14 @@ const OptimizedNavigation: React.FC = () => {
       {!showSubscriptionModal && !isAnyPaymentModalOpen && (
         <div className="px-4 pb-3">
           {(() => {
-            // Use billing data subscription as source of truth, fallback to userData
+            // Use creditInfo.planKey (server-authoritative, respects admin role) -> billingData -> userData
             const subscription = billingData?.subscription;
-            const currentPlan = subscription?.planKey || userData?.subscription?.planKey || userData?.currentPlanKey || 'free';
-            const planStatus = subscription?.status || userData?.subscription?.status || 'active';
+            const currentPlan = isAdmin
+              ? 'focused_yearly'
+              : (creditInfo.planKey || subscription?.planKey || userData?.subscription?.planKey || userData?.currentPlanKey || 'free');
+            const planStatus = isAdmin
+              ? 'active'
+              : (subscription?.status || userData?.subscription?.status || 'active');
 
             // Don't show membership card if subscription is past_due (PaymentPastDueBanner handles that)
             if (planStatus === 'past_due' || planStatus === 'unpaid') {
@@ -684,13 +678,13 @@ const OptimizedNavigation: React.FC = () => {
             };
 
             // Common usage data
-            const remaining = creditInfo.remaining;
-            const limit = creditInfo.limit;
-            const isUnlimited = limit === -1;
+            const remaining = isAdmin ? -1 : creditInfo.remaining;
+            const limit = isAdmin ? -1 : creditInfo.limit;
+            const isUnlimited = isAdmin || limit === -1 || remaining === -1;
             const hasCredits = isUnlimited || remaining > 0;
             const used = creditInfo.used !== undefined
               ? creditInfo.used
-              : Math.max(0, (limit > -1 ? limit - remaining : 0));
+              : Math.max(0, (limit > 0 && remaining >= 0 ? limit - remaining : 0));
             const totalCreated = creditInfo.totalCreated ?? used ?? 0;
             const progressPercent = !isUnlimited && limit > 0
               ? Math.min(100, (used / limit) * 100)
@@ -810,10 +804,14 @@ const OptimizedNavigation: React.FC = () => {
                     <div className="flex items-center gap-1.5">
                       {isUrgent && <AlertCircle className="w-3.5 h-3.5 animate-pulse" />}
                       <div className="text-small font-semibold">
-                        Yearly Plan
+                        {isAdmin ? 'Admin Plan' : 'Yearly Plan'}
                       </div>
                     </div>
-                    {timeRemaining && (
+                    {isAdmin ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20">
+                        Unlimited
+                      </span>
+                    ) : timeRemaining && (
                       <div className={`flex items-center gap-1 text-small font-bold px-2 py-1 rounded-full ${isUrgent ? 'bg-red-400/30' : 'bg-white/20'
                         }`}>
                         <Clock className="w-3 h-3" />
@@ -825,7 +823,11 @@ const OptimizedNavigation: React.FC = () => {
                   </div>
 
                   <div className="text-small text-white/95 mb-2 leading-relaxed">
-                    <span>We have created tailored Resumes/CLs for <span className="font-bold">{totalCreated}</span> {totalCreated === 1 ? 'job' : 'jobs'} for you.</span>
+                    <span>
+                      {isAdmin
+                        ? `Tracking ${totalCreated} active ${totalCreated === 1 ? 'job' : 'jobs'} with full system access.`
+                        : <>We have created tailored Resumes/CLs for <span className="font-bold">{totalCreated}</span> {totalCreated === 1 ? 'job' : 'jobs'} for you.</>}
+                    </span>
                   </div>
 
                   {!isUnlimited && limit > 0 && (
@@ -835,11 +837,9 @@ const OptimizedNavigation: React.FC = () => {
                         <span>{used}/{limit}</span>
                       </div>
                       <div className="h-2 bg-white/20 rounded-full overflow-hidden">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${progressPercent}%` }}
-                          transition={{ duration: 0.5 }}
-                          className="h-2 bg-white rounded-full"
+                        <div
+                          style={{ width: `${progressPercent}%` }}
+                          className="h-2 bg-white rounded-full transition-all duration-300"
                         />
                       </div>
                     </div>
@@ -851,26 +851,30 @@ const OptimizedNavigation: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="text-small text-white/95 mb-2.5 leading-relaxed">
-                    {isUrgent ? (
-                      <span className="font-medium">Your yearly plan is about to expire. Upgrade to lifetime for permanent access.</span>
-                    ) : (
-                      <span>Enjoying your yearly access? Upgrade to lifetime to never worry about renewals again!</span>
-                    )}
-                  </div>
+                  {!isAdmin && (
+                    <>
+                      <div className="text-small text-white/95 mb-2.5 leading-relaxed">
+                        {isUrgent ? (
+                          <span className="font-medium">Your yearly plan is about to expire. Upgrade to lifetime for permanent access.</span>
+                        ) : (
+                          <span>Enjoying your yearly access? Upgrade to lifetime to never worry about renewals again!</span>
+                        )}
+                      </div>
 
-                  <motion.button
-                    onClick={() => setShowSubscriptionModal(true)}
-                    className={`w-full text-white text-small font-semibold py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${isUrgent
-                      ? 'bg-white text-red-600 hover:bg-red-50 shadow-lg'
-                      : 'bg-white/20 hover:bg-white/30'
-                      }`}
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.97 }}
-                  >
-                    <Zap className="w-3 h-3" />
-                    {isUrgent ? 'Upgrade Now' : 'Upgrade'}
-                  </motion.button>
+                      <motion.button
+                        onClick={() => setShowSubscriptionModal(true)}
+                        className={`w-full text-white text-small font-semibold py-2 px-3 rounded-xl transition-all flex items-center justify-center gap-1.5 ${isUrgent
+                          ? 'bg-white text-red-600 hover:bg-red-50 shadow-lg'
+                          : 'bg-white/20 hover:bg-white/30'
+                          }`}
+                        whileHover={{ scale: 1.03 }}
+                        whileTap={{ scale: 0.97 }}
+                      >
+                        <Zap className="w-3 h-3" />
+                        {isUrgent ? 'Upgrade Now' : 'Upgrade'}
+                      </motion.button>
+                    </>
+                  )}
                 </motion.div>
               );
             }
@@ -1044,7 +1048,11 @@ const OptimizedNavigation: React.FC = () => {
                     </li>
                     <li className="flex items-center gap-1.5">
                       <span>✓</span>
-                      <span>Track up to 3 jobs ({remaining} remaining)</span>
+                      <span>
+                        {isUnlimited
+                          ? 'Unlimited tracked jobs'
+                          : `Track up to ${limit > 0 ? limit : 1} jobs (${Math.max(0, remaining)} remaining)`}
+                      </span>
                     </li>
                   </ul>
 

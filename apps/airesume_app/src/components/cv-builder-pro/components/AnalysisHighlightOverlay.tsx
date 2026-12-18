@@ -130,7 +130,7 @@ function measureTargetInWorkspace(
     left: workspace.scrollLeft + (elRect.left - wsRect.left) - padX,
     width: elRect.width + padX * 2,
     height: Math.max(24, elRect.height + padY * 2),
-    sheetLeft: workspace.scrollLeft + (pageRect.left - wsRect.left) - 4,
+    sheetLeft: workspace.scrollLeft + (pageRect.left - wsRect.left),
     sheetRight: workspace.scrollLeft + (pageRect.right - wsRect.left),
   };
 }
@@ -253,59 +253,29 @@ export const AnalysisHighlightOverlay: React.FC<AnalysisHighlightOverlayProps> =
         }}
       />
 
-      {/* Colored Vertical Edge Bar — LEFT side of content */}
+      {/* Colored Vertical Edge Border — LEFT & RIGHT edges of the canvas page */}
       <div
         className="absolute rounded-full transition-all duration-150 ease-out"
         style={{
           top: box.top,
-          left: box.left,
+          left: box.sheetLeft,
           width: 4,
           height: box.height,
           backgroundColor: palette.solid,
-          boxShadow: `0 0 12px ${palette.glow}`,
+          boxShadow: `0 0 10px ${palette.glow}`,
         }}
       />
-
-      {/* Colored Vertical Edge Bar — RIGHT side of content */}
       <div
         className="absolute rounded-full transition-all duration-150 ease-out"
         style={{
           top: box.top,
-          left: box.left + box.width - 4,
+          left: box.sheetRight - 4,
           width: 4,
           height: box.height,
           backgroundColor: palette.solid,
-          boxShadow: `0 0 12px ${palette.glow}`,
+          boxShadow: `0 0 10px ${palette.glow}`,
         }}
       />
-
-      {/* Mirror crisp page-edge markers aligned horizontally so canvas margins also glow */}
-      {Math.abs(box.sheetLeft - box.left) > 12 && (
-        <>
-          <div
-            className="absolute rounded-full transition-all duration-150 ease-out opacity-85"
-            style={{
-              top: box.top,
-              left: box.sheetLeft,
-              width: 3,
-              height: box.height,
-              backgroundColor: palette.solid,
-              boxShadow: `0 0 8px ${palette.glow}`,
-            }}
-          />
-          <div
-            className="absolute rounded-full transition-all duration-150 ease-out opacity-85"
-            style={{
-              top: box.top,
-              left: box.sheetRight + 1,
-              width: 3,
-              height: box.height,
-              backgroundColor: palette.solid,
-              boxShadow: `0 0 8px ${palette.glow}`,
-            }}
-          />
-        </>
-      )}
 
       {/* Subtle section callout pill above the top-left colored edge */}
       {highlight.label && (

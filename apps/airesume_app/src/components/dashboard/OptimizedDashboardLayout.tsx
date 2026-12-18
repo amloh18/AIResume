@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import { Sparkles } from 'lucide-react';
 import { useUnifiedAuth } from '@/lib/hooks/useUnifiedAuth';
 import { useUserData } from '@/lib/hooks/useUserData';
 import { MobileSidebarProvider, useMobileSidebar } from '@/contexts/MobileSidebarContext';
@@ -13,6 +14,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import GlobalSearchBar from '@/components/layout/GlobalSearchBar';
 import NotificationCenter from '@/components/notifications/NotificationCenter';
 import RecentAppliedJobsHeader from '@/components/layout/RecentAppliedJobsHeader';
+import MoriCopilotSidebar from '@/components/dashboard/MoriCopilotSidebar';
 
 interface OptimizedDashboardLayoutProps {
   children?: React.ReactNode;
@@ -25,6 +27,46 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
   const { user, loading: authLoading } = useUnifiedAuth();
   const { userData, loading: userLoading } = useUserData();
   const { isOpen: isMobileMenuOpen, toggleSidebar, isDesktopExpanded } = useMobileSidebar();
+  const [isMoriOpen, setIsMoriOpen] = useState(false);
+
+  // Sync open state across pages (SSR-safe after mount) and support custom toggle events
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('mori_copilot_open') === '1') {
+        setIsMoriOpen(true);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
+    const handleToggle = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      setIsMoriOpen((prev) => {
+        const next = typeof detail === 'boolean' ? detail : !prev;
+        try {
+          sessionStorage.setItem('mori_copilot_open', next ? '1' : '0');
+        } catch {
+          // Ignore storage access errors
+        }
+        return next;
+      });
+    };
+
+    window.addEventListener('mori-copilot-toggle', handleToggle);
+    return () => window.removeEventListener('mori-copilot-toggle', handleToggle);
+  }, []);
+
+  const toggleMoriCopilot = () => {
+    setIsMoriOpen((prev) => {
+      const next = !prev;
+      try {
+        sessionStorage.setItem('mori_copilot_open', next ? '1' : '0');
+      } catch {
+        // Ignore storage access errors
+      }
+      return next;
+    });
+  };
 
   // App Shell Pattern: Render layout structure immediately, regardless of data loading
   // This provides instant visual feedback and prevents layout shifts
@@ -80,10 +122,25 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
               <GlobalSearchBar />
             </div>
 
-            {/* Right: Applied Jobs + Notifications */}
+            {/* Right: Applied Jobs + Notifications + Mori AI */}
             <div className="flex items-center justify-end justify-self-end gap-2 sm:gap-3 flex-shrink-0">
               <RecentAppliedJobsHeader />
               <NotificationCenter />
+              <button
+                type="button"
+                onClick={toggleMoriCopilot}
+                aria-label="Mori AI Assistant"
+                aria-expanded={isMoriOpen}
+                aria-controls="mori-copilot-sidebar"
+                title="Mori AI Assistant"
+                className={`relative w-8 h-8 rounded-lg border flex items-center justify-center transition-all group active:scale-95 ${
+                  isMoriOpen
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:bg-[#36D39B]/20 dark:border-[#36D39B]/50 dark:text-[#36D39B]'
+                    : 'bg-white dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 hover:text-emerald-600 dark:hover:text-[#36D39B]'
+                }`}
+              >
+                <Sparkles size={16} />
+              </button>
             </div>
           </header>
 
@@ -96,6 +153,21 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
             </div>
           </main>
         </div>
+
+        {/* Right Docked Mori AI Sidebar — sits inside right edge & pushes page content */}
+        <Suspense fallback={null}>
+          <MoriCopilotSidebar
+            isOpen={isMoriOpen}
+            onClose={() => {
+              setIsMoriOpen(false);
+              try {
+                sessionStorage.setItem('mori_copilot_open', '0');
+              } catch {
+                // Ignore storage access errors
+              }
+            }}
+          />
+        </Suspense>
       </div>
     </div>
   );

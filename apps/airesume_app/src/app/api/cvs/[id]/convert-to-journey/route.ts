@@ -301,6 +301,11 @@ export async function POST(
       delete clonedMetadata.atsScoreDate;
       delete clonedMetadata.atsScoreHash;
       delete clonedMetadata.atsScoreBreakdown;
+      delete clonedMetadata.surgeonAnalysis;
+      delete clonedMetadata.aiAnalysis;
+      delete clonedMetadata.analysisSnapshot;
+      delete clonedMetadata.cvScore;
+      delete clonedMetadata.isUserMaster;
 
       const clonedCV = new CV({
         title: `${job.company}_${job.jobTitle} | CV`,

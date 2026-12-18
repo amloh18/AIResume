@@ -5,6 +5,7 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { getCvScoreForDisplay, calculateCVScore } from '@/lib/utils/cv-scoring';
 import JobsListView from '@/components/dashboard/jobs/JobsListView';
+import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
 import { CVJourney } from '@/types/cv';
 import {
   FileText,
@@ -46,15 +47,13 @@ import { useDashboardData } from '@/contexts/DashboardDataContext';
 import { useToast } from '@/hooks/use-toast';
 import UpgradeSuggestionCard from '@/components/dashboard/redesigned/UpgradeSuggestionCard';
 import TopJobMatchesSection from '@/components/dashboard/redesigned/TopJobMatchesSection';
-import NeedsAttentionWidget from '@/components/dashboard/redesigned/NeedsAttentionWidget';
 import OnboardingChecklistWidget from '@/components/dashboard/redesigned/OnboardingChecklistWidget';
-import { useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
-import { JobLiveStatusCard } from '@/components/jobs/JobLiveStatusCard';
+import { TailoringIssuesPanel } from '@/components/jobs/TailoringIssuesPanel';
+import { auditCvForJob } from '@/lib/cv-tailoring/tailoringAudit';
 import ProfileAnalyticsSidebar from '@/components/dashboard/redesigned/ProfileAnalyticsSidebar';
 import CompanyLogo from '@/components/ui/CompanyLogo';
 import { metricTone, CHIP_INLINE, CHIP_TONES } from '@/components/ui/chip-styles';
 import DocumentPreviewSidebar from '@/components/dashboard/jobs/DocumentPreviewSidebar';
-import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { authenticatedFetch } from '@/lib/utils/apiUtils';
 import { formatResetLabel } from '@/lib/utils/reset-countdown';
@@ -1100,319 +1099,6 @@ function RecentJobsPanel() {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Continue where you left off                                         */
-/* ------------------------------------------------------------------ */
-
-interface ContinueJobCardProps {
-  job: any;
-  cvs: any[];
-  onOpenSidebar: (job: any) => void;
-}
-
-function ContinueJobCard({ job, cvs, onOpenSidebar }: ContinueJobCardProps) {
-  const router = useRouter();
-  const linkedCv = useMemo(() => findLinkedCvForJob(job, cvs), [job, cvs]);
-  const linkedCvId = linkedCv ? cvId(linkedCv) : String(job?.linkedCvId || job?.linkedCv?._id || job?.cvId || job?.journey?.cvId || '');
-  const hasLinkedCv = !!linkedCv || !!linkedCvId;
-  // ATS score must come from an ATS measurement. `job.matchScore` is a job-fit
-  // metric and must never be surfaced under an ATS/match label here.
-  const linkedCvScore = cvAtsScore(linkedCv);
-  const atsScore = typeof job?.atsScore === 'number' ? job.atsScore
-    : linkedCvScore > 0 ? linkedCvScore
-      : 0;
-
-  const dynamicStep = useMemo(() => {
-    if (!job) return null;
-    const status = String(job.status || '').toLowerCase();
-
-    // 1. If no CV created/linked yet
-    if (!hasLinkedCv) {
-      return {
-        statusText: 'CV not created yet',
-        statusColor: 'text-amber-700 dark:text-amber-400',
-        StatusIcon: AlertCircle,
-        buttonText: 'Create Tailored CV',
-        ButtonIcon: Plus,
-        buttonAction: () => {
-          const params = new URLSearchParams({
-            mode: 'create',
-            jobId: String(job.id || job._id || ''),
-            jobTitle: job.jobTitle || '',
-            company: job.company || '',
-          });
-          router.push(`/editor?${params.toString()}`);
-        },
-      };
-    }
-
-    // 2. If status is advanced stage (interviewing, applied, etc.)
-    if (['applied', 'interviewing', 'interview_scheduled', 'technical_round'].includes(status)) {
-      return {
-        statusText: 'Applied · Track interview prep',
-        statusColor: 'text-blue-700 dark:text-blue-400',
-        StatusIcon: Sparkles,
-        buttonText: 'Interview Prep',
-        ButtonIcon: Sparkles,
-        buttonAction: () => onOpenSidebar(job),
-      };
-    }
-
-    if (['offer', 'offer_received', 'accepted'].includes(status)) {
-      return {
-        statusText: 'Offer Received · Review terms',
-        statusColor: 'text-emerald-700 dark:text-emerald-400',
-        StatusIcon: CheckCircle2,
-        buttonText: 'Review Offer',
-        ButtonIcon: Briefcase,
-        buttonAction: () => onOpenSidebar(job),
-      };
-    }
-
-    // 3. CV is linked: check ATS score
-    // 3. CV is linked but nothing has been measured yet — say so honestly.
-    if (atsScore <= 0) {
-      return {
-        statusText: 'CV linked · ATS score not measured yet',
-        statusColor: 'text-[var(--text-secondary)]',
-        StatusIcon: Target,
-        buttonText: 'Measure ATS Score',
-        ButtonIcon: Target,
-        buttonAction: () => {
-          router.push(`/editor?mode=edit&cvId=${linkedCvId}&jobId=${job.id || job._id}`);
-        },
-      };
-    }
-
-    if (atsScore > 0 && atsScore < 70) {
-      return {
-        statusText: `CV linked · ATS score: ${atsScore}% (Needs boost)`,
-        statusColor: 'text-amber-700 dark:text-amber-400',
-        StatusIcon: Target,
-        buttonText: 'Improve ATS Score',
-        ButtonIcon: Target,
-        buttonAction: () => {
-          router.push(`/editor?mode=edit&cvId=${linkedCvId}&jobId=${job.id || job._id}`);
-        },
-      };
-    }
-
-    if (atsScore >= 70) {
-      return {
-        statusText: `Strong ATS fit (${atsScore}%) · Ready to apply`,
-        statusColor: 'text-emerald-700 dark:text-emerald-400',
-        StatusIcon: CheckCircle2,
-        buttonText: 'Review & Apply',
-        ButtonIcon: ArrowRight,
-        buttonAction: () => {
-          if (job.applyUrl || job.jobUrl) {
-            window.open(job.applyUrl || job.jobUrl, '_blank', 'noopener,noreferrer');
-          } else {
-            onOpenSidebar(job);
-          }
-        },
-      };
-    }
-
-    // 4. Default: CV linked
-    return {
-      statusText: 'CV linked · Ready to improve ATS',
-      statusColor: 'text-emerald-700 dark:text-emerald-400',
-      StatusIcon: Sparkles,
-      buttonText: 'Improve ATS Score',
-      ButtonIcon: Target,
-      buttonAction: () => {
-        router.push(`/editor?mode=edit&cvId=${linkedCvId}&jobId=${job.id || job._id}`);
-      },
-    };
-  }, [job, hasLinkedCv, linkedCvId, atsScore, router, onOpenSidebar]);
-
-  const jobId = String(job?.id || job?._id || '');
-  const liveStatus = useJobLiveStatusStore((state) => (jobId ? state.statuses[jobId] : undefined));
-  const { clearStatus } = useJobLiveStatusStore();
-
-  return (
-    <div
-      onClick={() => onOpenSidebar(job)}
-      className="rounded-xl bg-[#faf7ef] dark:bg-white/[0.03] border border-[var(--border-primary)] p-4 flex flex-col justify-between h-full cursor-pointer hover:shadow-md transition-all"
-    >
-      <div>
-        <p className="text-sm font-semibold text-[var(--text-primary)] leading-snug line-clamp-1">
-          {job.jobTitle || 'Untitled role'}
-        </p>
-        <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] truncate">
-          <CompanyLogo company={job.company} size={14} logoUrl={job.companyLogo} jobId={job.id || job._id} />
-          <span className="truncate">
-            {job.company || 'Company'} {job.location ? `· ${job.location}` : ''}
-          </span>
-        </p>
-        <div className="mt-2 flex items-center gap-2 flex-wrap">
-          <span className="text-[11px] text-[var(--text-tertiary)]">
-            Added {timeAgo(job.createdAt || job.updatedAt)}
-          </span>
-          {atsScore > 0 && (
-            <span className={metricTone(atsScore >= 80 ? 'emerald' : atsScore >= 60 ? 'amber' : 'slate')}>
-              {atsScore}% match
-            </span>
-          )}
-          {job.freshness?.score >= 80 && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-orange-50 text-orange-600 dark:bg-orange-500/10 dark:text-orange-400">
-              <Flame size={9} /> Fresh
-            </span>
-          )}
-          {job.isTargetCompany && (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">
-              Target
-            </span>
-          )}
-        </div>
-
-        {liveStatus ? (
-          <div className="mt-3">
-            <JobLiveStatusCard
-              status={liveStatus}
-              onClose={() => clearStatus(jobId)}
-              inline={true}
-              compact={true}
-            />
-          </div>
-        ) : (
-          dynamicStep && (
-            <div className={`mt-3 flex items-center gap-1.5 text-xs font-medium ${dynamicStep.statusColor}`}>
-              <dynamicStep.StatusIcon size={14} />
-              <span>{dynamicStep.statusText}</span>
-            </div>
-          )
-        )}
-      </div>
-
-      {!liveStatus && (
-        <div className="mt-4 flex items-center gap-2 pt-2 border-t border-black/5 dark:border-white/5">
-          {dynamicStep && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                dynamicStep.buttonAction();
-              }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#013f2e] text-white font-bold px-3 py-1.5 text-xs hover:bg-[#025c43] transition-colors truncate shadow-sm"
-            >
-              <dynamicStep.ButtonIcon size={13} />
-              <span className="truncate">{dynamicStep.buttonText}</span>
-            </button>
-          )}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenSidebar(job);
-            }}
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] px-3 py-1.5 text-xs font-medium transition-colors"
-          >
-            View Job
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ContinuePanel() {
-  const { jobs, cvs, secondaryLoading, refreshJobs } = useDashboardData();
-  const [selectedSidebarJob, setSelectedSidebarJob] = useState<any | null>(null);
-  const [pageIndex, setPageIndex] = useState(0);
-
-  const sortedJobs = useMemo(() => {
-    return [...jobs].sort(
-      (a: any, b: any) => new Date(b.createdAt || b.updatedAt || 0).getTime() - new Date(a.createdAt || a.updatedAt || 0).getTime()
-    );
-  }, [jobs]);
-
-  const totalCards = sortedJobs.length;
-  const safePage = Math.max(0, Math.min(pageIndex, Math.max(0, totalCards - 1)));
-  const currentCards = sortedJobs.slice(safePage, safePage + 1);
-
-  if (sortedJobs.length === 0 && secondaryLoading.jobs) {
-    return (
-      <Panel title="Continue where you left off">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-hidden="true">
-          <Skeleton className="h-36 w-full rounded-xl" />
-          <Skeleton className="h-36 w-full rounded-xl" />
-        </div>
-      </Panel>
-    );
-  }
-
-  if (sortedJobs.length === 0) {
-    return (
-      <Panel title="Continue where you left off">
-        <div className="py-8 text-center text-sm text-[var(--text-tertiary)]">
-          Add a job to keep your momentum going.
-        </div>
-      </Panel>
-    );
-  }
-
-  return (
-    <>
-      <Panel
-        title="Continue where you left off"
-        actions={
-          totalCards > 1 ? (
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-semibold text-[var(--text-tertiary)] tabular-nums mr-1">
-                {safePage + 1}/{totalCards}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPageIndex((prev) => Math.max(0, prev - 1))}
-                disabled={safePage === 0}
-                className="w-5 h-5 rounded flex items-center justify-center text-xs border border-[var(--border-primary)] text-[var(--text-secondary)] disabled:opacity-30 disabled:cursor-not-allowed hover:bg-[var(--bg-tertiary)]"
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                onClick={() => setPageIndex((prev) => Math.min(totalCards - 1, prev + 1))}
-                disabled={safePage >= totalCards - 1}
-                className="w-5 h-5 rounded flex items-center justify-center text-xs border border-[var(--border-primary)] text-[var(--text-secondary)] disabled:opacity-30 disabled:cursor-not-allowed hover:bg-[var(--bg-tertiary)]"
-              >
-                ›
-              </button>
-            </div>
-          ) : undefined
-        }
-      >
-        <div className="grid grid-cols-1 gap-3.5">
-          {currentCards.map((job) => (
-            <ContinueJobCard
-              key={job.id || job._id}
-              job={job}
-              cvs={cvs}
-              onOpenSidebar={(j) => setSelectedSidebarJob(j)}
-            />
-          ))}
-        </div>
-      </Panel>
-
-      {/* Job sidebar opened right on dashboard */}
-      {selectedSidebarJob && (
-        <JobSidebar
-          job={{
-            ...selectedSidebarJob,
-            id: selectedSidebarJob.id || selectedSidebarJob._id,
-          }}
-          journeys={[]}
-          onClose={() => setSelectedSidebarJob(null)}
-          onRefresh={refreshJobs}
-        />
-      )}
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Profile Analytics (Profile CV)                                       */
-/* ------------------------------------------------------------------ */
-
 function ProfileAnalyticsPanel() {
   const router = useRouter();
   const { cvs, secondaryLoading } = useDashboardData();
@@ -1502,6 +1188,15 @@ function ProfileAnalyticsPanel() {
   // The panel must not claim verification it has not performed.
   const hasMeasuredScore = score > 0;
   const breakdownIsReview = !!report;
+
+  const masterAttentionIssues = useMemo(() => {
+    if (!masterProfile) return [];
+    try {
+      return auditCvForJob(masterProfile, null).issues || [];
+    } catch {
+      return [];
+    }
+  }, [masterProfile]);
 
   const metricIcons = [<Layers key="f" size={13} />, <Target key="k" size={13} />, <FileText key="r" size={13} />, <Zap key="i" size={13} />, <Award key="s" size={13} />];
 
@@ -1636,6 +1331,16 @@ function ProfileAnalyticsPanel() {
               </div>
             )}
 
+            {/* Reuse Profile CV Missing-Details Banner when items require attention */}
+            {masterAttentionIssues.length > 0 && (
+              <TailoringIssuesPanel
+                job={null}
+                masterCv={masterProfile}
+                masterCvId={cvId(masterProfile)}
+                compact={true}
+              />
+            )}
+
             {/* CTA to open Profile Analytics Sidebar */}
             <div className="pt-3 border-t border-[var(--border-primary)] text-center flex items-center justify-between gap-2">
               <button
@@ -1703,11 +1408,9 @@ export default function RedesignedDashboardView({ hideGreeting = false }: { hide
       {/* Top job matches */}
       <TopJobMatchesSection />
 
-      {/* Mobile-only reorder container: Continue → Profile Analytics → Needs Attention → Recent Jobs → My CVs → Cover Letters */}
+      {/* Mobile-only reorder container: Profile Analytics → Recent Jobs → My CVs → Cover Letters */}
       <div className="lg:hidden space-y-6">
-        <ContinuePanel />
         <ProfileAnalyticsPanel />
-        <NeedsAttentionWidget limit={3} />
         <RecentJobsPanel />
         <MyCvsPanel />
         <CoverLettersPanel />
@@ -1725,12 +1428,7 @@ export default function RedesignedDashboardView({ hideGreeting = false }: { hide
         {/* Right: contextual rail */}
         <div className="space-y-6 min-w-0">
           <UpgradeSuggestionCard />
-          <ContinuePanel />
           <ProfileAnalyticsPanel />
-          {/* Needs attention — sits directly under Profile Analytics so the rail
-              reads: setup → progress → what needs you. Renders nothing when the
-              list is empty. */}
-          <NeedsAttentionWidget limit={3} />
         </div>
       </div>
     </div>

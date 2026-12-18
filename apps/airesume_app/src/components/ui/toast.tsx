@@ -27,7 +27,7 @@ const ToastViewport = React.forwardRef<
        * top-of-stack value in this codebase (see JobSidebar / payment modal) —
        * not a new scale.
        */
-      "fixed right-4 z-[2147483000] flex max-h-[calc(100vh-8rem)] w-full flex-col-reverse gap-2.5 p-4 tablet:right-4 tablet:flex-col-reverse tablet:max-w-[420px] transition-[bottom] duration-200",
+      "fixed right-4 z-[2147483000] flex max-h-[calc(100vh-8rem)] w-[calc(100vw-2rem)] sm:w-[400px] flex-col-reverse gap-2.5 p-0 transition-[bottom] duration-200",
       className
     )}
     style={{ bottom: 'var(--auto-apply-tray-offset, 16px)', ...(props.style || {}) }}
@@ -41,13 +41,13 @@ const toastVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-[#111111]/90 text-white border border-white/10 shadow-2xl backdrop-blur-xl rounded-2xl p-4",
+        default: "bg-[#111111]/95 text-white border border-white/10 shadow-2xl backdrop-blur-xl rounded-2xl p-4 pr-9",
         destructive:
-          "destructive group border-red-500/30 bg-[#111111]/90 text-red-50 shadow-red-900/20 ring-1 ring-red-500/20 rounded-2xl border p-4 shadow-2xl backdrop-blur-xl",
+          "destructive group border-red-500/30 bg-[#111111]/95 text-red-50 shadow-red-900/20 ring-1 ring-red-500/20 rounded-2xl border p-4 pr-9 shadow-2xl backdrop-blur-xl",
         success:
-          "group border-emerald-500/30 bg-[#111111]/90 text-emerald-50 shadow-emerald-900/20 ring-1 ring-emerald-500/20 rounded-2xl border p-4 shadow-2xl backdrop-blur-xl",
+          "group border-emerald-500/30 bg-[#111111]/95 text-emerald-50 shadow-emerald-900/20 ring-1 ring-emerald-500/20 rounded-2xl border p-4 pr-9 shadow-2xl backdrop-blur-xl",
         premium:
-          "bg-[#111111]/90 text-white border-lime-500/30 shadow-lime-900/20 ring-1 ring-lime-500/20 rounded-2xl border p-4 shadow-2xl backdrop-blur-xl",
+          "bg-[#111111]/95 text-white border-lime-500/30 shadow-lime-900/20 ring-1 ring-lime-500/20 rounded-2xl border p-4 pr-9 shadow-2xl backdrop-blur-xl",
       },
     },
     defaultVariants: {

@@ -198,15 +198,29 @@ export async function POST(request: NextRequest) {
       templateName: sourceCV.templateName,
       templateData: sourceCV.templateData ? JSON.parse(JSON.stringify(sourceCV.templateData)) : sourceCV.templateData, // Deep copy template data
       styling: sourceCV.styling ? JSON.parse(JSON.stringify(sourceCV.styling)) : sourceCV.styling, // Deep copy styling
-      metadata: {
-        ...sourceCV.metadata,
-        isMaster: false, // Ensure duplicated CVs are never profile CVs
-        createdVia: createdVia, // Set createdVia for journey CVs
-        lastModified: new Date(),
-        createdFrom: sourceCV._id,
-        viewCount: 0,
-        downloadCount: 0
-      },
+      metadata: (() => {
+        const meta: Record<string, any> = {
+          ...(sourceCV.metadata || {}),
+          isMaster: false, // Ensure duplicated CVs are never profile CVs
+          createdVia: createdVia, // Set createdVia for journey CVs
+          lastModified: new Date(),
+          createdFrom: sourceCV._id,
+          viewCount: 0,
+          downloadCount: 0,
+        };
+        delete meta.isUserMaster;
+        if (duplicatedCvType === 'journey') {
+          delete meta.surgeonAnalysis;
+          delete meta.aiAnalysis;
+          delete meta.analysisSnapshot;
+          delete meta.atsScore;
+          delete meta.atsScoreDate;
+          delete meta.atsScoreHash;
+          delete meta.atsScoreBreakdown;
+          delete meta.cvScore;
+        }
+        return meta;
+      })(),
       createdAt: new Date(),
       updatedAt: new Date()
     });

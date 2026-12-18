@@ -115,6 +115,36 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
     focused_yearly: 2,
   };
 
+  /** Canonical automated job application limit summary per plan (mirrors entitlements/limits.ts). */
+  const getAutoApplyLimitLabel = (planKey: string): { short: string; bullet: string } => {
+    const key = (planKey || '').toLowerCase();
+    if (key.includes('focused')) {
+      return {
+        short: '50 automated job applications / day',
+        bullet: '50 automated job applications / day (up to 1,500/mo)',
+      };
+    }
+    if (key.includes('starter')) {
+      return {
+        short: '10 automated job applications / month',
+        bullet: '10 automated job applications / month (10/day max)',
+      };
+    }
+    return {
+      short: '10 automated job applications (lifetime)',
+      bullet: '10 automated job applications lifetime (10/day max)',
+    };
+  };
+
+  const getPlanFeaturesWithAutoApply = (plan: PricingPlan): string[] => {
+    const autoApply = getAutoApplyLimitLabel(plan.key);
+    const filtered = (plan.features || []).filter((f) => {
+      const lower = f.toLowerCase();
+      return !lower.includes('automated job') && !lower.includes('auto-apply') && !lower.includes('auto job');
+    });
+    return [autoApply.bullet, ...filtered];
+  };
+
   const getTransitionInfo = (targetPlanKey: string) => {
     const currentPlanKey = currentUserPlan || 'free';
     const currentTier = PLAN_TIERS[currentPlanKey] || 1;
@@ -1099,7 +1129,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 
               {/* Right Side - Payment Interface */}
               <div className="w-full tablet:w-[58%] bg-[var(--bg-primary)] overflow-y-auto overscroll-contain flex flex-col">
-                <div className="p-6 sm:p-8 w-full flex flex-col justify-between min-h-full bg-transparent">
+                <div className={`${step === 2 ? 'p-4 sm:px-6 sm:py-5' : 'p-6 sm:p-8'} w-full flex flex-col justify-between min-h-full bg-transparent`}>
 
                 {/* Header */}
                 {/* Header moved inside plans container */}
@@ -1328,22 +1358,40 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                         </button>
                                       </div>
 
-                                      <ul className="grid content-center gap-2 sm:border-l sm:border-[var(--border-primary)] sm:pl-6">
-                                        {plan.features.slice(0, 5).map((feature, i) => (
-                                          <li key={i} className="flex items-start gap-2">
-                                            <CheckCircle
-                                              className={`mt-[2px] h-3.5 w-3.5 shrink-0 ${
-                                                isFocused
-                                                  ? 'text-teal-600 dark:text-teal-400'
-                                                  : 'text-[var(--text-tertiary)]'
-                                              }`}
-                                            />
-                                            <span className="text-xs font-medium leading-snug text-[var(--text-secondary)]">
-                                              {feature.split(':')[0]}
-                                            </span>
-                                          </li>
-                                        ))}
-                                      </ul>
+                                      <div className="flex flex-col gap-2.5 sm:border-l sm:border-[var(--border-primary)] sm:pl-6 justify-center">
+                                        <div
+                                          className={`inline-flex items-center gap-1.5 self-start rounded-lg px-2.5 py-1 text-[11px] font-semibold border ${
+                                            isFocused
+                                              ? 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/25'
+                                              : 'bg-[var(--bg-tertiary)] text-[var(--text-primary)] border-[var(--border-primary)]'
+                                          }`}
+                                        >
+                                          <Zap
+                                            className={`h-3 w-3 shrink-0 ${
+                                              isFocused
+                                                ? 'text-teal-600 dark:text-teal-400'
+                                                : 'text-[var(--text-secondary)]'
+                                            }`}
+                                          />
+                                          <span>{getAutoApplyLimitLabel(plan.key).short}</span>
+                                        </div>
+                                        <ul className="grid content-center gap-1.5">
+                                          {getPlanFeaturesWithAutoApply(plan).slice(0, 5).map((feature, i) => (
+                                            <li key={i} className="flex items-start gap-2">
+                                              <CheckCircle
+                                                className={`mt-[2px] h-3.5 w-3.5 shrink-0 ${
+                                                  isFocused
+                                                    ? 'text-teal-600 dark:text-teal-400'
+                                                    : 'text-[var(--text-tertiary)]'
+                                                }`}
+                                              />
+                                              <span className="text-xs font-medium leading-snug text-[var(--text-secondary)]">
+                                                {feature.split(':')[0]}
+                                              </span>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </div>
                                     </div>
                                   );
                                 })}
@@ -1373,43 +1421,33 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 
                   {
                     step === 2 && selectedPlan && (
-                      <div className="flex flex-col flex-1 w-full justify-between items-center text-center max-w-2xl mx-auto py-4">
-                        {/* Centered Back Button */}
-                        <button
-                          onClick={() => setStep(1)}
-                          className="flex items-center gap-2 text-xs font-mono uppercase text-gray-400 hover:text-gray-900 dark:hover:text-white mb-6 transition-colors mx-auto"
-                        >
-                          <span>← Back to Plans</span>
-                        </button>
-
-                        <div className="w-full flex flex-col items-center">
-                          {/* Heading */}
-                          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">
-                            Complete Your Order
-                          </h2>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+                      <div className="flex flex-col flex-1 w-full justify-center items-center max-w-2xl mx-auto">
+                        <div className="w-full max-w-md mx-auto flex flex-col">
+                          {/* Inline Heading + Back to Plans */}
+                          <div className="flex items-center justify-between gap-3 pr-9 mb-0.5">
+                            <h2 className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
+                              Complete Your Order
+                            </h2>
+                            <button
+                              type="button"
+                              onClick={() => setStep(1)}
+                              className="inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wide text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors shrink-0"
+                            >
+                              <span>← Back to Plans</span>
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 text-left mb-2.5">
                             Please review your subscription details below
                           </p>
 
-                          {/*
-                            One receipt card, not a stack of unrelated boxes.
-
-                            This step used to be a centred plan title, a floating
-                            benefits box, a coupon form and a price box, each with its
-                            own border and its own max-width — so the plan name, what
-                            you get, and what you pay never lined up, and the coupon
-                            form sat between the contents and the price as though it
-                            were part of the plan. Coupon codes are entered on the
-                            payment gateway's own checkout, so that form is gone.
-                          */}
-                          <div className="w-full max-w-md mx-auto rounded-3xl border border-gray-200/70 dark:border-white/10 bg-white dark:bg-white/[0.03] shadow-sm overflow-hidden text-left">
+                          <div className="w-full rounded-2xl border border-gray-200/70 dark:border-white/10 bg-white dark:bg-white/[0.03] shadow-sm overflow-hidden text-left">
                           {/* Plan header: name + what it costs, side by side */}
-                          <div className="flex items-start justify-between gap-4 p-4 border-b border-gray-200/60 dark:border-white/10">
+                          <div className="flex items-start justify-between gap-4 px-4 py-3 border-b border-gray-200/60 dark:border-white/10">
                             <div className="min-w-0">
                               <span className="block text-[10px] font-mono uppercase tracking-widest text-gray-400 dark:text-gray-500">
                                 Selected plan
                               </span>
-                              <h3 className="mt-1 text-lg font-black text-gray-900 dark:text-white leading-tight">
+                              <h3 className="mt-0.5 text-base font-black text-gray-900 dark:text-white leading-tight">
                                 {(() => {
                                   if (!selectedPlan) return 'No Plan Selected';
                                   if (selectedPlan.key === 'focused_yearly') return 'Focused Annual Plan';
@@ -1418,7 +1456,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                   return selectedPlan.name || `Plan ${selectedPlan.key}`;
                                 })()}
                               </h3>
-                              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                              <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400 leading-snug">
                                 {(() => {
                                   if (!selectedPlan) return 'Please select a plan';
                                   const billingInterval = getBillingInterval(selectedPlan);
@@ -1436,7 +1474,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                             </div>
                             {selectedPlan && (
                               <div className="text-right shrink-0">
-                                <span className="block text-xl font-black text-gray-900 dark:text-white tabular-nums">
+                                <span className="block text-lg font-black text-gray-900 dark:text-white tabular-nums leading-tight">
                                   {(() => {
                                     const regionalPrice = (selectedPlan as any).regionalPricing;
                                     const currencySymbol = regionalPrice?.currencySymbol || regionalPricing?.currencySymbol || getCurrencySymbol();
@@ -1465,19 +1503,14 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                             const transitionInfo = getTransitionInfo(selectedPlan.key);
                             if (transitionInfo.type === 'none') return null;
                             const prorationCredit = getSimulatedProrationCredit();
-                            
+
                             if (transitionInfo.isDowngrade) {
                               return (
-                                <div className="m-3 p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/30 text-left shadow-sm">
-                                  <div className="flex gap-2">
-                                    <Info className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-                                    <div>
-                                      <p className="text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">Downgrade Scheduled</p>
-                                      <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1 leading-normal">
-                                        {transitionInfo.message}
-                                      </p>
-                                    </div>
-                                  </div>
+                                <div className="mx-3.5 mt-2.5 px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/30 text-left">
+                                  <p className="text-[11px] leading-snug text-amber-800 dark:text-amber-300">
+                                    <span className="font-semibold uppercase tracking-wide mr-1">Downgrade Scheduled:</span>
+                                    <span className="text-amber-700 dark:text-amber-400">{transitionInfo.message}</span>
+                                  </p>
                                 </div>
                               );
                             } else {
@@ -1485,40 +1518,39 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                               const isYearly = selectedPlan.key.includes('yearly');
                               const daysInPeriod = isYearly ? 365 : (selectedPlan.key.includes('quarterly') ? 90 : 30);
                               const extensionDays = targetPrice > 0 ? Math.round(prorationCredit / (targetPrice / daysInPeriod)) : 0;
-                              
+
                               return (
-                                <div className="m-3 p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-500/30 text-left">
-                                  <div className="flex gap-2">
-                                    <Sparkles className="w-5 h-5 text-teal-600 dark:text-teal-400 flex-shrink-0 mt-0.5" />
-                                    <div>
-                                      <p className="text-xs font-bold text-teal-800 dark:text-teal-300 uppercase tracking-wider">Immediate Plan Switch</p>
-                                      <p className="text-[11px] text-gray-600 dark:text-gray-400 mt-1 leading-normal">
-                                        {transitionInfo.message}
-                                      </p>
-                                      {prorationCredit > 0 && extensionDays > 0 && (
-                                        <p className="text-[11px] text-teal-700 dark:text-teal-400 font-extrabold mt-1.5 leading-snug">
-                                          ★ Proration credit of {getCurrencySymbol()}{prorationCredit.toFixed(2)} will extend your new plan by {extensionDays} additional days!
-                                        </p>
-                                      )}
-                                    </div>
-                                  </div>
+                                <div className="mx-3.5 mt-2.5 px-3 py-2 rounded-xl bg-teal-50/70 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-500/30 text-left">
+                                  <p className="text-[11px] leading-snug">
+                                    <span className="font-semibold text-teal-800 dark:text-teal-300 uppercase tracking-wide mr-1.5">
+                                      Immediate Plan Switch
+                                    </span>
+                                    <span className="text-gray-600 dark:text-gray-400">
+                                      {transitionInfo.message}
+                                    </span>
+                                  </p>
+                                  {prorationCredit > 0 && extensionDays > 0 && (
+                                    <p className="text-[10.5px] text-teal-700 dark:text-teal-400 font-semibold mt-0.5 leading-snug">
+                                      Proration credit of {getCurrencySymbol()}{prorationCredit.toFixed(2)} extends your new plan by {extensionDays} days.
+                                    </p>
+                                  )}
                                 </div>
                               );
                             }
                           })()}
 
                           {/* What's included — a section of the receipt, not another card */}
-                          <div className="p-4 border-b border-gray-200/60 dark:border-white/10">
-                            <h4 className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase mb-2.5">
+                          <div className="px-4 py-2.5 border-b border-gray-200/60 dark:border-white/10">
+                            <h4 className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase mb-1.5">
                               What&apos;s included
                             </h4>
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              {selectedPlan.features.slice(0, 6).map((feature, i) => (
-                                <div key={i} className="flex items-start gap-2">
-                                  <div className="w-4 h-4 rounded-full bg-teal-500/10 dark:bg-teal-500/20 flex items-center justify-center mt-0.5 flex-shrink-0">
+                            <div className="grid gap-1.5 sm:grid-cols-2">
+                              {getPlanFeaturesWithAutoApply(selectedPlan).slice(0, 4).map((feature, i) => (
+                                <div key={i} className="flex items-start gap-1.5">
+                                  <div className="w-3.5 h-3.5 rounded-full bg-teal-500/10 dark:bg-teal-500/20 flex items-center justify-center mt-0.5 flex-shrink-0">
                                     <Check className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400" />
                                   </div>
-                                  <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 leading-snug">
+                                  <span className="text-[11.5px] font-medium text-gray-700 dark:text-gray-300 leading-snug">
                                     {feature.split(':')[0]}
                                   </span>
                                 </div>
@@ -1537,7 +1569,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                           */}
 
                           {/* Order summary — the receipt rows of the same card */}
-                          <div className="p-4 space-y-2.5">
+                          <div className="px-4 py-2.5 space-y-1.5">
                             <h4 className="text-[10px] font-mono tracking-widest text-gray-400 dark:text-gray-500 uppercase">
                               Order summary
                             </h4>
@@ -1681,16 +1713,16 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                             )
                           )}
 
-                          <div className="px-4 pb-4 pt-1">
+                          <div className="px-4 pb-3 pt-1">
                           {/* Proceed to Payment Button */}
                           <button
                             onClick={handlePayment}
                             disabled={loading}
-                            className="w-full py-3.5 bg-[#013f2e] hover:bg-[#02523c] text-white rounded-2xl font-black disabled:bg-gray-200 dark:disabled:bg-gray-800 disabled:text-gray-400 dark:disabled:text-gray-600 disabled:cursor-not-allowed transition-all active:scale-95 text-base flex items-center justify-center gap-3"
+                            className="w-full py-2.5 bg-[#013f2e] hover:bg-[#02523c] text-white rounded-xl font-black disabled:bg-gray-200 dark:disabled:bg-gray-800 disabled:text-gray-400 dark:disabled:text-gray-600 disabled:cursor-not-allowed transition-all active:scale-95 text-sm flex items-center justify-center gap-2.5"
                           >
                             {loading ? (
                               <>
-                                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-current"></div>
+                                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current"></div>
                                 <span>Securing Session...</span>
                               </>
                             ) : (
@@ -1702,13 +1734,13 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                                     return 'Secure Checkout';
                                   })()}
                                 </span>
-                                <ArrowRight className="w-5 h-5" />
+                                <ArrowRight className="w-4 h-4" />
                               </>
                             )}
                           </button>
 
                           {/* Terms and Conditions */}
-                          <div className="mt-3 text-center">
+                          <div className="mt-2 text-center">
                             <p className="text-[10px] text-gray-500 dark:text-white/40 leading-relaxed">
                               By proceeding, you agree to our{' '}
                               <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-teal-600 dark:text-teal-400 hover:underline">

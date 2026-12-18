@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useContext } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Logo from '@/components/ui/Logo';
@@ -8,6 +8,7 @@ import { Upload, FileText, Files, Gauge, Edit3, CheckCircle2, Loader2, Briefcase
 import DocumentTypeIcon, { resolveDocumentCategory, type DocumentCategory } from '@/components/dashboard/DocumentTypeIcon';
 import { CVJourneyLookupService } from '@/lib/services/cvJourneyLookupService';
 import { useResumeEnhancer } from '@/contexts/ResumeEnhancerContext';
+import { DashboardDataContext } from '@/contexts/DashboardDataContext';
 import { UnifiedCVDataStructure, DEFAULT_UNIFIED_CV_DATA } from '@/types/unified-cv-schema';
 import { withStarterContent } from '@/lib/utils/cv-starter-content';
 import { sanitizeErrorMessage } from '@/lib/api/error-handler';
@@ -627,6 +628,7 @@ export default function Step1Dashboard({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { state, dispatch, setFresherMode, detectFresherMode, determineCVType, setJdText, goToStep, setTemplateOverlayOpen } = useResumeEnhancer();
+  const dashboardData = useContext(DashboardDataContext);
   const { user } = useUnifiedAuth();
   const [parseMethod, setParseMethod] = useState<'upload' | 'manual' | 'job' | 'linkedin' | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -756,6 +758,25 @@ export default function Step1Dashboard({
         toast.success('Resume deleted successfully');
         setExistingCVs(remaining);
         pruneCachedCVs(cv => (cv.id || cv._id) !== cvId);
+        fullCvCache.delete(cvId);
+
+        // Clear any local draft caches referencing this deleted CV
+        try {
+          const rawDraft = localStorage.getItem('resume-enhancer-draft');
+          if (rawDraft) {
+            const parsed = JSON.parse(rawDraft);
+            if (parsed?.cvId === cvId) localStorage.removeItem('resume-enhancer-draft');
+          }
+          if (wasMaster) {
+            localStorage.removeItem('unsaved_master_cv');
+          }
+        } catch {
+          // Ignore storage access errors
+        }
+
+        // Keep DashboardDataContext & other surfaces in sync immediately
+        dashboardData?.refreshCVs?.().catch(() => {});
+        dashboardData?.refreshJourneys?.().catch(() => {});
 
         if (wasMaster && !stillHasMaster) {
           dispatch({ type: 'SET_HAS_MASTER_CV', payload: false });
@@ -2103,7 +2124,7 @@ export default function Step1Dashboard({
                         size="md"
                         onClick={() => setIsCreateModalOpen(true)}
                         leftIcon={<Plus className="w-4 h-4 stroke-[2.5]" />}
-                        className="px-3 sm:px-4 gap-0 sm:gap-2"
+                        className="h-10 px-3.5 sm:px-4 gap-0 sm:gap-2 rounded-xl bg-[#013f2e] hover:bg-[#02523c] text-white dark:bg-[#36D39B] dark:hover:bg-[#2ec48e] dark:text-[#013f2e] font-bold shadow-sm"
                         aria-label="Create"
                       >
                         <span className="hidden sm:inline">Create</span>

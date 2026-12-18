@@ -606,10 +606,10 @@ export async function PUT(
       );
     }
 
-    // Guard against accidentally wiping a populated Profile CV with an empty skeleton
-    if (isCurrentlyMasterCV && updateData.cvData && !body.allowEmptyMaster) {
+    // Guard against accidentally wiping a populated CV with an empty skeleton
+    if (updateData.cvData && !body.allowEmptyMaster && !body.allowEmptyOverwrite) {
       const existingData = (cv.cvData || {}) as any;
-      const hadProfileContent = Boolean(
+      const hadCvContent = Boolean(
         existingData?.basics?.name?.trim() ||
           existingData?.basics?.email?.trim() ||
           (Array.isArray(existingData?.work) && existingData.work.length > 0) ||
@@ -624,12 +624,14 @@ export async function PUT(
           (Array.isArray(nextData?.experience) && nextData.experience.length > 0) ||
           (Array.isArray(nextData?.education) && nextData.education.length > 0)
       );
-      if (hadProfileContent && !incomingHasContent) {
+      if (hadCvContent && !incomingHasContent) {
         return NextResponse.json(
           {
             success: false,
-            error: 'Refusing to overwrite your populated Profile CV with empty CV data.',
-            isMasterProtected: true,
+            error: isCurrentlyMasterCV
+              ? 'Refusing to overwrite your populated Profile CV with empty CV data.'
+              : 'Refusing to overwrite a populated CV with empty CV data.',
+            isMasterProtected: isCurrentlyMasterCV,
           },
           { status: 409 }
         );
@@ -644,6 +646,15 @@ export async function PUT(
       }
       updateData.metadata.isMaster = true;
       updateData.isMaster = true;
+    } else if (cv.journeyId && body.journeyId !== null && updateData.cvType !== 'journey') {
+      // Never allow an accidental save to demote an active Journey CV to standalone
+      updateData.cvType = 'journey';
+      updateData.journeyId = cv.journeyId;
+      if (!updateData.metadata) {
+        updateData.metadata = { ...cv.metadata };
+      }
+      updateData.metadata.isMaster = false;
+      updateData.isMaster = false;
     } else if (updateData.cvType === 'journey') {
       console.log('🔄 CV UPDATE API - Converting to Journey CV, removing Master status');
       if (!updateData.metadata) {
@@ -991,6 +1002,27 @@ export async function DELETE(
 
     await CV.deleteOne({ _id: cvId });
     console.log('✅ CV DELETE API - CV deleted successfully');
+
+    // Clean up any ApplicationJourney, CoverLetter, or TemporaryCVDraft references to this CV
+    try {
+      const ApplicationJourney = (await import('@/models/ApplicationJourney')).default;
+      const CoverLetter = (await import('@/models/CoverLetter')).default;
+      const TemporaryCVDraft = (await import('@/models/TemporaryCVDraft')).default;
+      const cvIdFilters = [cvId.toString(), cvId];
+      await Promise.all([
+        ApplicationJourney.updateMany(
+          { cvId: { $in: cvIdFilters } },
+          { $unset: { cvId: '' } }
+        ),
+        CoverLetter.updateMany(
+          { cvId: { $in: cvIdFilters } },
+          { $unset: { cvId: '' } }
+        ),
+        TemporaryCVDraft.deleteMany({ cvId: { $in: cvIdFilters } }),
+      ]);
+    } catch (cascadeErr) {
+      console.warn('Non-fatal cleanup warning after CV delete:', cascadeErr);
+    }
 
     // If the profile (Profile CV) was deleted, the user's saved primary CV
     // pointer becomes a dangling reference. Onboarding/dashboard surfaces read

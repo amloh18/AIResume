@@ -455,60 +455,28 @@ export function JobCard({
 
             {/* Bottom Section: Readiness & Action Journey */}
             <div className="mt-auto pt-3 border-t border-black/8 dark:border-white/5 space-y-2.5">
-              {/* Dynamic stage info */}
+              {/* Dynamic stage info (replaces "Ready to apply" once tracked) */}
               <div className="flex items-center justify-between text-xs">
                 {isPublic && (job as any).openForApplication === false ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
                     <AlertCircle className="w-3 h-3" />
                     No longer accepting applications
                   </span>
+                ) : tracker ? (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-gray-800 dark:text-gray-200">
+                    <span className={`w-1.5 h-1.5 rounded-full ${trackerStageMeta(tracker.status).dot}`} />
+                    <span>{trackerStageMeta(tracker.status).label}</span>
+                  </span>
                 ) : isSaved ? (
                   <span className="inline-flex items-center gap-1.5 font-bold text-lime-600 dark:text-[#013f2e]">
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    {tracker ? 'In your tracker' : 'Saved in Staging'}
-                  </span>
-                ) : isAutoApplyCapable ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                    <Check className="w-3 h-3" />
-                    Auto-Apply available
+                    Saved in Staging
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[11px] text-gray-700 dark:text-gray-300 font-medium">
                     <Target className="w-3 h-3 text-[#013f2e] dark:text-[#36D39B]" />
                     Ready to apply
                   </span>
-                )}
-
-                {/* Document readiness — only meaningful for tracked jobs */}
-                {tracker && (
-                  <div className="flex items-center gap-1.5">
-                    {(!tracker.hasCV || !tracker.hasCoverLetter) && (
-                      <span
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
-                        title="CV and cover letter need completion"
-                      >
-                        <AlertCircle className="w-2.5 h-2.5 text-amber-500" />
-                        <span>CV/CL requires attention</span>
-                      </span>
-                    )}
-                    <span
-                      className="inline-flex items-center gap-1 text-[10px] font-bold text-gray-600 dark:text-gray-400"
-                      title={
-                        tracker.hasCV && tracker.hasCoverLetter
-                          ? 'Tailored CV and cover letter ready'
-                          : tracker.hasCV || tracker.hasCoverLetter
-                            ? 'One document ready'
-                            : 'No tailored documents yet'
-                      }
-                    >
-                      <FileText
-                        className={`w-3 h-3 ${tracker.hasCV ? 'text-emerald-500' : 'text-gray-300 dark:text-gray-600'}`}
-                      />
-                      <FileText
-                        className={`w-3 h-3 ${tracker.hasCoverLetter ? 'text-emerald-500' : 'text-gray-300 dark:text-gray-600'}`}
-                      />
-                    </span>
-                  </div>
                 )}
 
                 {/* Freshness indicator for recently posted jobs */}

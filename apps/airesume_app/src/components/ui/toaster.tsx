@@ -22,8 +22,8 @@ export function Toaster() {
 
         return (
           <Toast key={id} {...props}>
-            <div className="flex w-full items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex w-full min-w-0 items-center justify-between gap-3">
+              <div className="flex flex-1 items-center gap-2.5 min-w-0">
                 {company && (
                   <CompanyLogo
                     company={company}
@@ -31,12 +31,16 @@ export function Toaster() {
                     logoUrl={logoUrl}
                   />
                 )}
-                <div className="flex flex-col min-w-0 gap-0.5">
-                  {title && <ToastTitle className="text-white whitespace-nowrap">{title}</ToastTitle>}
-                  {description && <span className="text-small text-gray-400 truncate">{description}</span>}
+                <div className="flex flex-1 flex-col min-w-0 gap-0.5 overflow-hidden">
+                  {title && <ToastTitle className="text-white line-clamp-1 break-words">{title}</ToastTitle>}
+                  {description && (
+                    <span className="text-small text-gray-400 line-clamp-2 break-words leading-snug">
+                      {description}
+                    </span>
+                  )}
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                 {action}
                 {!isCustomComponent && <ToastClose />}
               </div>

@@ -5,12 +5,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import {
   AlertTriangle,
-  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ExternalLink,
   Loader2,
+  Maximize2,
   Minimize2,
   RefreshCw,
   Send,
@@ -24,6 +24,7 @@ import {
 } from '@/hooks/useApplicationProgress';
 import type { ApplicationProgress } from '@/lib/applications/live-progress';
 import { useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
+import { useAutoApplyTrayStore } from '@/lib/stores/autoApplyTrayStore';
 import { isToastSuppressedPath } from '@/lib/utils/toast-suppression';
 import { toast } from '@/hooks/use-toast';
 
@@ -50,9 +51,75 @@ const OPTIMISTIC_LIVE_STEPS = new Set([
   'failed',
 ]);
 
+// Bottom edge (16px) + toast gap (10px, matches ToastViewport gap-2.5)
+const TRAY_BOTTOM_MARGIN_PX = 16;
+const TOAST_GAP_PX = 10;
+
 function setTrayToastOffset(px: number) {
   if (typeof document === 'undefined') return;
   document.documentElement.style.setProperty('--auto-apply-tray-offset', `${px}px`);
+}
+
+function RingAvatar({
+  item,
+  size = 36,
+}: {
+  item: QueueDisplayItem;
+  size?: number;
+}) {
+  const { progress } = item;
+  const strokeWidth = 2.5;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const pct = Math.max(6, Math.min(100, progress.percent || 10));
+  const dashOffset = circumference * (1 - pct / 100);
+
+  const ringColor =
+    progress.state === 'failed'
+      ? '#ef4444'
+      : progress.state === 'waiting_user'
+        ? '#f59e0b'
+        : progress.state === 'done'
+          ? '#10b981'
+          : '#84cc16';
+
+  return (
+    <div
+      className="relative flex items-center justify-center shrink-0 rounded-full bg-zinc-900"
+      style={{ width: size, height: size }}
+      title={`${item.company} — ${item.jobTitle} (${progress.percent}%)`}
+    >
+      <svg
+        className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+        viewBox={`0 0 ${size} ${size}`}
+        aria-hidden="true"
+      >
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="rgba(255,255,255,0.14)"
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={ringColor}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          className="transition-[stroke-dashoffset] duration-300"
+        />
+      </svg>
+      <div className="rounded-full overflow-hidden flex items-center justify-center">
+        <CompanyLogo company={item.company} size={size - 10} />
+      </div>
+    </div>
+  );
 }
 
 export default function AutoApplyQueueWidget() {
@@ -66,17 +133,19 @@ export default function AutoApplyQueueWidget() {
   const { all, isError } = useApplicationProgress();
   const liveStatuses = useJobLiveStatusStore((s) => s.statuses);
   const clearLiveStatus = useJobLiveStatusStore((s) => s.clearStatus);
+  const setTrayState = useAutoApplyTrayStore((s) => s.setTrayState);
 
   const [isMinimized, setIsMinimized] = useState(false);
   const [listExpanded, setListExpanded] = useState(true);
   const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set());
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
+  const [carouselOffset, setCarouselOffset] = useState(0);
 
   const expandedCardRef = useRef<HTMLDivElement | null>(null);
+  const minimizedPillRef = useRef<HTMLDivElement | null>(null);
   const prevItemCountRef = useRef(0);
 
-  // Merge server ApplicationProgress rows + optimistic client entries not yet mirrored on server
   const items: QueueDisplayItem[] = useMemo(() => {
     const out: QueueDisplayItem[] = [];
     const seenJobIds = new Set<string>();
@@ -109,9 +178,12 @@ export default function AutoApplyQueueWidget() {
         jobTitle: live.jobTitle || 'Job Application',
         company: live.company || 'Employer',
         jobUrl: live.jobUrl,
-        phase: live.step === 'saving' || live.step === 'tailoring_cv' || live.step === 'tailoring_cover_letter'
-          ? 'documents'
-          : 'queued',
+        phase:
+          live.step === 'saving' ||
+          live.step === 'tailoring_cv' ||
+          live.step === 'tailoring_cover_letter'
+            ? 'documents'
+            : 'queued',
         phaseLabel: live.title || 'Starting',
         liveText: live.description || "I'm preparing your application in the background…",
         percent: Math.max(8, Math.min(95, live.progress || 15)),
@@ -132,7 +204,6 @@ export default function AutoApplyQueueWidget() {
       });
     }
 
-    // Order: needs user / failed first, then actively running, then completed
     const priority = (p: ApplicationProgress) => {
       if (p.state === 'waiting_user' || p.state === 'failed') return 0;
       if (p.state === 'running') return 1;
@@ -146,7 +217,30 @@ export default function AutoApplyQueueWidget() {
     });
   }, [all, liveStatuses, dismissedKeys]);
 
-  // Clean up dismissed keys only if server sends active running update again
+  // Publish active status card flag so NotificationContext suppresses overlapping job toasts
+  useEffect(() => {
+    const active = !suppressed && items.length > 0;
+    setTrayState(active, items.length);
+  }, [suppressed, items.length, setTrayState]);
+
+  useEffect(() => {
+    return () => {
+      setTrayState(false, 0);
+    };
+  }, [setTrayState]);
+
+  // Advance inline carousel smoothly when minimized and > 4 items exist
+  useEffect(() => {
+    if (!isMinimized || items.length <= 4) {
+      setCarouselOffset(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setCarouselOffset((prev) => (prev + 1) % items.length);
+    }, 3200);
+    return () => window.clearInterval(timer);
+  }, [isMinimized, items.length]);
+
   useEffect(() => {
     if (items.length > prevItemCountRef.current && prevItemCountRef.current === 0) {
       setListExpanded(true);
@@ -154,27 +248,24 @@ export default function AutoApplyQueueWidget() {
     prevItemCountRef.current = items.length;
   }, [items.length]);
 
-  // Measure height and expose CSS offset so toasts stack strictly above the tray/blob
+  // Measure tray height accurately so the bottom-most toast maintains the EXACT same 10px gap
   useEffect(() => {
     if (suppressed || items.length === 0) {
-      setTrayToastOffset(16);
+      setTrayToastOffset(TRAY_BOTTOM_MARGIN_PX);
       return;
     }
 
-    if (isMinimized) {
-      setTrayToastOffset(88);
-      return;
-    }
-
-    const el = expandedCardRef.current;
+    const el = isMinimized ? minimizedPillRef.current : expandedCardRef.current;
     if (!el) {
-      setTrayToastOffset(180);
+      setTrayToastOffset(isMinimized ? 76 : 180);
       return;
     }
 
     const updateHeight = () => {
       const rect = el.getBoundingClientRect();
-      setTrayToastOffset(Math.max(88, Math.round(rect.height + 28)));
+      setTrayToastOffset(
+        Math.max(TRAY_BOTTOM_MARGIN_PX, Math.round(rect.height + TRAY_BOTTOM_MARGIN_PX + TOAST_GAP_PX))
+      );
     };
 
     updateHeight();
@@ -182,9 +273,7 @@ export default function AutoApplyQueueWidget() {
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(updateHeight);
       ro.observe(el);
-      return () => {
-        ro.disconnect();
-      };
+      return () => ro.disconnect();
     }
 
     return undefined;
@@ -192,7 +281,7 @@ export default function AutoApplyQueueWidget() {
 
   useEffect(() => {
     return () => {
-      setTrayToastOffset(16);
+      setTrayToastOffset(TRAY_BOTTOM_MARGIN_PX);
     };
   }, []);
 
@@ -225,12 +314,30 @@ export default function AutoApplyQueueWidget() {
     });
   }, [items, clearLiveStatus]);
 
+  const openJourneySidebarForItem = useCallback(
+    (item: QueueDisplayItem) => {
+      const targetId =
+        item.applicationId && !item.isOptimistic ? item.applicationId : item.jobId;
+      if (targetId) {
+        router.push(`/dashboard/jobs?tab=applications&jobId=${encodeURIComponent(targetId)}`);
+      } else {
+        router.push('/dashboard/jobs?tab=applications');
+      }
+    },
+    [router]
+  );
+
   const handleAction = useCallback(
     async (item: QueueDisplayItem) => {
       const action = item.progress.action;
       if (!action) return;
 
-      // "Apply manually" -> open job posting right away so user never waits on API
+      // "Take over" routes straight to the application's Journey Sidebar (and dismisses automation if requested)
+      if (action.id === 'dismiss' && !action.label.toLowerCase().includes('manual')) {
+        openJourneySidebarForItem(item);
+        return;
+      }
+
       if (action.id === 'dismiss' && action.label.toLowerCase().includes('manual') && item.jobUrl) {
         window.open(item.jobUrl, '_blank', 'noopener,noreferrer');
       }
@@ -297,7 +404,7 @@ export default function AutoApplyQueueWidget() {
         setBusyActionKey(null);
       }
     },
-    [dismissItem]
+    [dismissItem, openJourneySidebarForItem, queryClient]
   );
 
   if (suppressed || items.length === 0) {
@@ -324,16 +431,18 @@ export default function AutoApplyQueueWidget() {
     headerTitle = `Completed ${doneItems.length} application${doneItems.length === 1 ? '' : 's'}`;
   }
 
-  // ── Minimized Round Floating Blob ───────────────────────────────────────────
+  // ── Collapsed Inline Carousel Pill with Per-Icon Progress Rings ────────────
   if (isMinimized) {
-    const hasAttention = attentionItems.length > 0;
-    const isRunning = runningItems.length > 0;
-    const radius = 23;
-    const circumference = 2 * Math.PI * radius;
-    const dashOffset = circumference * (1 - aggregatePercent / 100);
+    const visibleCount = Math.min(4, items.length);
+    const visibleCarouselItems: QueueDisplayItem[] = [];
+    for (let i = 0; i < visibleCount; i++) {
+      visibleCarouselItems.push(items[(carouselOffset + i) % items.length]);
+    }
+    const extraCount = Math.max(0, items.length - visibleCount);
 
     return (
       <div
+        ref={minimizedPillRef}
         role="region"
         aria-label="Application agent queue status"
         className="fixed bottom-4 right-4 z-[2147482900]"
@@ -342,56 +451,29 @@ export default function AutoApplyQueueWidget() {
           type="button"
           onClick={() => setIsMinimized(false)}
           title={`${headerTitle} — click to expand`}
-          aria-label={`${headerTitle} — expand status tray`}
-          className="group relative flex items-center justify-center w-14 h-14 rounded-full bg-zinc-950/95 text-white shadow-2xl border border-white/15 backdrop-blur-xl hover:scale-105 transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-lime-400"
+          aria-label={`${headerTitle} — expand status card`}
+          className="group flex items-center gap-2 rounded-full bg-zinc-950/95 text-white px-2.5 py-2 shadow-2xl border border-white/15 backdrop-blur-xl hover:border-lime-400/50 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 cursor-pointer"
         >
-          {/* Radial progress ring */}
-          <svg
-            className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
-            viewBox="0 0 56 56"
-            aria-hidden="true"
-          >
-            <circle
-              cx="28"
-              cy="28"
-              r={radius}
-              fill="none"
-              stroke="rgba(255,255,255,0.12)"
-              strokeWidth="3"
-            />
-            <circle
-              cx="28"
-              cy="28"
-              r={radius}
-              fill="none"
-              stroke={hasAttention ? '#f59e0b' : '#84cc16'}
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-              className="transition-[stroke-dashoffset] duration-300"
-            />
-          </svg>
+          <div className="flex items-center gap-1.5 overflow-hidden">
+            {visibleCarouselItems.map((cItem) => (
+              <RingAvatar key={cItem.key} item={cItem} size={34} />
+            ))}
+          </div>
 
-          {isRunning ? (
-            <Bot className="w-5 h-5 text-lime-400 motion-safe:animate-pulse" />
-          ) : hasAttention ? (
-            <AlertTriangle className="w-5 h-5 text-amber-400" />
-          ) : (
-            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+          {extraCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[11px] font-bold tabular-nums text-zinc-200">
+              +{extraCount}
+            </span>
           )}
 
-          {/* Active / Attention count badge */}
-          <span
-            className={`absolute -top-1 -right-1 min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center shadow-md border border-zinc-950 ${
-              hasAttention
-                ? 'bg-amber-400 text-zinc-950'
-                : isRunning
-                  ? 'bg-lime-400 text-zinc-950'
-                  : 'bg-emerald-500 text-white'
-            }`}
-          >
-            {hasAttention ? attentionItems.length : items.length}
+          {attentionItems.length > 0 && (
+            <span className="h-5 min-w-[20px] px-1.5 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-extrabold flex items-center justify-center">
+              {attentionItems.length}
+            </span>
+          )}
+
+          <span className="p-1 rounded-full bg-white/10 text-zinc-300 group-hover:text-white transition-colors">
+            <Maximize2 className="w-3.5 h-3.5" />
           </span>
         </button>
       </div>
@@ -428,13 +510,13 @@ export default function AutoApplyQueueWidget() {
           </div>
           <div className="min-w-0">
             <p className="text-xs font-bold truncate">{headerTitle}</p>
-            <p className="text-[11px] text-zinc-400 truncate">
-              {isError
-                ? 'Reconnecting to live status…'
-                : runningItems.length > 0
-                  ? `Overall progress ${aggregatePercent}% · safe to browse`
-                  : 'Keep browsing — updates stay here'}
-            </p>
+            {(isError || runningItems.length > 0) && (
+              <p className="text-[11px] text-zinc-400 truncate">
+                {isError
+                  ? 'Reconnecting to live status…'
+                  : `Overall progress ${aggregatePercent}%`}
+              </p>
+            )}
           </div>
         </div>
 
@@ -460,8 +542,8 @@ export default function AutoApplyQueueWidget() {
           <button
             type="button"
             onClick={() => setIsMinimized(true)}
-            aria-label="Minimize to floating button"
-            title="Minimize to floating button"
+            aria-label="Minimize to inline carousel"
+            title="Minimize"
             className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
           >
             <Minimize2 className="w-4 h-4" />
@@ -487,17 +569,22 @@ export default function AutoApplyQueueWidget() {
             return (
               <div key={item.key} className="p-3.5 space-y-2 hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
                 <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => openJourneySidebarForItem(item)}
+                    className="flex items-center gap-2.5 min-w-0 text-left group/item cursor-pointer"
+                    title="Open Application Journey"
+                  >
                     <CompanyLogo company={item.company} size={32} />
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                      <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate group-hover/item:text-lime-600 dark:group-hover/item:text-lime-400 transition-colors">
                         {item.jobTitle}
                       </p>
                       <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                         {item.company} · {progress.phaseLabel}
                       </p>
                     </div>
-                  </div>
+                  </button>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span
@@ -587,7 +674,7 @@ export default function AutoApplyQueueWidget() {
                       </button>
                     )}
 
-                    {/* Always offer Apply manually alongside failed/waiting states if jobUrl exists and primary CTA isn't already Apply manually */}
+                    {/* Apply manually link if posting URL exists */}
                     {item.jobUrl && !isManualFallback && (isWaiting || isFailed) && (
                       <a
                         href={item.jobUrl}
@@ -600,11 +687,19 @@ export default function AutoApplyQueueWidget() {
                       </a>
                     )}
 
-                    {item.applicationId && !item.isOptimistic && (
+                    {item.applicationId && !item.isOptimistic ? (
                       <button
                         type="button"
-                        onClick={() => router.push('/dashboard/applications')}
-                        className="ml-auto text-[11px] font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                        onClick={() => openJourneySidebarForItem(item)}
+                        className="ml-auto text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                      >
+                        Open Journey →
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => router.push('/dashboard/jobs?tab=applications')}
+                        className="ml-auto text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
                       >
                         Tracker →
                       </button>

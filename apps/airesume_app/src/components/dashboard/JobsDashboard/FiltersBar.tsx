@@ -275,7 +275,7 @@ export default function FiltersBar({
         needs `overflow-hidden`.
       */}
       <div
-        className="job-search-gradient relative rounded-2xl sm:rounded-3xl border border-[var(--border-primary)] p-3.5 sm:p-5 shadow-xs space-y-3 transition-colors"
+        className="job-search-gradient relative rounded-2xl sm:rounded-3xl border border-[var(--border-primary)] px-3.5 py-4 sm:px-5 sm:py-5 shadow-xs flex flex-col gap-3.5 transition-colors"
       >
         {/* Frosted layer — softens the gradient behind translucent controls. */}
         <div

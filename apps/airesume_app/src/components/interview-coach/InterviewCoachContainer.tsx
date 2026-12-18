@@ -190,16 +190,6 @@ export default function InterviewCoachContainer({ userId }: InterviewCoachContai
           {/* 1. Header (Headings & Actions Inline) */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
-                <span
-                  className="cursor-pointer hover:text-[var(--text-primary)] transition-colors"
-                  onClick={() => router.push('/dashboard')}
-                >
-                  Dashboard
-                </span>
-                <span>›</span>
-                <span className="text-[var(--text-primary)] font-semibold">Interview Prep</span>
-              </div>
               <div className="flex items-center gap-3">
                 <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
                   Interview Prep

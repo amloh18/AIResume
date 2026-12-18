@@ -324,12 +324,14 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
     };
   }, [loadData]);
 
-  const deepLinkHandledRef = useRef(false);
+  const deepLinkHandledKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!deepLinkJobId || deepLinkHandledRef.current || jobs.length === 0 || loading) return;
+    if (!deepLinkJobId || jobs.length === 0 || loading) return;
+    const linkKey = `${deepLinkJobId}:${deepLinkEdit ? 'edit' : 'view'}`;
+    if (deepLinkHandledKeyRef.current === linkKey) return;
     const target = jobs.find((job) => (job.id || job._id) === deepLinkJobId);
     if (!target) return;
-    deepLinkHandledRef.current = true;
+    deepLinkHandledKeyRef.current = linkKey;
     setSelectedJob(target);
     /*
       A deep link that is not an "edit" is the Journey → Analysis entry point —

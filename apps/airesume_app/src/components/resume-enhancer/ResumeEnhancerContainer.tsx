@@ -1515,7 +1515,21 @@ export default function ResumeEnhancerContainer({
           }
 
           // Edge case: Profile CV with JD - don't treat as journey
-          const loadedReport = cv.metadata?.surgeonAnalysis?.scoreReport || cv.scoreReport || null;
+          const hasLoadedCvContent = Boolean(
+            cv.cvData?.basics?.name?.trim() ||
+              cv.cvData?.basics?.email?.trim() ||
+              cv.cvData?.basics?.summary?.trim() ||
+              (Array.isArray(cv.cvData?.work) && cv.cvData.work.length > 0) ||
+              (Array.isArray(cv.cvData?.experience) && cv.cvData.experience.length > 0) ||
+              (Array.isArray(cv.cvData?.education) && cv.cvData.education.length > 0) ||
+              (Array.isArray(cv.cvData?.skills) && cv.cvData.skills.length > 0)
+          );
+          const rawReport = cv.metadata?.surgeonAnalysis?.scoreReport || cv.scoreReport || null;
+          // Never surface a stale/inherited positive analysis report when the loaded CV canvas is empty
+          const loadedReport =
+            rawReport && !hasLoadedCvContent && (rawReport.overall_score || 0) > 0
+              ? null
+              : rawReport;
           if (resolvedCvType === 'master' && cv.jobData) {
             // Don't set jobData for profile CVs
             loadCV({
@@ -1673,7 +1687,20 @@ export default function ResumeEnhancerContainer({
               }
             }
 
-            const loadedReport = cv.metadata?.surgeonAnalysis?.scoreReport || cv.scoreReport || null;
+            const hasLoadedCvContent = Boolean(
+              cv.cvData?.basics?.name?.trim() ||
+                cv.cvData?.basics?.email?.trim() ||
+                cv.cvData?.basics?.summary?.trim() ||
+                (Array.isArray(cv.cvData?.work) && cv.cvData.work.length > 0) ||
+                (Array.isArray(cv.cvData?.experience) && cv.cvData.experience.length > 0) ||
+                (Array.isArray(cv.cvData?.education) && cv.cvData.education.length > 0) ||
+                (Array.isArray(cv.cvData?.skills) && cv.cvData.skills.length > 0)
+            );
+            const rawReport = cv.metadata?.surgeonAnalysis?.scoreReport || cv.scoreReport || null;
+            const loadedReport =
+              rawReport && !hasLoadedCvContent && (rawReport.overall_score || 0) > 0
+                ? null
+                : rawReport;
             loadCV({
               cvId: cv.id,
               cvType: resolvedCvType,

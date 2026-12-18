@@ -280,17 +280,10 @@ export function UnifiedAuthPageContent({ initialMode = 'signin', isModal = false
   };
 
   /**
-   * Determine the appropriate redirect URL based on user role and setup status
+   * Determine the appropriate redirect URL after signing into the user app.
+   * The admin panel lives separately on admin.buildairesume.com.
    */
-  const determineRedirectUrl = async (user: any, defaultUrl: string): Promise<string> => {
-    // If user is admin, check if they need to see the dashboard selector
-    if (user.role === 'admin' || user.role === 'superadmin') {
-      // Check if admin has already seen the selector (stored in localStorage client-side)
-      // This will be handled by the admin layout component
-      return '/admin';
-    }
-
-    // Regular user goes to standard dashboard
+  const determineRedirectUrl = async (_user: any, defaultUrl: string): Promise<string> => {
     return defaultUrl;
   };
 
@@ -1004,7 +997,7 @@ export function UnifiedAuthPageContent({ initialMode = 'signin', isModal = false
         
         setTimeout(() => {
           if (role === 'admin') {
-            window.location.href = '/admin';
+            window.location.href = process.env.NEXT_PUBLIC_ADMIN_URL || 'https://admin.buildairesume.com';
           } else {
             window.location.href = callbackUrl || '/dashboard/jobs';
           }

@@ -384,32 +384,6 @@ export default function PracticeInterface({
           {/* Header */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2">
             <div>
-              <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-1 flex items-center gap-1.5">
-                <span
-                  className="cursor-pointer hover:text-[var(--text-primary)] transition-colors"
-                  onClick={() => router.push('/dashboard')}
-                >
-                  Dashboard
-                </span>
-                <span>›</span>
-                <span
-                  className="cursor-pointer hover:text-[var(--text-primary)] transition-colors"
-                  onClick={() => router.push('/dashboard/interview')}
-                >
-                  Interview Prep
-                </span>
-                <span>›</span>
-                <span
-                  className="cursor-pointer hover:text-[var(--text-primary)] transition-colors truncate max-w-[160px]"
-                  onClick={() => router.push(`/dashboard/interview/${jobId}`)}
-                >
-                  {session?.targetRole || 'Prep Plan'}
-                </span>
-                <span>›</span>
-                <span className="text-[var(--text-primary)] font-semibold">
-                  Q{currentIndex + 1}
-                </span>
-              </div>
               <div className="flex flex-wrap items-center gap-3">
                 <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
                   Practice Simulator
