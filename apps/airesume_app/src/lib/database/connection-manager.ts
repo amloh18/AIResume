@@ -22,6 +22,25 @@ interface HealthCheckResult {
   port?: number;
 }
 
+function resolveEffectiveMongoUri(explicitUri?: string): string {
+  const isDev = process.env.NODE_ENV === 'development';
+  if (isDev && process.env.USE_LOCAL_DB === 'true') {
+    const dbName = (process.env.MONGODB_DB || 'airesume').trim() || 'airesume';
+    return (
+      process.env.LOCAL_MONGODB_URI ||
+      process.env.MONGODB_LOCAL_URI ||
+      `mongodb://127.0.0.1:27017/${dbName}`
+    );
+  }
+  const uri = explicitUri || process.env.MONGODB_URI;
+  if (!uri) {
+    throw new Error(
+      'Please define the MONGODB_URI environment variable inside .env.local'
+    );
+  }
+  return uri;
+}
+
 class DatabaseConnectionManager {
   private static instance: DatabaseConnectionManager;
   private mongooseConnection: typeof mongoose | null = null;
@@ -38,12 +57,7 @@ class DatabaseConnectionManager {
   static getInstance(config?: ConnectionConfig): DatabaseConnectionManager {
     if (!DatabaseConnectionManager.instance) {
       if (!config || !config.uri) {
-        const uri = process.env.MONGODB_URI;
-        if (!uri) {
-          throw new Error(
-            'Please define the MONGODB_URI environment variable inside .env.local'
-          );
-        }
+        const uri = resolveEffectiveMongoUri();
         config = { uri };
       }
       DatabaseConnectionManager.instance = new DatabaseConnectionManager(config);
@@ -197,9 +211,9 @@ class DatabaseConnectionManager {
       bufferCommands: true,
       maxPoolSize: 10,
       minPoolSize: 5, // Increased from 2 to 5 for better connection pooling
-      serverSelectionTimeoutMS: 30000,
+      serverSelectionTimeoutMS: process.env.NODE_ENV === 'development' ? 8000 : 30000,
       socketTimeoutMS: 45000,
-      connectTimeoutMS: 30000,
+      connectTimeoutMS: process.env.NODE_ENV === 'development' ? 8000 : 30000,
       retryWrites: true,
       // Override database name if MONGODB_DB env var is set
       ...(process.env.MONGODB_DB ? { dbName: process.env.MONGODB_DB } : {}),

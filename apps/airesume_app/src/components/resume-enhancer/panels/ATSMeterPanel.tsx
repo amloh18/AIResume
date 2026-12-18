@@ -1,15 +1,22 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useResumeEnhancer } from '@/contexts/ResumeEnhancerContext';
 import {
-  Sparkles, Loader2, RefreshCw, AlertTriangle, CheckCircle2, Award, Zap, FileText, ShieldAlert, ChevronDown, ChevronUp, Check, X, HelpCircle, Briefcase, Palette, LayoutTemplate, FileJson, ArrowRight
+  Sparkles, Loader2, RefreshCw, AlertTriangle, CheckCircle2, Award, Zap, FileText, ShieldAlert, ChevronDown, ChevronUp, Check, X, HelpCircle, Briefcase, Palette, LayoutTemplate, FileJson, ArrowRight, Crosshair
 } from 'lucide-react';
 import { toast } from '@/lib/hot-toast';
 import { toUserFacingAiError } from '@/lib/utils/ai-user-error';
 import guestCVService from '@/lib/services/guestCVService';
 import { SENIORITY_LEVELS, filterJobTitles, SeniorityLevel } from '@/lib/data/role-profiler-data';
-import { CHIP_INLINE, CHIP_TONES } from '@/components/ui/chip-styles';
+import { CHIP_INLINE } from '@/components/ui/chip-styles';
+import ATSRadialGauge from './ATSRadialGauge';
+import {
+  dispatchAnalysisHighlight,
+  getSectionDisplayLabel,
+  resolveCvSectionTarget,
+  type AnalysisHighlightSeverity,
+} from '@/lib/utils/cv-analysis-section';
 
 interface ATSMeterPanelProps {
   isUtilityPanelOpen?: boolean;
@@ -544,6 +551,21 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
     }
   }, [report, state.cvId]);
 
+  const runAnalysisRef = useRef(runAnalysis);
+  runAnalysisRef.current = runAnalysis;
+  const isAnalyzingRef = useRef(isAnalyzing);
+  isAnalyzingRef.current = isAnalyzing;
+
+  useEffect(() => {
+    const onRunAnalysisEvent = () => {
+      if (!isAnalyzingRef.current) {
+        void runAnalysisRef.current();
+      }
+    };
+    window.addEventListener('run-cv-analysis', onRunAnalysisEvent);
+    return () => window.removeEventListener('run-cv-analysis', onRunAnalysisEvent);
+  }, []);
+
   const handleOptimizeCV = async () => {
     if (!state.cvId || !report) return;
     setIsOptimizing(true);
@@ -811,8 +833,109 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
     }));
   };
 
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const pointerItemPinnedRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
+
+  const emitSectionHighlight = useCallback(
+    (
+      item: any,
+      severity: AnalysisHighlightSeverity,
+      fallbackSection = 'experience',
+      sourceClientY?: number,
+      explicitQuery?: string
+    ) => {
+      const section = resolveCvSectionTarget(item, fallbackSection);
+      const label = `${getSectionDisplayLabel(section)}${
+        severity === 'critical'
+          ? ' · Gap'
+          : severity === 'action'
+            ? ' · Action'
+            : severity === 'strength'
+              ? ' · Strength'
+              : severity === 'warning'
+                ? ' · Needs Boost'
+                : ''
+      }`;
+      const queryText = explicitQuery || item?.original || item?.keyword || item?.title || item?.name || '';
+      dispatchAnalysisHighlight({
+        section,
+        severity,
+        label,
+        queryText: typeof queryText === 'string' && queryText.length <= 120 ? queryText : undefined,
+        sourceClientY,
+      });
+    },
+    []
+  );
+
+  const handlePanelScroll = useCallback(() => {
+    if (pointerItemPinnedRef.current) return;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      const cRect = container.getBoundingClientRect();
+      const focalY = cRect.top + Math.min(180, cRect.height * 0.35);
+      const nodes = Array.from(container.querySelectorAll<HTMLElement>('[data-analysis-section]'));
+      if (nodes.length === 0) return;
+
+      let bestNode: HTMLElement | null = null;
+      let bestDist = Infinity;
+      for (const node of nodes) {
+        const r = node.getBoundingClientRect();
+        if (r.bottom < cRect.top || r.top > cRect.bottom) continue;
+        const center = r.top + Math.min(r.height / 2, 70);
+        const dist = Math.abs(center - focalY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestNode = node;
+        }
+      }
+
+      if (bestNode) {
+        const sec = bestNode.getAttribute('data-analysis-section') || 'experience';
+        const sev = (bestNode.getAttribute('data-analysis-severity') as AnalysisHighlightSeverity) || 'info';
+        const query = bestNode.getAttribute('data-analysis-query') || undefined;
+        const r = bestNode.getBoundingClientRect();
+        emitSectionHighlight({ section: sec }, sev, sec, r.top, query);
+      }
+    });
+  }, [emitSectionHighlight]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+      dispatchAnalysisHighlight(null);
+    };
+  }, []);
+
+  const ANALYSIS_CHIPS = {
+    emerald:
+      'bg-emerald-500/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-500/30',
+    amber:
+      'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border border-amber-500/30',
+    rose:
+      'bg-rose-500/15 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300 border border-rose-500/30',
+    blue:
+      'bg-sky-500/15 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300 border border-sky-500/30',
+    neutral:
+      'bg-gray-500/10 text-gray-700 dark:bg-white/10 dark:text-gray-300 border border-gray-300/60 dark:border-white/15',
+  };
+
   return (
-    <div className="h-full flex flex-col bg-[#f3f2ee] dark:bg-[#1a1a1a] rounded-xl border border-gray-200 dark:border-white/[0.06] overflow-y-auto scrollbar-hide text-gray-900 dark:text-white scroll-smooth">
+    <div
+      ref={scrollContainerRef}
+      onScroll={handlePanelScroll}
+      onMouseLeave={() => {
+        pointerItemPinnedRef.current = false;
+        dispatchAnalysisHighlight(null);
+      }}
+      className="h-full flex flex-col bg-[#f3f2ee] dark:bg-[#1a1a1a] rounded-xl border border-gray-200 dark:border-white/[0.06] overflow-y-auto scrollbar-hide text-gray-900 dark:text-white scroll-smooth"
+    >
 
       {/* ── Header ── */}
       <div className="sticky top-0 z-20 relative bg-[#f3f2ee]/95 dark:bg-[#1a1a1a]/95 backdrop-blur-sm">
@@ -929,10 +1052,9 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                 <button
                   onClick={runAnalysis}
                   disabled={isAnalyzing}
-                  onMouseEnter={() => setHoveredIcon('refresh')}
-                  onMouseLeave={() => setHoveredIcon(null)}
                   className="p-1.5 rounded-full text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-200/50 dark:hover:bg-white/10 transition-all disabled:opacity-40 hover:scale-110 active:scale-95 duration-150 cursor-pointer shrink-0"
-                  title="Refresh Analysis"
+                  title="Refresh analysis"
+                  aria-label="Refresh analysis"
                 >
                   {isAnalyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                 </button>
@@ -972,118 +1094,57 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
         ) : (
           <div className="space-y-4 animate-fadeIn">
             
-            {/* ── 1. MAIN SCORE HEADER ── */}
+            {/* ── 1. COVERAGE-INSPIRED ATS RADIAL GAUGE + TELEMETRY STRIP ── */}
             {(() => {
               const score = report.overall_score || 0;
-              const gaugeColor = score >= 80 ? '#10b981' : score >= 50 ? '#f59e0b' : '#ef4444';
               const topGapsSummary = gapsList.slice(0, 3).map((g: any) => `${g.title}: ${g.detail}`).join('; ');
               const targetTitle = state.jobData?.jobTitle || state.jobData?.title || state.targetRole || 'target role';
               return (
-                <div className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.05] rounded-2xl p-4 flex items-center gap-4 shadow-sm">
-                  {/* Radial Score Gauge */}
-                  <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-                    <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-                      <circle
-                        cx="50" cy="50" r="42"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="8"
-                        className="text-gray-100 dark:text-white/5"
-                      />
-                      <circle
-                        cx="50" cy="50" r="42"
-                        fill="none"
-                        stroke={gaugeColor}
-                        strokeWidth="8"
-                        strokeDasharray={`${2 * Math.PI * 42}`}
-                        strokeDashoffset={`${2 * Math.PI * 42 * (1 - score / 100)}`}
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                      <span className="text-xl font-black text-gray-900 dark:text-white leading-none">
-                        {score}
-                      </span>
-                      <span className="text-[8px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mt-0.5">/100</span>
-                    </div>
-                  </div>
-
-                  {/* Verdict text details */}
-                  <div className="min-w-0 flex-grow">
-                    <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-sm font-black text-gray-900 dark:text-white leading-snug">
-                      {report.verdict || 'ATS Match & Score'}
-                    </h4>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={() => {
-                          const prompt = `Review my CV overall score of ${score}/100 for the ${targetTitle} role. Diagnose the main weaknesses and comprehensively optimize my CV to score above 90. Address these key diagnostic findings: ${topGapsSummary || report.verdict || 'Strengthen keyword matches, outcome metrics, and impact verbs.'}`;
-                          handleAskMori(prompt);
-                        }}
-                        className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors"
-                        title="Fix overall score with Mori AI"
-                        aria-label="Fix overall score with Mori AI"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                      </button>
-                      {state.cvType === 'journey' && (
-                        <button
-                          onClick={runAnalysis}
-                          disabled={isAnalyzing}
-                          onMouseEnter={() => setHoveredIcon('refresh')}
-                          onMouseLeave={() => setHoveredIcon(null)}
-                          className="p-1 rounded-full text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-200/50 dark:hover:bg-white/10 transition-all disabled:opacity-40 shrink-0"
-                          title="Refresh Analysis"
-                        >
-                          {isAnalyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                        </button>
-                      )}
-                    </div>
-                    </div>
-                    <p 
-                      className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed font-medium line-clamp-2"
-                      title={report.verdict_sub || (report.verdict ? '' : `Assessment against ${state.targetRole || 'target role'}`)}
-                    >
-                      {report.verdict_sub || (report.verdict ? '' : `Overall assessment against ${state.targetRole || 'target role'}`)}
-                    </p>
-                    
-                    {/* Visual Status Pills below header */}
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  <span className={`${CHIP_INLINE} ${CHIP_TONES.emerald} font-black uppercase tracking-wider`}>
-                    {matchedKeywordsCount} matched
-                  </span>
-                  <span className={`${CHIP_INLINE} ${CHIP_TONES.rose} font-black uppercase tracking-wider`}>
-                    {gapKeywordsCount} gaps
-                  </span>
-                  {partialKeywordsCount > 0 && (
-                    <span className={`${CHIP_INLINE} ${CHIP_TONES.amber} font-black uppercase tracking-wider`}>
-                      {partialKeywordsCount} partial
-                    </span>
-                  )}
-                  {recommendedTrack && (
-                    <span className={`${CHIP_INLINE} ${CHIP_TONES.blue} font-black uppercase tracking-wider`}>
-                      {recommendedTrack.label || 'Early-mid track'}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+                <ATSRadialGauge
+                  score={score}
+                  verdict={report.verdict || 'ATS Match & Score'}
+                  verdictSub={report.verdict_sub || `Overall assessment against ${targetTitle}`}
+                  gapsCount={gapsList.length || gapKeywordsCount}
+                  matchedCount={matchedKeywordsCount}
+                  partialCount={partialKeywordsCount}
+                  trackLabel={recommendedTrack?.label}
+                  cvType={state.cvType}
+                  isAnalyzing={isAnalyzing}
+                  onRefresh={runAnalysis}
+                  onAskMori={() => {
+                    const prompt = `Review my CV overall score of ${score}/100 for the ${targetTitle} role. Diagnose the main weaknesses and comprehensively optimize my CV to score above 90. Address these key diagnostic findings: ${topGapsSummary || report.verdict || 'Strengthen keyword matches, outcome metrics, and impact verbs.'}`;
+                    handleAskMori(prompt);
+                  }}
+                  categoryScores={categoryScores}
+                  onHoverMetric={(cat, sev, clientY) => {
+                    pointerItemPinnedRef.current = true;
+                    emitSectionHighlight(cat, sev, 'experience', clientY);
+                  }}
+                  onLeaveMetric={() => {
+                    pointerItemPinnedRef.current = false;
+                    dispatchAnalysisHighlight(null);
+                  }}
+                />
+              );
+            })()}
 
             {/* ── 2. CATEGORY SCORES PANEL ── */}
             {categoryScores.length > 0 && (
-              <div className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.05] rounded-2xl overflow-hidden shadow-sm">
-                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50/50 dark:hover:bg-white/[0.01] transition-colors border-b border-gray-100 dark:border-white/5">
+              <div
+                data-analysis-section={resolveCvSectionTarget(categoryScores[0], 'experience')}
+                data-analysis-severity={categoryAverage >= 75 ? 'strength' : categoryAverage >= 55 ? 'warning' : 'critical'}
+                className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.08] rounded-2xl overflow-hidden shadow-sm"
+              >
+                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50/60 dark:hover:bg-white/[0.02] transition-colors border-b border-gray-100 dark:border-white/5">
                   <button
                     onClick={() => togglePanel('categories')}
                     className="flex items-center gap-2 flex-1 text-left"
                   >
-                    <span className="text-gray-500 dark:text-gray-400">📊</span>
-                    <span className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-200">Category scores</span>
+                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                    <span className="text-xs font-black uppercase tracking-wider text-gray-800 dark:text-gray-100">Category scores</span>
                   </button>
-                  <div className="flex items-center gap-2.5">
-                    <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                  <div className="flex items-center gap-2">
+                    <span className={`${CHIP_INLINE} ${categoryAverage >= 75 ? ANALYSIS_CHIPS.emerald : categoryAverage >= 55 ? ANALYSIS_CHIPS.amber : ANALYSIS_CHIPS.rose} font-black uppercase tracking-wider`}>
                       Avg {categoryAverage}%
                     </span>
                     <button
@@ -1108,30 +1169,76 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                   </div>
                 </div>
                 
-                {/* Horizontal row of highest/lowest highlighted score pills */}
-                <div className="px-4 py-2 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.02]">
+                {/* Horizontal row of score pills */}
+                <div className="px-4 py-2.5 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.04] bg-gray-50/40 dark:bg-white/[0.01]">
                   {categoryScores.slice(0, 4).map((c: any, i: number) => {
-                    const tone = c.score >= 70 ? 'emerald' : c.score >= 40 ? 'amber' : 'rose';
+                    const tone = c.score >= 75 ? 'emerald' : c.score >= 55 ? 'amber' : 'rose';
+                    const sev: AnalysisHighlightSeverity = c.score >= 75 ? 'strength' : c.score >= 55 ? 'warning' : 'critical';
                     return (
-                      <span key={i} className={`${CHIP_INLINE} font-bold ${CHIP_TONES[tone]}`}>
-                        {c.name} {c.score}%
+                      <span
+                        key={i}
+                        onMouseEnter={(e) => {
+                          pointerItemPinnedRef.current = true;
+                          emitSectionHighlight(c, sev, 'experience', e.currentTarget.getBoundingClientRect().top);
+                        }}
+                        onMouseLeave={() => {
+                          pointerItemPinnedRef.current = false;
+                        }}
+                        className={`${CHIP_INLINE} font-bold cursor-pointer transition-transform hover:scale-[1.03] ${ANALYSIS_CHIPS[tone]}`}
+                      >
+                        {c.name} · {c.score}%
                       </span>
                     );
                   })}
                 </div>
 
                 {expanded.categories && (
-                  <div className="p-4 space-y-3.5">
+                  <div className="p-4 space-y-3">
                     {categoryScores.map((c: any, i: number) => {
-                      const color = c.score >= 70 ? 'bg-emerald-500' : c.score >= 40 ? 'bg-amber-500' : 'bg-rose-500';
+                      const s = Math.max(0, Math.min(100, Math.round(c.score || 0)));
+                      const barGradient =
+                        s >= 75
+                          ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                          : s >= 55
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-400'
+                            : 'bg-gradient-to-r from-rose-500 to-red-500';
+                      const scoreBadge =
+                        s >= 75
+                          ? ANALYSIS_CHIPS.emerald
+                          : s >= 55
+                            ? ANALYSIS_CHIPS.amber
+                            : ANALYSIS_CHIPS.rose;
+                      const sev: AnalysisHighlightSeverity = s >= 75 ? 'strength' : s >= 55 ? 'warning' : 'critical';
+                      const secKey = resolveCvSectionTarget(c, 'experience');
+
                       return (
-                        <div key={i} className="space-y-1.5">
-                          <div className="flex items-center justify-between text-[11px] font-bold text-gray-600 dark:text-gray-300">
-                            <span>{c.name}</span>
-                            <span>{c.score}%</span>
+                        <div
+                          key={i}
+                          data-analysis-section={secKey}
+                          data-analysis-severity={sev}
+                          onMouseEnter={(e) => {
+                            pointerItemPinnedRef.current = true;
+                            emitSectionHighlight(c, sev, 'experience', e.currentTarget.getBoundingClientRect().top);
+                          }}
+                          onMouseLeave={() => {
+                            pointerItemPinnedRef.current = false;
+                          }}
+                          className="group/cat rounded-xl p-2 -mx-2 hover:bg-gray-100/80 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-gray-800 dark:text-gray-200 mb-1.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="truncate">{c.name}</span>
+                              <span className="hidden group-hover/cat:inline-flex items-center gap-0.5 text-[9px] font-bold text-gray-500 dark:text-gray-400 shrink-0">
+                                <Crosshair className="w-2.5 h-2.5" />
+                                {getSectionDisplayLabel(secKey)}
+                              </span>
+                            </div>
+                            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums ${scoreBadge}`}>
+                              {s}%
+                            </span>
                           </div>
-                          <div className="h-1.5 w-full bg-gray-100 dark:bg-white/5 rounded-full overflow-hidden">
-                            <div className={`h-full rounded-full ${color}`} style={{ width: `${c.score}%` }} />
+                          <div className="h-2 w-full bg-gray-200/80 dark:bg-white/10 rounded-full overflow-hidden">
+                            <div className={`h-full rounded-full transition-all duration-500 ${barGradient}`} style={{ width: `${s}%` }} />
                           </div>
                         </div>
                       );
@@ -1143,19 +1250,23 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
 
             {/* ── 3. KEYWORD AUDIT PANEL ── */}
             {keywordsList.length > 0 && (
-              <div className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.05] rounded-2xl overflow-hidden shadow-sm">
-                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50/50 dark:hover:bg-white/[0.01] transition-colors border-b border-gray-100 dark:border-white/5">
+              <div
+                data-analysis-section="skills"
+                data-analysis-severity={gapKeywordsCount > 0 ? 'warning' : 'strength'}
+                className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.08] rounded-2xl overflow-hidden shadow-sm"
+              >
+                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50/60 dark:hover:bg-white/[0.02] transition-colors border-b border-gray-100 dark:border-white/5">
                   <button
                     onClick={() => togglePanel('keywords')}
                     className="flex items-center gap-2 flex-1 text-left"
                   >
-                    <span className="text-gray-500 dark:text-gray-400">🏷️</span>
-                    <span className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-200">Keyword audit</span>
+                    <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                    <span className="text-xs font-black uppercase tracking-wider text-gray-800 dark:text-gray-100">Keyword audit</span>
                   </button>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2">
                     <span className="text-[9px] font-black uppercase tracking-wider flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">{matchedKeywordsCount} hit</span>
-                      <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400">{gapKeywordsCount} miss</span>
+                      <span className={`px-2 py-0.5 rounded-md ${ANALYSIS_CHIPS.emerald}`}>{matchedKeywordsCount} hit</span>
+                      <span className={`px-2 py-0.5 rounded-md ${ANALYSIS_CHIPS.rose}`}>{gapKeywordsCount} miss</span>
                     </span>
                     <button
                       onClick={() => {
@@ -1181,11 +1292,22 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                 </div>
                 
                 {/* Horizontal row of highlighted keywords */}
-                <div className="px-4 py-2 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.02]">
+                <div className="px-4 py-2.5 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.04] bg-gray-50/40 dark:bg-white/[0.01]">
                   {keywordsList.slice(0, 5).map((k: any, i: number) => {
                     const tone = k.status === 'hit' ? 'emerald' : k.status === 'partial' ? 'amber' : 'rose';
+                    const sev: AnalysisHighlightSeverity = k.status === 'hit' ? 'strength' : k.status === 'partial' ? 'warning' : 'critical';
                     return (
-                      <span key={i} className={`${CHIP_INLINE} font-bold ${CHIP_TONES[tone]}`}>
+                      <span
+                        key={i}
+                        onMouseEnter={(e) => {
+                          pointerItemPinnedRef.current = true;
+                          emitSectionHighlight(k, sev, 'skills', e.currentTarget.getBoundingClientRect().top, k.label);
+                        }}
+                        onMouseLeave={() => {
+                          pointerItemPinnedRef.current = false;
+                        }}
+                        className={`${CHIP_INLINE} font-bold cursor-pointer ${ANALYSIS_CHIPS[tone]}`}
+                      >
                         {k.label}
                       </span>
                     );
@@ -1197,11 +1319,19 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                     <div className="flex flex-wrap gap-1.5">
                       {keywordsList.map((k: any, i: number) => {
                         const tone = k.status === 'hit' ? 'emerald' : k.status === 'partial' ? 'amber' : 'rose';
+                        const sev: AnalysisHighlightSeverity = k.status === 'hit' ? 'strength' : k.status === 'partial' ? 'warning' : 'critical';
                         const isMissing = k.status === 'miss' || k.status === 'partial';
                         return (
                           <span
                             key={i}
-                            className={`${CHIP_INLINE} font-bold ${CHIP_TONES[tone]} ${isMissing ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''}`}
+                            onMouseEnter={(e) => {
+                              pointerItemPinnedRef.current = true;
+                              emitSectionHighlight(k, sev, isMissing ? 'experience' : 'skills', e.currentTarget.getBoundingClientRect().top, k.label);
+                            }}
+                            onMouseLeave={() => {
+                              pointerItemPinnedRef.current = false;
+                            }}
+                            className={`${CHIP_INLINE} font-bold ${ANALYSIS_CHIPS[tone]} ${isMissing ? 'cursor-pointer hover:opacity-85 transition-opacity' : ''}`}
                             onClick={() => {
                               if (isMissing) {
                                 const prompt = `Incorporate the target skill/keyword "${k.label}" into my CV experience bullet points or skills section. Provide authentic framing that demonstrates practical competency.`;
@@ -1211,13 +1341,13 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                             title={isMissing ? `Click to ask Mori AI to add "${k.label}"` : undefined}
                           >
                             {k.label}
-                            {isMissing && <Sparkles className="w-2.5 h-2.5 inline ml-1 opacity-70" />}
+                            {isMissing && <Sparkles className="w-2.5 h-2.5 inline ml-1 opacity-75" />}
                           </span>
                         );
                       })}
                     </div>
                     {/* Legend */}
-                    <div className="flex items-center gap-4 text-[10px] font-extrabold uppercase text-gray-400 border-t border-gray-100 dark:border-white/5 pt-3">
+                    <div className="flex items-center gap-4 text-[10px] font-extrabold uppercase text-gray-500 dark:text-gray-400 border-t border-gray-100 dark:border-white/5 pt-3">
                       <span className="flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-emerald-500" /> Matched
                       </span>
@@ -1235,17 +1365,21 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
 
             {/* ── 4. WHAT'S WORKING FOR YOU PANEL ── */}
             {strengthsList.length > 0 && (
-              <div className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.05] rounded-2xl overflow-hidden shadow-sm">
-                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50/50 dark:hover:bg-white/[0.01] transition-colors border-b border-gray-100 dark:border-white/5">
+              <div
+                data-analysis-section={resolveCvSectionTarget(strengthsList[0], 'experience')}
+                data-analysis-severity="strength"
+                className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.08] rounded-2xl overflow-hidden shadow-sm"
+              >
+                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50/60 dark:hover:bg-white/[0.02] transition-colors border-b border-gray-100 dark:border-white/5">
                   <button
                     onClick={() => togglePanel('strengths')}
                     className="flex items-center gap-2 flex-1 text-left"
                   >
-                    <span className="text-gray-500 dark:text-gray-400">👍</span>
-                    <span className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-200">What&apos;s working for you</span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="text-xs font-black uppercase tracking-wider text-gray-800 dark:text-gray-100">What&apos;s working for you</span>
                   </button>
-                  <div className="flex items-center gap-2.5">
-                    <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <div className="flex items-center gap-2">
+                    <span className={`${CHIP_INLINE} ${ANALYSIS_CHIPS.emerald} font-black uppercase tracking-wider`}>
                       {strengthsList.length} strengths
                     </span>
                     <button
@@ -1271,9 +1405,19 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                 </div>
                 
                 {/* Horizontal row of highlight pills */}
-                <div className="px-4 py-2 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.02]">
+                <div className="px-4 py-2.5 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.04] bg-gray-50/40 dark:bg-white/[0.01]">
                   {strengthsList.slice(0, 4).map((s: any, i: number) => (
-                    <span key={i} className={`${CHIP_INLINE} ${CHIP_TONES.emerald} font-bold`}>
+                    <span
+                      key={i}
+                      onMouseEnter={(e) => {
+                        pointerItemPinnedRef.current = true;
+                        emitSectionHighlight(s, 'strength', 'experience', e.currentTarget.getBoundingClientRect().top);
+                      }}
+                      onMouseLeave={() => {
+                        pointerItemPinnedRef.current = false;
+                      }}
+                      className={`${CHIP_INLINE} ${ANALYSIS_CHIPS.emerald} font-bold cursor-pointer`}
+                    >
                       {s.title}
                     </span>
                   ))}
@@ -1281,21 +1425,42 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
 
                 {expanded.strengths && (
                   <div className="p-4 divide-y divide-gray-100 dark:divide-white/5">
-                    {strengthsList.map((s: any, i: number) => (
-                      <div key={i} className="flex gap-3 py-3 first:pt-0 last:pb-0">
-                        <div className="w-5 h-5 rounded-full bg-emerald-500/10 flex items-center justify-center shrink-0">
-                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    {strengthsList.map((s: any, i: number) => {
+                      const secKey = resolveCvSectionTarget(s, 'experience');
+                      return (
+                        <div
+                          key={i}
+                          data-analysis-section={secKey}
+                          data-analysis-severity="strength"
+                          data-analysis-query={s.title || ''}
+                          onMouseEnter={(e) => {
+                            pointerItemPinnedRef.current = true;
+                            emitSectionHighlight(s, 'strength', 'experience', e.currentTarget.getBoundingClientRect().top);
+                          }}
+                          onMouseLeave={() => {
+                            pointerItemPinnedRef.current = false;
+                          }}
+                          className="flex gap-3 py-3 first:pt-1 last:pb-1 px-2 -mx-2 rounded-xl hover:bg-emerald-500/[0.06] dark:hover:bg-emerald-500/[0.08] transition-colors cursor-pointer"
+                        >
+                          <div className="w-5 h-5 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                            <Check className="w-3 h-3 text-emerald-700 dark:text-emerald-300" />
+                          </div>
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <h5 className="text-[11px] font-black text-gray-900 dark:text-white leading-snug">
+                                {s.title}
+                              </h5>
+                              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${ANALYSIS_CHIPS.neutral}`}>
+                                {getSectionDisplayLabel(secKey)}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-gray-600 dark:text-gray-300/85 leading-relaxed">
+                              {s.detail}
+                            </p>
+                          </div>
                         </div>
-                        <div className="space-y-0.5">
-                          <h5 className="text-[11px] font-black text-gray-900 dark:text-white leading-relaxed">
-                            {s.title}
-                          </h5>
-                          <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                            {s.detail}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1303,17 +1468,21 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
 
             {/* ── 5. CRITICAL GAPS PANEL ── */}
             {gapsList.length > 0 && (
-              <div className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.05] rounded-2xl overflow-hidden shadow-sm">
-                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50/50 dark:hover:bg-white/[0.01] transition-colors border-b border-gray-100 dark:border-white/5">
+              <div
+                data-analysis-section={resolveCvSectionTarget(gapsList[0], 'experience')}
+                data-analysis-severity="critical"
+                className="bg-white dark:bg-[#141810] border border-rose-200/80 dark:border-rose-500/20 rounded-2xl overflow-hidden shadow-sm"
+              >
+                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-rose-50/40 dark:hover:bg-rose-500/[0.04] transition-colors border-b border-gray-100 dark:border-white/5">
                   <button
                     onClick={() => togglePanel('gaps')}
                     className="flex items-center gap-2 flex-1 text-left"
                   >
-                    <span className="text-gray-500 dark:text-gray-400">⚠️</span>
-                    <span className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-200">Critical gaps</span>
+                    <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                    <span className="text-xs font-black uppercase tracking-wider text-gray-800 dark:text-gray-100">What&apos;s wrong · Critical gaps</span>
                   </button>
-                  <div className="flex items-center gap-2.5">
-                    <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                  <div className="flex items-center gap-2">
+                    <span className={`${CHIP_INLINE} ${ANALYSIS_CHIPS.rose} font-black uppercase tracking-wider`}>
                       {gapsList.length} blockers
                     </span>
                     <button
@@ -1339,9 +1508,19 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                 </div>
                 
                 {/* Horizontal row of gap highlight pills */}
-                <div className="px-4 py-2 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.02]">
+                <div className="px-4 py-2.5 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.04] bg-rose-50/30 dark:bg-rose-500/[0.02]">
                   {gapsList.slice(0, 4).map((g: any, i: number) => (
-                    <span key={i} className={`${CHIP_INLINE} ${CHIP_TONES.rose} font-bold`}>
+                    <span
+                      key={i}
+                      onMouseEnter={(e) => {
+                        pointerItemPinnedRef.current = true;
+                        emitSectionHighlight(g, 'critical', 'experience', e.currentTarget.getBoundingClientRect().top);
+                      }}
+                      onMouseLeave={() => {
+                        pointerItemPinnedRef.current = false;
+                      }}
+                      className={`${CHIP_INLINE} ${ANALYSIS_CHIPS.rose} font-bold cursor-pointer`}
+                    >
                       {g.title}
                     </span>
                   ))}
@@ -1349,34 +1528,56 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
 
                 {expanded.gaps && (
                   <div className="p-4 divide-y divide-gray-100 dark:divide-white/5">
-                    {gapsList.map((g: any, i: number) => (
-                      <div key={i} className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0 group">
-                        <div className="flex gap-3 min-w-0 flex-1">
-                          <div className="w-5 h-5 rounded-full bg-rose-500/10 flex items-center justify-center shrink-0 mt-0.5">
-                            <X className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                          </div>
-                          <div className="space-y-0.5 min-w-0">
-                            <h5 className="text-[11px] font-black text-gray-900 dark:text-white leading-relaxed">
-                              {g.title}
-                            </h5>
-                            <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                              {g.detail}
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => {
-                            const prompt = `Address and resolve this specific CV gap: "${g.title} - ${g.detail}". Rewrite the relevant section to provide demonstrable evidence and resolve this gap clearly.`;
-                            handleAskMori(prompt, { path: 'experience', text: g.title });
+                    {gapsList.map((g: any, i: number) => {
+                      const secKey = resolveCvSectionTarget(g, 'experience');
+                      const secLabel = getSectionDisplayLabel(secKey);
+                      return (
+                        <div
+                          key={i}
+                          data-analysis-section={secKey}
+                          data-analysis-severity="critical"
+                          data-analysis-query={g.title || ''}
+                          onMouseEnter={(e) => {
+                            pointerItemPinnedRef.current = true;
+                            emitSectionHighlight(g, 'critical', 'experience', e.currentTarget.getBoundingClientRect().top);
                           }}
-                          className="p-1 rounded-lg text-emerald-600 dark:text-emerald-400 opacity-80 hover:opacity-100 hover:bg-emerald-500/10 transition-all shrink-0 mt-0.5"
-                          title={`Fix "${g.title}" with Mori AI`}
-                          aria-label={`Fix "${g.title}" with Mori AI`}
+                          onMouseLeave={() => {
+                            pointerItemPinnedRef.current = false;
+                          }}
+                          className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-1 px-2 -mx-2 rounded-xl hover:bg-rose-500/[0.07] dark:hover:bg-rose-500/[0.10] transition-colors group cursor-pointer"
                         >
-                          <Sparkles className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                          <div className="flex gap-3 min-w-0 flex-1">
+                            <div className="w-5 h-5 rounded-full bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                              <X className="w-3 h-3 text-rose-600 dark:text-rose-400" />
+                            </div>
+                            <div className="space-y-1 min-w-0 flex-1">
+                              <div className="flex items-center flex-wrap gap-1.5">
+                                <h5 className="text-[11px] font-black text-gray-900 dark:text-white leading-snug">
+                                  {g.title}
+                                </h5>
+                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${ANALYSIS_CHIPS.rose}`}>
+                                  {secLabel}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-gray-600 dark:text-gray-300/85 leading-relaxed">
+                                {g.detail}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => {
+                              const prompt = `Address and resolve this specific CV gap in my ${secLabel} section: "${g.title} - ${g.detail}". Rewrite the relevant section to provide demonstrable evidence and resolve this gap clearly.`;
+                              handleAskMori(prompt, { path: secKey, text: g.title });
+                            }}
+                            className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-all shrink-0 mt-0.5"
+                            title={`Fix "${g.title}" in ${secLabel} with Mori AI`}
+                            aria-label={`Fix "${g.title}" with Mori AI`}
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1384,17 +1585,21 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
 
             {/* ── 6. PRIORITY ACTIONS PANEL ── */}
             {actionsList.length > 0 && (
-              <div className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.05] rounded-2xl overflow-hidden shadow-sm">
-                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50/50 dark:hover:bg-white/[0.01] transition-colors border-b border-gray-100 dark:border-white/5">
+              <div
+                data-analysis-section={resolveCvSectionTarget(actionsList[0], 'experience')}
+                data-analysis-severity="action"
+                className="bg-white dark:bg-[#141810] border border-sky-200/80 dark:border-sky-500/20 rounded-2xl overflow-hidden shadow-sm"
+              >
+                <div className="w-full flex items-center justify-between px-4 py-3 hover:bg-sky-50/40 dark:hover:bg-sky-500/[0.04] transition-colors border-b border-gray-100 dark:border-white/5">
                   <button
                     onClick={() => togglePanel('actions')}
                     className="flex items-center gap-2 flex-1 text-left"
                   >
-                    <span className="text-gray-500 dark:text-gray-400">🚀</span>
-                    <span className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-200">Priority actions</span>
+                    <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                    <span className="text-xs font-black uppercase tracking-wider text-gray-800 dark:text-gray-100">What to fix · Priority actions</span>
                   </button>
-                  <div className="flex items-center gap-2.5">
-                    <span className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider rounded bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                  <div className="flex items-center gap-2">
+                    <span className={`${CHIP_INLINE} ${ANALYSIS_CHIPS.blue} font-black uppercase tracking-wider`}>
                       {actionsList.length} steps
                     </span>
                     <button
@@ -1420,9 +1625,19 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                 </div>
                 
                 {/* Horizontal row of actions highlight pills */}
-                <div className="px-4 py-2 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.02]">
+                <div className="px-4 py-2.5 flex flex-wrap gap-1.5 border-b border-gray-100 dark:border-white/[0.04] bg-sky-50/30 dark:bg-sky-500/[0.02]">
                   {actionsList.slice(0, 4).map((a: any, i: number) => (
-                    <span key={i} className={`${CHIP_INLINE} ${CHIP_TONES.blue} font-bold`}>
+                    <span
+                      key={i}
+                      onMouseEnter={(e) => {
+                        pointerItemPinnedRef.current = true;
+                        emitSectionHighlight(a, 'action', 'experience', e.currentTarget.getBoundingClientRect().top);
+                      }}
+                      onMouseLeave={() => {
+                        pointerItemPinnedRef.current = false;
+                      }}
+                      className={`${CHIP_INLINE} ${ANALYSIS_CHIPS.blue} font-bold cursor-pointer`}
+                    >
                       {a.title}
                     </span>
                   ))}
@@ -1431,44 +1646,71 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                 {expanded.actions && (
                   <div className="p-4 space-y-4">
                     <div className="divide-y divide-gray-100 dark:divide-white/5">
-                      {actionsList.map((a: any, i: number) => (
-                        <div key={i} className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0 group">
-                          <div className="flex gap-3 min-w-0 flex-1">
-                            <div className="w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center shrink-0 text-[10px] font-black mt-0.5">
-                              {a.step || (i + 1)}
-                            </div>
-                            <div className="space-y-0.5 min-w-0">
-                              <h5 className="text-[11px] font-black text-gray-900 dark:text-white leading-relaxed">
-                                {a.title}
-                              </h5>
-                              <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
-                                {a.detail}
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => {
-                              const prompt = `Execute this specific action for my CV: "${a.title} - ${a.detail}". Rewrite the relevant section to implement this recommendation with concrete, quantifiable outcomes.`;
-                              handleAskMori(prompt, { path: 'experience', text: a.title });
+                      {actionsList.map((a: any, i: number) => {
+                        const secKey = resolveCvSectionTarget(a, 'experience');
+                        const secLabel = getSectionDisplayLabel(secKey);
+                        return (
+                          <div
+                            key={i}
+                            data-analysis-section={secKey}
+                            data-analysis-severity="action"
+                            data-analysis-query={a.title || ''}
+                            onMouseEnter={(e) => {
+                              pointerItemPinnedRef.current = true;
+                              emitSectionHighlight(a, 'action', 'experience', e.currentTarget.getBoundingClientRect().top);
                             }}
-                            className="p-1 rounded-lg text-emerald-600 dark:text-emerald-400 opacity-80 hover:opacity-100 hover:bg-emerald-500/10 transition-all shrink-0 mt-0.5"
-                            title={`Execute "${a.title}" with Mori AI`}
-                            aria-label={`Execute "${a.title}" with Mori AI`}
+                            onMouseLeave={() => {
+                              pointerItemPinnedRef.current = false;
+                            }}
+                            className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-1 px-2 -mx-2 rounded-xl hover:bg-sky-500/[0.07] dark:hover:bg-sky-500/[0.10] transition-colors group cursor-pointer"
                           >
-                            <Sparkles className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                            <div className="flex gap-3 min-w-0 flex-1">
+                              <div className="w-5 h-5 rounded-full bg-sky-600 text-white flex items-center justify-center shrink-0 text-[10px] font-black mt-0.5 shadow-sm">
+                                {a.step || (i + 1)}
+                              </div>
+                              <div className="space-y-1 min-w-0 flex-1">
+                                <div className="flex items-center flex-wrap gap-1.5">
+                                  <h5 className="text-[11px] font-black text-gray-900 dark:text-white leading-snug">
+                                    {a.title}
+                                  </h5>
+                                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${ANALYSIS_CHIPS.blue}`}>
+                                    {secLabel}
+                                  </span>
+                                  {a.impact && (
+                                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${ANALYSIS_CHIPS.amber}`}>
+                                      {a.impact}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-gray-600 dark:text-gray-300/85 leading-relaxed">
+                                  {a.detail}
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => {
+                                const prompt = `Execute this specific action in my ${secLabel} section: "${a.title} - ${a.detail}". Rewrite the relevant section to implement this recommendation with concrete, quantifiable outcomes.`;
+                                handleAskMori(prompt, { path: secKey, text: a.title });
+                              }}
+                              className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-all shrink-0 mt-0.5"
+                              title={`Execute "${a.title}" in ${secLabel} with Mori AI`}
+                              aria-label={`Execute "${a.title}" with Mori AI`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                     
                     {/* Which track to target highlight card */}
                     {recommendedTrack && (
-                      <div className="bg-gray-50 dark:bg-white/[0.015] border border-gray-150 dark:border-white/5 rounded-xl p-3.5 mt-2 space-y-1 select-text">
-                        <span className="text-[9px] font-black uppercase tracking-wider text-gray-400 block">
+                      <div className="bg-gray-50 dark:bg-white/[0.03] border border-gray-200/80 dark:border-white/10 rounded-xl p-3.5 mt-2 space-y-1 select-text">
+                        <span className="text-[9px] font-black uppercase tracking-wider text-gray-500 dark:text-gray-400 block">
                           Which track to target
                         </span>
-                        <p className="text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed">
-                          Apply to the <strong className="font-extrabold text-gray-900 dark:text-white">{recommendedTrack.label || 'Early-mid track'}</strong>. {recommendedTrack.rationale}
+                        <p className="text-[11px] text-gray-700 dark:text-gray-200 leading-relaxed">
+                          Apply to the <strong className="font-extrabold text-gray-950 dark:text-white">{recommendedTrack.label || 'Early-mid track'}</strong>. {recommendedTrack.rationale}
                         </p>
                       </div>
                     )}

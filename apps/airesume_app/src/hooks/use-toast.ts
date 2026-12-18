@@ -15,7 +15,7 @@ import { isToastSuppressed, setToastSuppression } from "@/lib/utils/toast-suppre
 // Re-exported: ToastSuppressionGate has always imported the setter from here.
 export { setToastSuppression }
 
-const TOAST_LIMIT = 1
+const TOAST_LIMIT = 6
 const TOAST_REMOVE_DELAY = 1000000
 
 // ── Toast Suppression (public/onboarding pages) ───────────────────────

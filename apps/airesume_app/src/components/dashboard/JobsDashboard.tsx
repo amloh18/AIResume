@@ -1072,7 +1072,7 @@ export default function JobsDashboard() {
     setIsApplying(appId);
 
     // Start progress
-    applyProgress.startApplyProgress(job.title, job.company, job._id);
+    applyProgress.startApplyProgress(job.title, job.company, job._id, job.applyUrl);
     updateProgress(appId, 15, `Matching CV for ${job.title}...`, 'progress');
 
     try {

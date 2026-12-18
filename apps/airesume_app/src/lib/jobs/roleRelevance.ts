@@ -28,6 +28,7 @@
  */
 
 import { ROLE_TAXONOMY, resolveRoleFamily } from '@/lib/taxonomy/roleTaxonomy';
+import { expandSkillCaseVariants, stripWorkplaceFromRole } from '@/lib/jobs/roleSkillsMap';
 
 /**
  * Seniority words that commonly prefix a title. Kept inside the `^` anchor so
@@ -101,7 +102,11 @@ export function collectRolePhrases(
     phrases.add(phrase);
   };
 
-  for (const role of targetRoles) add(role);
+  for (const role of targetRoles) {
+    add(role);
+    const cleaned = stripWorkplaceFromRole(role);
+    if (cleaned) add(cleaned);
+  }
 
   const families = new Set<string>();
   for (const family of roleFamilies) {
@@ -112,7 +117,8 @@ export function collectRolePhrases(
   // Only roles long enough to be a real phrase are resolved: the taxonomy's
   // word-overlap fallback will happily map a single character to a family.
   for (const role of targetRoles) {
-    const normalized = (role || '').toLowerCase().trim();
+    const cleaned = stripWorkplaceFromRole(role) || role;
+    const normalized = (cleaned || '').toLowerCase().trim();
     if (normalized.length < MIN_PHRASE_LENGTH) continue;
     const resolved = resolveRoleFamily(normalized);
     if (resolved) families.add(resolved);
@@ -161,14 +167,60 @@ export function buildRoleTitlePattern(
  * field. The second branch only matches when the first does not, so the
  * indexed path is unaffected.
  */
+function resolveFamilyVariants(
+  targetRoles: string[],
+  roleFamilies: string[]
+): string[] {
+  const fams = new Set<string>();
+  for (const f of roleFamilies || []) {
+    if (f) {
+      fams.add(f);
+      fams.add(f.toUpperCase());
+      fams.add(f.toLowerCase());
+    }
+  }
+  for (const role of targetRoles || []) {
+    const cleaned = stripWorkplaceFromRole(role) || role;
+    if (!cleaned || cleaned.trim().length < MIN_PHRASE_LENGTH) continue;
+    const fam = resolveRoleFamily(cleaned);
+    if (fam) {
+      fams.add(fam);
+      fams.add(fam.toUpperCase());
+      fams.add(fam.toLowerCase());
+    }
+  }
+  return Array.from(fams);
+}
+
 export function buildRoleRelevanceClause(
   targetRoles: string[],
-  roleFamilies: string[] = []
+  roleFamilies: string[] = [],
+  expandedSkills?: string[]
 ): Record<string, any> | null {
   const pattern = buildRoleTitlePattern(targetRoles, roleFamilies);
-  if (!pattern) return null;
+  const skillVariants =
+    expandedSkills && expandedSkills.length > 0
+      ? expandSkillCaseVariants(expandedSkills, 28)
+      : [];
 
-  return { normalizedTitle: { $regex: pattern } };
+  if (!pattern && skillVariants.length === 0) return null;
+
+  if (skillVariants.length === 0) {
+    return { normalizedTitle: { $regex: pattern } };
+  }
+
+  const branches: Record<string, any>[] = [];
+  if (pattern) {
+    branches.push({ normalizedTitle: { $regex: pattern } });
+  }
+  const famVariants = resolveFamilyVariants(targetRoles, roleFamilies);
+  if (famVariants.length > 0) {
+    branches.push({ roleFamily: { $in: famVariants } });
+  }
+  branches.push({ skills: { $in: skillVariants } });
+  branches.push({ keywords: { $in: skillVariants } });
+
+  return { $or: branches };
 }
 
 /**
@@ -179,15 +231,26 @@ export function buildRoleRelevanceClause(
  */
 export function buildRoleRelevanceFallbackClause(
   targetRoles: string[],
-  roleFamilies: string[] = []
+  roleFamilies: string[] = [],
+  expandedSkills?: string[]
 ): Record<string, any> | null {
   const pattern = buildRoleTitlePattern(targetRoles, roleFamilies);
-  if (!pattern) return null;
+  const skillVariants =
+    expandedSkills && expandedSkills.length > 0
+      ? expandSkillCaseVariants(expandedSkills, 28)
+      : [];
 
-  return {
-    $or: [
-      { normalizedTitle: { $regex: pattern, $options: 'i' } },
-      { title: { $regex: pattern, $options: 'i' } },
-    ],
-  };
+  if (!pattern && skillVariants.length === 0) return null;
+
+  const branches: Record<string, any>[] = [];
+  if (pattern) {
+    branches.push({ normalizedTitle: { $regex: pattern, $options: 'i' } });
+    branches.push({ title: { $regex: pattern, $options: 'i' } });
+  }
+  if (skillVariants.length > 0) {
+    branches.push({ skills: { $in: skillVariants } });
+    branches.push({ keywords: { $in: skillVariants } });
+  }
+
+  return { $or: branches };
 }

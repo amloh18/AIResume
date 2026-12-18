@@ -73,6 +73,8 @@ export interface ApplicationProgressResult {
   getForJob: (jobId?: string | null) => ApplicationProgress | undefined;
   /** Every progress row currently in flight or waiting on the user. */
   active: ApplicationProgress[];
+  /** All progress rows returned by the endpoint (including recently completed). */
+  all: ApplicationProgress[];
   isLoading: boolean;
   isError: boolean;
   refetch: () => void;
@@ -137,10 +139,13 @@ export function useApplicationProgress(): ApplicationProgressResult {
     [progress],
   );
 
+  const all = useMemo(() => Object.values(progress || {}), [progress]);
+
   return {
     getForApplication,
     getForJob,
     active,
+    all,
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: () => {

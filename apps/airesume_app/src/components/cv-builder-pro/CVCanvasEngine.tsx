@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { GripVertical, Download, Plus, LayoutTemplate, Save, RefreshCw, Layers, Check, Search, Filter, Briefcase, PlusCircle, Trash2, ChevronUp, ChevronDown, ImageIcon, ArrowRight, Loader2, PlayCircle, Eye, MousePointer2, Wand2, Quote, FileText, Palette, FileJson, X, Sparkles, Copy, CopyCheck, AlertCircle, Undo, Redo, Bug } from 'lucide-react';
 import { CANVAS_TEMPLATES, SNIPPETS, TITLE_STYLES, SNIPPET_FAMILIES, ATS_SNIPPETS } from './registry';
 import { EditableField, CanvasSnippet, CanvasZone, StaticLayoutRenderer, FloatingToolbar, CanvasToolRail, CanvasContext } from './components/CoreUI';
+import { AnalysisHighlightOverlay } from './components/AnalysisHighlightOverlay';
 import { TemplateLibraryGrid } from './components/TemplateLibraryGrid';
 import { JSONSidebarViewer } from './components/JSONSidebarViewer';
 import { SnippetPreviewFrame } from './components/SnippetPreviewFrame';
@@ -3290,12 +3291,15 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                  is what makes it track the section while the canvas scrolls.
                  It takes no layout height, so the auto-fit budget above does not
                  reserve for it — see the note next to CANVAS_TOOL_STRIP_PX. */
-              <CanvasToolRail
-                selectedBlockId={selectedBlockId}
-                focusNode={focusedNode}
-                zoom={zoom}
-                isSidebarOpen={Boolean(activeSidebar || replacingSnippet || isTemplateModalOpen)}
-              />
+              <>
+                <AnalysisHighlightOverlay workspaceRef={workspaceRef} />
+                <CanvasToolRail
+                  selectedBlockId={selectedBlockId}
+                  focusNode={focusedNode}
+                  zoom={zoom}
+                  isSidebarOpen={Boolean(activeSidebar || replacingSnippet || isTemplateModalOpen)}
+                />
+              </>
             )}
           </div>
 

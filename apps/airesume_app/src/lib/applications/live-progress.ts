@@ -110,6 +110,12 @@ export interface ApplicationProgress {
   applicationId: string;
   /** External source job id, when the row has one. */
   jobId?: string;
+  /** Human-readable job title, when populated from the application row. */
+  jobTitle?: string;
+  /** Company name, when populated from the application row. */
+  company?: string;
+  /** External posting / apply URL, when populated from the application row. */
+  jobUrl?: string;
   phase: ProgressPhaseKey;
   /** Short human name of the phase — "Submitting application". */
   phaseLabel: string;
@@ -324,6 +330,9 @@ export interface DetectedField {
 export interface ProgressInput {
   applicationId: string;
   jobId?: string;
+  jobTitle?: string;
+  company?: string;
+  jobUrl?: string;
   /** Canonical stage (`saved` | `staging` | `applied` | …). */
   currentStage?: string;
   /** Legacy tracker status — `created` means "in staging". */
@@ -421,6 +430,9 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
   const base = {
     applicationId: input.applicationId,
     jobId: input.jobId,
+    jobTitle: input.jobTitle,
+    company: input.company,
+    jobUrl: input.jobUrl,
     eta:
       typeof input.queueEtaSeconds === 'number' ? formatQueueEta(input.queueEtaSeconds) : undefined,
     queuePosition: input.queuePosition,
@@ -466,9 +478,9 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
         ...base,
         phase: 'verification',
         phaseLabel: PHASE_LABELS.verification,
-        liveText: 'Submitted, but we could not confirm it.',
+        liveText: "I submitted this, but couldn't confirm the final screen.",
         detail:
-          'Check the employer site and mark this applied if it went through. We will not re-submit automatically — that could apply twice.',
+          "Please check the employer's site and mark it applied if it went through — I won't resubmit automatically so you don't apply twice.",
         percent: PHASE_BANDS.verification[0],
         state: 'waiting_user',
         substeps: substepsFor('verification').map((s) =>
@@ -482,10 +494,10 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
       return {
         ...base,
         phase: 'queued',
-        phaseLabel: 'Ready to submit',
-        liveText: 'Documents ready — waiting for your approval.',
+        phaseLabel: 'Ready for your approval',
+        liveText: 'I prepared your tailored CV and cover letter — ready to submit.',
         detail:
-          'Approve and your AI agent submits it for you. Nothing is sent without your say-so.',
+          'Review my work and click Approve & submit when you want me to send it.',
         percent: PHASE_BANDS.queued[0],
         state: 'waiting_user',
         substeps: [],
@@ -498,10 +510,10 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
         ...base,
         phase: 'queued',
         phaseLabel: 'Needs manual submission',
-        liveText: 'We can’t submit this one automatically.',
+        liveText: "I can't submit this one automatically.",
         detail:
           sanitizeReason(reason) ||
-          'This employer’s site needs a human. Open the posting, submit, then mark it applied so tracking stays accurate.',
+          "This employer's site requires a human step. Click Apply manually to open the posting, then mark it applied in your tracker.",
         percent: PHASE_BANDS.queued[0],
         state: 'waiting_user',
         substeps: [],
@@ -512,18 +524,11 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
     return {
       ...base,
       phase: 'queued',
-      phaseLabel: 'Needs your action',
-      liveText: 'This application needs your input.',
-      /*
-        No curated fallback used to exist here, so a reason that failed
-        sanitising left the customer with a bare sentence and a button and no
-        idea what to do. The fallback is deliberately non-specific: the reason
-        was unreadable, so inventing a cause would be worse than admitting we
-        paused.
-      */
+      phaseLabel: 'Needs your input',
+      liveText: 'I paused here — this application needs your input.',
       detail:
         sanitizeReason(reason) ||
-        'We paused here so nothing is submitted without you. Review it and continue when you are ready.',
+        'I stopped before sending so nothing submits without your review. Take over or adjust when ready.',
       percent: PHASE_BANDS.queued[0],
       state: 'waiting_user',
       substeps: [],
@@ -551,10 +556,10 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
       ...base,
       phase: 'submitting',
       phaseLabel: 'Submission failed',
-      liveText: 'We could not submit this application.',
+      liveText: "I couldn't complete this submission.",
       detail:
         sanitizeReason(reason) ||
-        'Nothing was sent. You can retry, or apply from the job posting yourself.',
+        "Nothing was sent. Ask me to retry, or click Apply manually to finish on the employer's site.",
       percent: PHASE_BANDS.submitting[1],
       state: 'failed',
       substeps: substepsFor('submitting').map((s) => ({ ...s, status: 'failed' as SubstepStatus })),
@@ -568,9 +573,9 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
       ...base,
       phase: 'verification',
       phaseLabel: PHASE_LABELS.verification,
-      liveText: 'We could not confirm this submission.',
+      liveText: "I couldn't verify whether this submission went through.",
       detail:
-        'Check whether the application went out, then mark it applied or archive it. We will not retry blindly.',
+        "Please check the employer site and mark it applied or archive it — I won't retry blindly.",
       percent: PHASE_BANDS.verification[0],
       state: 'waiting_user',
       substeps: substepsFor('verification').map((s) => ({ ...s, status: 'pending' as SubstepStatus })),
@@ -596,6 +601,10 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
         activeKey === 'cv'
           ? 'Tailoring your CV to this job…'
           : 'Writing your cover letter…',
+      detail:
+        activeKey === 'cv'
+          ? "I'm customizing a separate tailored CV — your Profile CV stays untouched."
+          : "I'm drafting a role-specific cover letter matching your background.",
       percent: percentInBand('documents', marked),
       state: 'running',
       substeps: marked,
@@ -691,10 +700,10 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
       */
       liveText: stalled
         ? 'Taking a little longer than usual…'
-        : 'Applying for you now — this runs in the background.',
+        : "I'm applying for you now — this runs in the background.",
       detail: stalled
-        ? 'No action needed — we’ll submit this automatically as soon as it’s ready. If you’d rather not wait, you can apply from the job posting yourself.'
-        : 'You can close this and keep browsing. We’ll let you know as soon as it’s submitted.',
+        ? "No action needed — I'll submit this automatically as soon as it's ready, or you can apply from the job posting yourself."
+        : "You can close this and keep browsing. I'll let you know as soon as it's submitted.",
       /*
         The operator still gets the real story, with the diagnosis and where to
         look. `diagnostic` is never rendered by any UI; it is for logs, telemetry
@@ -725,7 +734,7 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
       ...base,
       phase: 'form_detection',
       phaseLabel: PHASE_LABELS.form_detection,
-      liveText: 'Opening the job posting…',
+      liveText: "I'm opening the posting and inspecting the application form…",
       percent: percentInBand('form_detection', steps),
       state: 'running',
       substeps: steps,
@@ -750,7 +759,7 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
         ...base,
         phase: 'attachments',
         phaseLabel: PHASE_LABELS.attachments,
-        liveText: 'Attaching your CV and cover letter…',
+        liveText: "I'm attaching your tailored CV and cover letter…",
         percent: percentInBand('attachments', steps),
         state: 'running',
         substeps: steps,
@@ -773,8 +782,8 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
       phase: 'field_fill',
       phaseLabel: PHASE_LABELS.field_fill,
       liveText: fields.length
-        ? `Filling ${fields.length} field${fields.length === 1 ? '' : 's'}${atsLabel}…`
-        : `Filling the application form${atsLabel}…`,
+        ? `I'm filling ${fields.length} field${fields.length === 1 ? '' : 's'}${atsLabel}…`
+        : `I'm filling out the application form${atsLabel}…`,
       percent: percentInBand('field_fill', steps),
       state: 'running',
       substeps: steps,
@@ -788,7 +797,7 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
       ...base,
       phase: 'submitting',
       phaseLabel: PHASE_LABELS.submitting,
-      liveText: 'Submitting your application…',
+      liveText: "I'm submitting your application now…",
       percent: percentInBand('submitting', steps),
       state: 'running',
       substeps: steps,
@@ -802,7 +811,7 @@ export function deriveApplicationProgress(input: ProgressInput): ApplicationProg
       ...base,
       phase: 'verification',
       phaseLabel: PHASE_LABELS.verification,
-      liveText: 'Confirming your application was received…',
+      liveText: "I'm confirming the employer received your application…",
       percent: percentInBand('verification', steps),
       state: 'running',
       substeps: steps,

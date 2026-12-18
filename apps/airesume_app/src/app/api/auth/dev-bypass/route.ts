@@ -67,7 +67,6 @@ export async function POST(request: NextRequest) {
         authProviderId: `dev_bypass_${role}_${Date.now()}`,
         authProvider: 'local',
         email: email,
-        password: null,
         firstName: name.split(' ')[0],
         lastName: name.split(' ')[1] || '',
         isEmailVerified: true,
@@ -135,7 +134,7 @@ export async function POST(request: NextRequest) {
         id: (userDoc._id as any).toString(),
         email: userDoc.email,
         role: userDoc.role,
-        type: userDoc.role === 'admin' ? 'admin' : 'user',
+        type: userDoc.role === 'admin' || userDoc.role === 'superadmin' ? 'admin' : 'user',
       },
       secret: NEXTAUTH_SECRET,
       maxAge: 7 * 24 * 60 * 60, // 7 days

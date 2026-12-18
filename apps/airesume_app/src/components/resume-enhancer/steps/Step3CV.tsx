@@ -38,6 +38,7 @@ import MoriChatInterface from '@/components/resume-enhancer/panels/MoriChatInter
 import MoriCoverLetterChat from '@/components/resume-enhancer/panels/MoriCoverLetterChat';
 import MoriSelectionBar from '@/components/resume-enhancer/panels/MoriSelectionBar';
 import UtilityPanelRail, { type UtilityPanelId } from '@/components/resume-enhancer/components/UtilityPanelRail';
+import { mergeImportedCVData, formatImportMergeMessage } from '@/lib/utils/cv-import-merge';
 import EditorOnboardingTour from '@/components/resume-enhancer/EditorOnboardingTour';
 import type { EditorDocument } from '@/components/resume-enhancer/components/DocumentTabs';
 import CoverLetterCanvas, {
@@ -218,6 +219,55 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
 
     const { openPaymentModal } = usePaymentModal();
     const [isDownloading, setIsDownloading] = useState(false);
+    const [isImportingProfileCv, setIsImportingProfileCv] = useState(false);
+    const importProfileInputRef = useRef<HTMLInputElement>(null);
+
+    const handleImportProfileCvFile = useCallback(async (file: File) => {
+      if (state.cvType !== 'master') return;
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error('File is too large. Maximum size is 10MB.');
+        return;
+      }
+
+      const lower = file.name.toLowerCase();
+      let mime = file.type;
+      if (!mime || mime === 'application/octet-stream') {
+        if (lower.endsWith('.pdf')) mime = 'application/pdf';
+        else if (lower.endsWith('.docx')) mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        else if (lower.endsWith('.doc')) mime = 'application/msword';
+        else if (lower.endsWith('.png')) mime = 'image/png';
+        else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) mime = 'image/jpeg';
+      }
+
+      const uploadFile = mime && mime !== file.type ? new File([file], file.name, { type: mime }) : file;
+      const formData = new FormData();
+      formData.append('file', uploadFile);
+
+      setIsImportingProfileCv(true);
+      const toastId = toast.loading('Parsing CV file & merging into Profile CV...');
+      try {
+        const res = await fetch('/api/cv/parse', {
+          method: 'POST',
+          body: formData,
+        });
+        const parsed = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(parsed?.error || 'Failed to parse CV file');
+        }
+
+        const { merged, summary } = mergeImportedCVData(state.cvData, parsed);
+        dispatch({ type: 'SET_CV_DATA', payload: merged });
+        toast.success(formatImportMergeMessage(summary), { id: toastId });
+      } catch (err: any) {
+        console.error('Profile CV import failed:', err);
+        toast.error(err?.message || 'Failed to import CV data', { id: toastId });
+      } finally {
+        setIsImportingProfileCv(false);
+        if (importProfileInputRef.current) {
+          importProfileInputRef.current.value = '';
+        }
+      }
+    }, [state.cvType, state.cvData, dispatch]);
 
     const handleDownload = async (format: 'pdf' | 'docx' = 'pdf') => {
       setIsDownloading(true);
@@ -1704,7 +1754,10 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
         )}
       </div>
     ) : (
-      <div className="h-full w-full flex flex-col overflow-hidden rounded-2xl border border-[var(--border-primary)] bg-[#f3f2ee] dark:bg-[#1a1a1a] shadow-sm">
+      <div
+        data-utility-panel-container=""
+        className="h-full w-full flex flex-col overflow-hidden rounded-2xl border border-[var(--border-primary)] bg-[#f3f2ee] dark:bg-[#1a1a1a] shadow-sm"
+      >
         <div className={activeUtilityPanel === 'analysis' ? 'flex flex-1 min-h-0 flex-col overflow-hidden' : 'hidden'}>
           <div className="flex-1 min-h-0">
             <ATSMeterPanel isUtilityPanelOpen={!!activeUtilityPanel} onClose={closeUtilityPanel} />
@@ -1927,6 +1980,17 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
           {/* Tile rail — document switch (CV ⇄ Cover Letter) · Analysis · Design ·
               Template · JSON. The active panel tile becomes a close button, and
               tiles that do not apply to the open document grey out in place. */}
+          <input
+            ref={importProfileInputRef}
+            type="file"
+            accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,image/png,image/jpeg,image/jpg"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleImportProfileCvFile(file);
+            }}
+          />
+
           <UtilityPanelRail
             activePanel={activeUtilityPanel}
             activeDocument={isCoverLetterDoc ? 'cover-letter' : 'cv'}
@@ -1935,6 +1999,9 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
             hasCoverLetter={hasCoverLetter}
             disabledPanels={isCoverLetterDoc ? COVER_LETTER_DISABLED_PANELS : undefined}
             isOnboarding={isOnboarding}
+            canImportProfileCv={state.cvType === 'master' && !isCoverLetterDoc}
+            isImportingProfileCv={isImportingProfileCv}
+            onImportProfileCv={() => importProfileInputRef.current?.click()}
           />
 
         </div>

@@ -90,20 +90,21 @@ ok('placement is clamped to the viewport on every side');
 // ---------------------------------------------------------------------------
 // 2. The tour covers what it promised to cover
 // ---------------------------------------------------------------------------
-assert.equal(EDITOR_TOUR_STEPS.length, 5, 'five steps, matching the "n of 5" the card prints');
+assert.ok(EDITOR_TOUR_STEPS.length >= 8, 'includes welcome, sections, add-entry, add-section, panels, analysis, page-controls, and selection');
 assert.equal(EDITOR_TOUR_STEPS[0].target, null, 'step one has no anchor');
 for (const step of EDITOR_TOUR_STEPS.slice(1)) {
   assert.ok(step.target, `step "${step.id}" must anchor to something`);
   assert.ok(step.title.length > 4 && step.body.length > 40, `step "${step.id}" needs real copy`);
 }
-ok('five anchored steps, each with a title and body copy');
+ok('anchored tour steps, each with a title and body copy');
 
 const targets = EDITOR_TOUR_STEPS.map((s) => s.target).join(' ');
 assert.ok(targets.includes('[data-cv-zoom-layer]'), 'points at the CV sheet (click a section)');
 assert.ok(targets.includes('[data-editor-panel-rail]'), 'points at the five right-hand panels');
+assert.ok(targets.includes('[data-utility-panel-container]'), 'points at the live Analysis sidebar container');
 assert.ok(targets.includes('[data-canvas-page-controls]'), 'points at the bottom controls');
 assert.ok(targets.includes('[data-canvas-toolrail]'), 'points at the section toolbar');
-ok('the tour anchors to the canvas, the panels, the page controls and the section toolbar');
+ok('the tour anchors to the canvas, the panels, the analysis sidebar, the page controls and the section toolbar');
 
 const allCopy = EDITOR_TOUR_STEPS.map((s) => `${s.title} ${s.body}`).join(' ').toLowerCase();
 for (const phrase of ['analysis', 'add section', 'design', 'template', 'json']) {

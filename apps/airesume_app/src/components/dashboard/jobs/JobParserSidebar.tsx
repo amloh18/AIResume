@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, Sparkles, FileText, Loader2, CheckCircle, AlertCircle, ScanLine, 
@@ -93,6 +94,11 @@ const JobParserSidebar: React.FC<JobParserSidebarProps> = ({
   const [isPasteAreaCollapsed, setIsPasteAreaCollapsed] = useState(false);
   const [recentJobs, setRecentJobs] = useState<any[]>([]);
   const [recentLoading, setRecentLoading] = useState(false);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setPortalTarget(document.body);
+  }, []);
 
   const fetchRecentJobs = async () => {
     if (!user?.id) return;
@@ -354,7 +360,7 @@ const JobParserSidebar: React.FC<JobParserSidebarProps> = ({
     setEditedTags(editedTags.filter(t => t !== tagToRemove));
   };
 
-  return (
+  const content = (
     <AnimatePresence>
       {isOpen && (
         <>
@@ -364,16 +370,16 @@ const JobParserSidebar: React.FC<JobParserSidebarProps> = ({
             animate={{ opacity: 0.5 }}
             exit={{ opacity: 0 }}
             onClick={handleClose}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9998] transition-opacity duration-300"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[99998] transition-opacity duration-300"
           />
 
-          {/* Sidebar Panel */}
+          {/* Sidebar Panel — equal 12px padding on top, right, bottom (and left on narrow viewports) */}
           <motion.div
             initial={{ x: 'calc(100% + 12px)' }}
             animate={{ x: 0 }}
             exit={{ x: 'calc(100% + 12px)' }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className="fixed top-3 right-3 bottom-3 w-full max-w-[560px] bg-white dark:bg-[#141810] shadow-2xl flex flex-col z-[9999] rounded-2xl overflow-hidden"
+            className="fixed top-3 right-3 bottom-3 left-3 sm:left-auto sm:w-full max-w-[560px] bg-white dark:bg-[#141810] shadow-2xl flex flex-col z-[99999] rounded-2xl overflow-hidden border border-gray-200/80 dark:border-white/10"
           >
             {/* Header */}
             <div className="p-6 border-b border-gray-150 dark:border-white/5 flex flex-col relative shrink-0">
@@ -1009,6 +1015,8 @@ const JobParserSidebar: React.FC<JobParserSidebarProps> = ({
       )}
     </AnimatePresence>
   );
+
+  return portalTarget ? createPortal(content, portalTarget) : null;
 };
 
 export default JobParserSidebar;

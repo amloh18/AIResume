@@ -284,9 +284,9 @@ export default function FiltersBar({
         />
 
         {/* ================================================================= */}
-        {/* HERO ROW: Title + Auto-Apply Pill                                 */}
+        {/* HERO ROW: Title + Feed View Switcher (Recommended / All / Saved)  */}
         {/* ================================================================= */}
-        <div className="relative z-10 flex items-start justify-between gap-3 min-w-0">
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
           <div className="min-w-0">
             <h2 className="text-lg sm:text-2xl font-bold text-white leading-tight">
               Find your next{' '}
@@ -297,66 +297,96 @@ export default function FiltersBar({
             </p>
           </div>
 
-          {/* Auto-Apply Pill */}
-          <div
-            className={`shrink-0 h-9 sm:h-10 px-1 rounded-xl border flex items-center gap-1 text-[11px] sm:text-xs font-bold transition-all shadow-2xs ${
-              autoApplyQuota.enabled
-                ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-300 dark:border-emerald-600/50'
-                : 'bg-[var(--bg-tertiary)] dark:bg-white/5 backdrop-blur-sm text-gray-600 dark:text-gray-300 border-[var(--border-primary)]'
-            }`}
-          >            <button
+          {/* Segment Navigation Switcher — swapped into Hero top-right */}
+          <div className="flex items-center max-w-full overflow-x-auto scrollbar-hide bg-white/5 backdrop-blur-sm p-1 rounded-xl border border-white/10 shrink-0 h-9 sm:h-10 shadow-2xs w-full sm:w-auto">
+            <button
               type="button"
-              onClick={handleAutoApplyClick}
-              className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 hover:opacity-80 transition-opacity cursor-pointer"
-              title={
-                autoApplyQuota.enabled
-                  ? `Auto-Apply Active (${autoApplyQuota.used}/${autoApplyQuota.limit}). A slot is used when the tailored CV / cover letter is generated, whether or not the form is submitted. Click to pause.`
-                  : `Auto-Apply Paused (${autoApplyQuota.used}/${autoApplyQuota.limit}). A slot is used when the tailored CV / cover letter is generated. Click to activate.`
+              onClick={() =>
+                onChange({
+                  savedOnly: false,
+                  sortBy: 'matchScore',
+                  sortOrder: 'desc',
+                  matchScoreMin: undefined,
+                  unpersonalized: false,
+                  portalSource: undefined,
+                })
               }
+              className={`h-full px-3 rounded-[8px] text-xs transition-all duration-150 ease-out flex items-center gap-1.5 flex-1 sm:flex-none justify-center cursor-pointer ${
+                currentView === 'recommended'
+                  ? 'bg-[#013f2e] dark:bg-lime-500 text-white dark:text-black shadow-md font-bold'
+                  : 'text-white/70 hover:text-white font-medium'
+              }`}
             >
-              <Zap
-                className={`w-4 h-4 transition-transform ${
-                  autoApplyQuota.enabled
-                    ? 'fill-emerald-600 text-emerald-600 dark:fill-lime-400 dark:text-lime-400'
-                    : 'text-gray-400 dark:text-gray-500 stroke-[1.75]'
-                }`}
-              />
-              <span className="font-extrabold tracking-tight">Auto-Apply</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-md text-[11px] font-black tracking-tight ${
-                  autoApplyQuota.remaining !== null && autoApplyQuota.remaining <= 0
-                    ? 'bg-red-500/20 text-red-700 dark:bg-red-400/20 dark:text-red-300'
-                    : autoApplyQuota.enabled
-                      ? 'bg-emerald-200/70 dark:bg-emerald-400/20 text-emerald-950 dark:text-lime-300'
-                      : 'bg-gray-200/70 dark:bg-white/10 text-gray-700 dark:text-gray-300'
-                }`
+              <Target className={`w-3.5 h-3.5 ${currentView === 'recommended' ? 'text-white dark:text-black' : 'text-[#36D39B]'}`} />
+              <span>Recommended</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  savedOnly: false,
+                  sortBy: 'matchScore',
+                  sortOrder: 'desc',
+                  matchScoreMin: 0,
+                  unpersonalized: true,
+                  portalSource: undefined,
+                })
               }
-              >
-                {autoApplyQuota.used}/{autoApplyQuota.limit === Infinity ? '∞' : autoApplyQuota.limit}
-              </span>
-              {resetCountdown && autoApplyQuota.limit !== Infinity && (
-                <span
-                  className="hidden lg:inline text-[10px] font-bold text-white/50 dark:text-lime-200/50 whitespace-nowrap"
-                  title={`Quota ${resetCountdown.toLowerCase()}`}
-                >
-                  · {resetCountdown}
+              className={`h-full px-3 rounded-[8px] text-xs transition-all duration-150 ease-out flex items-center gap-1.5 flex-1 sm:flex-none justify-center cursor-pointer ${
+                currentView === 'all'
+                  ? 'bg-[#013f2e] dark:bg-lime-500 text-white dark:text-black shadow-md font-bold'
+                  : 'text-white/70 hover:text-white font-medium'
+              }`}
+            >
+              <Globe className={`w-3.5 h-3.5 ${currentView === 'all' ? 'text-white dark:text-black' : 'text-sky-500'}`} />
+              <span>All</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSelectSavedView}
+              className={`h-full px-3 rounded-[8px] text-xs transition-all duration-150 ease-out flex items-center gap-1.5 flex-1 sm:flex-none justify-center cursor-pointer ${
+                currentView === 'saved'
+                  ? 'bg-[#013f2e] dark:bg-lime-500 text-white dark:text-black shadow-md font-bold'
+                  : 'text-white/70 hover:text-white font-medium'
+              }`}
+            >
+              <Bookmark className={`w-3.5 h-3.5 ${currentView === 'saved' ? 'text-white dark:text-black' : 'text-amber-500'}`} />
+              <span>Saved</span>
+              {savedCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-300 font-black">
+                  {savedCount}
                 </span>
               )}
             </button>
 
-            <span className="h-4 w-px bg-gray-200 dark:bg-white/10" />
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenSettings?.();
-              }}
-              className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer"
-              title="Job Search & Auto-Apply Settings"
-            >
-              <Settings className="w-3.5 h-3.5" />
-            </button>
+            {connectedPortals.map((conn) => {
+              const active = filters.portalSource === conn.source;
+              return (
+                <button
+                  key={conn.source}
+                  type="button"
+                  onClick={() => handleSelectPortal(conn.source)}
+                  title={`Jobs from your connected ${conn.name} account`}
+                  className={`h-full px-3 rounded-[8px] text-xs transition-all duration-150 ease-out flex items-center gap-1.5 flex-1 sm:flex-none justify-center cursor-pointer ${
+                    active
+                      ? 'bg-[#013f2e] dark:bg-lime-500 text-white dark:text-black shadow-md font-bold'
+                      : 'text-white/70 hover:text-white font-medium'
+                  }`}
+                >
+                  <span
+                    className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center text-[9px] font-black shrink-0 ${
+                      active ? 'bg-white/20 dark:bg-black/15' : 'bg-white/10'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {conn.name.charAt(0)}
+                  </span>
+                  <span className="hidden sm:inline">{conn.name}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -405,105 +435,68 @@ export default function FiltersBar({
         {/* chips; kept above the hero (z-10) to keep the order monotonic.     */}
         {/* ================================================================= */}
         <div className="relative z-20 space-y-2 sm:space-y-0 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 text-xs">
-          {/* Row 2a: Segment Navigation Switcher — full width on mobile */}
-          <div className="flex items-center max-w-full overflow-x-auto scrollbar-hide bg-white/5 backdrop-blur-sm p-1 rounded-xl border border-white/10 shrink-0 h-9 shadow-2xs w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() =>
-                onChange({
-                  savedOnly: false,
-                  sortBy: 'matchScore',
-                  sortOrder: 'desc',
-                  matchScoreMin: undefined,
-                  unpersonalized: false,
-                  portalSource: undefined,
-                })
-              }
-              className={`h-full px-3 rounded-[8px] text-xs transition-all duration-150 ease-out flex items-center gap-1.5 flex-1 sm:flex-none justify-center ${
-                currentView === 'recommended'
-                  ? 'bg-[#013f2e] dark:bg-lime-500 text-white dark:text-black shadow-md font-bold'
-                  : 'text-white/70 hover:text-white font-medium'
+          {/* Row 2a: Auto-Apply Bar — swapped into bottom-left slot */}
+          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+            <div
+              className={`shrink-0 h-9 px-1 rounded-xl border flex items-center gap-1 text-[11px] sm:text-xs font-bold transition-all shadow-2xs w-full sm:w-auto justify-between sm:justify-start ${
+                autoApplyQuota.enabled
+                  ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-300 dark:border-emerald-600/50'
+                  : 'bg-[var(--bg-tertiary)] dark:bg-white/5 backdrop-blur-sm text-gray-600 dark:text-gray-300 border-[var(--border-primary)]'
               }`}
             >
-              <Target className={`w-3.5 h-3.5 ${currentView === 'recommended' ? 'text-white dark:text-black' : 'text-[#36D39B]'}`} />
-              <span className="hidden sm:inline">Recommended</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onChange({
-                  savedOnly: false,
-                  sortBy: 'matchScore',
-                  sortOrder: 'desc',
-                  matchScoreMin: 0,
-                  unpersonalized: true,
-                  portalSource: undefined,
-                })
-              }
-              className={`h-full px-3 rounded-[8px] text-xs transition-all duration-150 ease-out flex items-center gap-1.5 flex-1 sm:flex-none justify-center ${
-                currentView === 'all'
-                  ? 'bg-[#013f2e] dark:bg-lime-500 text-white dark:text-black shadow-md font-bold'
-                  : 'text-white/70 hover:text-white font-medium'
-              }`}
-            >
-              <Globe className={`w-3.5 h-3.5 ${currentView === 'all' ? 'text-white dark:text-black' : 'text-sky-500'}`} />
-              <span className="hidden sm:inline">All</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSelectSavedView}
-              className={`h-full px-3 rounded-[8px] text-xs transition-all duration-150 ease-out flex items-center gap-1.5 flex-1 sm:flex-none justify-center ${
-                currentView === 'saved'
-                  ? 'bg-[#013f2e] dark:bg-lime-500 text-white dark:text-black shadow-md font-bold'
-                  : 'text-white/70 hover:text-white font-medium'
-              }`}
-            >
-              <Bookmark className={`w-3.5 h-3.5 ${currentView === 'saved' ? 'text-white dark:text-black' : 'text-amber-500'}`} />
-              <span className="hidden sm:inline">Saved</span>
-              {savedCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-500/20 text-amber-300 font-black">
-                  {savedCount}
-                </span>
-              )}
-            </button>
-
-            {/*
-              Connected-portal tabs (Naukri / Indeed / LinkedIn).
-
-              Rendered ONLY for sources whose connection state is `connected`.
-              They sit in the same segment switcher as Recommended / All / Saved
-              because that is where the user looks for "which feed am I seeing",
-              and selecting one is simply the All feed scoped to that portal's
-              ATS/source (`atsTypes=[provider]`).
-            */}
-            {connectedPortals.map((conn) => {
-              const active = filters.portalSource === conn.source;
-              return (
-                <button
-                  key={conn.source}
-                  type="button"
-                  onClick={() => handleSelectPortal(conn.source)}
-                  title={`Jobs from your connected ${conn.name} account`}
-                  className={`h-full px-3 rounded-[8px] text-xs transition-all duration-150 ease-out flex items-center gap-1.5 flex-1 sm:flex-none justify-center ${
-                    active
-                      ? 'bg-[#013f2e] dark:bg-lime-500 text-white dark:text-black shadow-md font-bold'
-                      : 'text-white/70 hover:text-white font-medium'
+              <button
+                type="button"
+                onClick={handleAutoApplyClick}
+                className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 hover:opacity-80 transition-opacity cursor-pointer"
+                title={
+                  autoApplyQuota.enabled
+                    ? `Auto-Apply Active (${autoApplyQuota.used}/${autoApplyQuota.limit}). A slot is used when the tailored CV / cover letter is generated, whether or not the form is submitted. Click to pause.`
+                    : `Auto-Apply Paused (${autoApplyQuota.used}/${autoApplyQuota.limit}). A slot is used when the tailored CV / cover letter is generated. Click to activate.`
+                }
+              >
+                <Zap
+                  className={`w-4 h-4 transition-transform ${
+                    autoApplyQuota.enabled
+                      ? 'fill-emerald-600 text-emerald-600 dark:fill-lime-400 dark:text-lime-400'
+                      : 'text-gray-400 dark:text-gray-500 stroke-[1.75]'
+                  }`}
+                />
+                <span className="font-extrabold tracking-tight">Auto-Apply</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-black tracking-tight ${
+                    autoApplyQuota.remaining !== null && autoApplyQuota.remaining <= 0
+                      ? 'bg-red-500/20 text-red-700 dark:bg-red-400/20 dark:text-red-300'
+                      : autoApplyQuota.enabled
+                        ? 'bg-emerald-200/70 dark:bg-emerald-400/20 text-emerald-950 dark:text-lime-300'
+                        : 'bg-gray-200/70 dark:bg-white/10 text-gray-700 dark:text-gray-300'
                   }`}
                 >
+                  {autoApplyQuota.used}/{autoApplyQuota.limit === Infinity ? '∞' : autoApplyQuota.limit}
+                </span>
+                {resetCountdown && autoApplyQuota.limit !== Infinity && (
                   <span
-                    className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center text-[9px] font-black shrink-0 ${
-                      active ? 'bg-white/20 dark:bg-black/15' : 'bg-white/10'
-                    }`}
-                    aria-hidden="true"
+                    className="hidden lg:inline text-[10px] font-bold text-white/50 dark:text-lime-200/50 whitespace-nowrap"
+                    title={`Quota ${resetCountdown.toLowerCase()}`}
                   >
-                    {conn.name.charAt(0)}
+                    · {resetCountdown}
                   </span>
-                  <span className="hidden sm:inline">{conn.name}</span>
-                </button>
-              );
-            })}
+                )}
+              </button>
+
+              <span className="h-4 w-px bg-gray-200 dark:bg-white/10" />
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenSettings?.();
+                }}
+                className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer"
+                title="Job Search & Auto-Apply Settings"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {/*

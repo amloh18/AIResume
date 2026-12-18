@@ -29,6 +29,7 @@ import JobParserSidebar from '@/components/dashboard/jobs/JobParserSidebar';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
 import type { JobCardTrackerInfo } from '@/components/jobs/JobCard';
 import { useEntitlements } from '@/lib/hooks/useEntitlements';
+import { extractJobRealSkills } from '@/lib/jobs/roleSkillsMap';
 
 export interface TopMatchJob {
   _id: string;
@@ -426,7 +427,15 @@ export default function TopJobMatchesSection() {
           experienceYears: j.experienceYears,
           postedAgo: j.postedDate ? timeAgo(j.postedDate) : 'Recently',
           matchScore: j.matchScore || 50,
-          skills: (j.keywords && j.keywords.length > 0 ? j.keywords : ['Software', 'Tech']).slice(0, 3),
+          skills: extractJobRealSkills(
+            {
+              keywords: j.keywords,
+              skills: (j as any).skills,
+              title: j.title,
+              description: j.description,
+            },
+            3
+          ),
           companyLogo: j.companyLogo,
           applyUrl: j.applyUrl || '',
           source: j.source || 'Aggregator',
@@ -578,7 +587,7 @@ export default function TopJobMatchesSection() {
     setApplyingJobId(jobId);
 
     // Start progress — saving stage
-    applyProgress.startApplyProgress(targetJob.title, targetJob.company, jobId);
+    applyProgress.startApplyProgress(targetJob.title, targetJob.company, jobId, targetJob.applyUrl);
 
     try {
       // Tailoring CV stage
@@ -845,15 +854,29 @@ export default function TopJobMatchesSection() {
     let successfulCount = 0;
     let stoppedEarly = false;
 
+    for (const queuedMatch of unappliedList) {
+      const qJob = queuedMatch.rawJob || queuedMatch;
+      const qJobId = String(queuedMatch._id || qJob.id || qJob._id || '');
+      if (qJobId) {
+        applyProgress.startApplyProgress(
+          queuedMatch.title,
+          queuedMatch.company,
+          qJobId,
+          queuedMatch.applyUrl
+        );
+      }
+    }
+
     toast({
       title: 'Applying to Matches',
-      description: `Starting auto-applications for ${unappliedList.length} top job matches…`,
+      description: `I'm queueing ${unappliedList.length} applications — watch progress in the bottom-right tray.`,
     });
 
     for (let i = 0; i < unappliedList.length; i++) {
       const matchJob = unappliedList[i];
       const targetJob = matchJob.rawJob || matchJob;
       const jobId = matchJob._id || targetJob.id || targetJob._id;
+      applyProgress.updateToTailoringCV(matchJob.title, matchJob.company, jobId);
 
       // Check remaining quota before each submission
       const currentQuota = getAutoApplyUsage();
@@ -910,9 +933,18 @@ export default function TopJobMatchesSection() {
           successfulCount++;
           setAppliedIds((prev) => new Set(prev).add(jobId));
           queryClient.invalidateQueries({ queryKey: ['entitlements'] });
+          invalidateApplicationProgress(queryClient);
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('jobUpdated', { detail: { jobId } }));
           }
+        } else {
+          applyProgress.completeApply(
+            matchJob.title,
+            matchJob.company,
+            false,
+            resData.message || resData.error || 'Could not queue this job.',
+            jobId
+          );
         }
       } catch (err) {
         console.warn(`Apply All failed for ${matchJob.title}:`, err);

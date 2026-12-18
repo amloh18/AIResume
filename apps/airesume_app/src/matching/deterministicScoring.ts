@@ -16,6 +16,12 @@ import { resolveRoleFamily, ROLE_TAXONOMY } from '@/lib/taxonomy/roleTaxonomy';
 import { normalizeScoringProfile, ScoringProfile } from './scoringProfile';
 import { computeFreshnessScore } from './freshness';
 import { checkSemanticMatch } from '@/lib/services/semantic-matcher-service';
+import {
+  cleanSkillList,
+  stripWorkplaceFromRole,
+  resolveRecommendedSkillsForTargets,
+  type TargetRoleSkillsResolution,
+} from '@/lib/jobs/roleSkillsMap';
 
 // ── Configurable Weights (Fit Dimensions) ──────────────────────────────────
 // Acceptance criterion INV10: sum of weights MUST strictly equal 1.0.
@@ -155,7 +161,8 @@ const MIN_EVIDENCE_WEIGHT = 0.75;
 
 export function scoreJobForCandidate(
   job: any,
-  rawProfile: CandidateMatchingProfile | any
+  rawProfile: CandidateMatchingProfile | any,
+  roleSkillsHint?: TargetRoleSkillsResolution | null
 ): MatchScoreResult {
   // SB-26: Always normalize profile so cold and warm cache shapes score identically
   const profile: ScoringProfile = normalizeScoringProfile(rawProfile);
@@ -197,7 +204,8 @@ export function scoreJobForCandidate(
   // Check 1: Exact or direct target title match
   let exactTitleMatched = false;
   for (const targetRole of profile.targetRoles) {
-    const normTarget = targetRole.trim().toLowerCase();
+    const normTarget = (stripWorkplaceFromRole(targetRole) || targetRole).trim().toLowerCase();
+    if (!normTarget) continue;
     if (jobTitleNorm === normTarget) {
       roleScore = 35;
       reasons.push(`Direct target role match: "${job.title}"`);
@@ -236,7 +244,8 @@ export function scoreJobForCandidate(
     let bestTokenScore = 0;
 
     for (const targetRole of profile.targetRoles) {
-      const targetTokens = tokenize(targetRole);
+      const cleanedTarget = stripWorkplaceFromRole(targetRole) || targetRole;
+      const targetTokens = tokenize(cleanedTarget);
       if (targetTokens.length === 0 || jobTokens.length === 0) continue;
 
       const common = targetTokens.filter((t) => jobTokens.includes(t));
@@ -253,64 +262,106 @@ export function scoreJobForCandidate(
     roleScore = bestTokenScore;
   }
 
-  // ── 2. Skills Coverage (25% max) ──────────────────────────────────────────
-  /*
-   * The job's requirements are read from EVERYWHERE the posting states them, not
-   * just from the `keywords[]` array.
-   *
-   * That array is optional: direct-ATS adapters fill it, aggregator payloads
-   * usually do not, and even when it exists it is a scraper's guess (10–30
-   * strings, often including benefits and company blurb). Scoring coverage as
-   * `matched / keywords.length` therefore punished jobs for having thin metadata
-   * rather than for being a worse fit — the same role could score 87% with a
-   * keyword list and 50% without one, which is exactly the “the number looks made
-   * up” symptom. The evidence is now:
-   *
-   *   declared  the posting's own skill list, if it has one
-   *   mentioned candidate skills that appear verbatim in the title or body
-   *
-   * and coverage is matched / evidence, with a 4-skill floor when the posting
-   * declares no list and only mentions a couple of things (otherwise one “React”
-   * in a paragraph would read as full coverage).
-   */
-  let skillsScore = 0;
-  const rawJobSkills: string[] = Array.isArray(job.skills)
-    ? job.skills
-    : typeof job.skills === 'string'
-      ? [job.skills]
-      : [];
+  // Check 4: Skill-backed target role alignment (e.g. Data Analyst -> Python, Power BI, SQL)
+  const resolvedRoleSkills =
+    roleSkillsHint !== undefined
+      ? roleSkillsHint
+      : resolveRecommendedSkillsForTargets(profile.targetRoles, profile.roleFamilies);
 
+  const rawJobSkills: string[] = cleanSkillList(
+    Array.isArray(job.skills)
+      ? job.skills
+      : typeof job.skills === 'string'
+        ? [job.skills]
+        : []
+  );
+
+  const declared = Array.from(
+    new Set(
+      rawJobSkills
+        .map((s) => skillTokens(s).join(' '))
+        .filter((s) => s.length > 0)
+    )
+  );
+  const jobTextTokens = skillTokens(
+    `${job.title || job.normalizedTitle || ''} ${plainTextForScan(job.description).slice(0, MAX_SKILL_SCAN_CHARS)}`
+  );
+
+  if (resolvedRoleSkills && roleScore < 24 && (declared.length > 0 || jobTextTokens.length > 0)) {
+    const matchedDirect: string[] = [];
+    for (const s of resolvedRoleSkills.directSkills) {
+      const sNorm = skillTokens(s).join(' ');
+      if (!sNorm) continue;
+      if (declared.includes(sNorm) || containsSequence(jobTextTokens, sNorm.split(' '))) {
+        matchedDirect.push(s);
+      }
+    }
+    const matchedRelated: string[] = [];
+    for (const s of resolvedRoleSkills.relatedSkills) {
+      const sNorm = skillTokens(s).join(' ');
+      if (!sNorm) continue;
+      if (declared.includes(sNorm) || containsSequence(jobTextTokens, sNorm.split(' '))) {
+        matchedRelated.push(s);
+      }
+    }
+
+    let skillRolePoints = 0;
+    if (matchedDirect.length >= 3) {
+      skillRolePoints = 24;
+    } else if (matchedDirect.length === 2 || (matchedDirect.length === 1 && matchedRelated.length >= 2)) {
+      skillRolePoints = 19;
+    } else if (matchedDirect.length === 1 || matchedRelated.length >= 3) {
+      skillRolePoints = 12;
+    }
+
+    if (skillRolePoints > roleScore) {
+      roleScore = skillRolePoints;
+      const preview = [...matchedDirect, ...matchedRelated].slice(0, 3).join(', ');
+      if (preview) {
+        reasons.push(`Matches target role skills: ${preview}`);
+      }
+    }
+  }
+
+  // ── 2. Skills Coverage (25% max) ──────────────────────────────────────────
+  let skillsScore = 0;
+  const cleanedProfileSkills = cleanSkillList(profile.skills);
   const candidateSkillSets = Array.from(
     new Set(
-      profile.skills
+      (cleanedProfileSkills.length > 0
+        ? cleanedProfileSkills
+        : resolvedRoleSkills?.directSkills.slice(0, 8) || []
+      )
         .map((s) => skillTokens(s).join(' '))
         .filter((s) => s.length > 0)
     )
   );
 
-  if (candidateSkillSets.length > 0) {
-    const declared = Array.from(
-      new Set(
-        rawJobSkills
-          .map((s) => skillTokens(s).join(' '))
-          .filter((s) => s.length > 0)
-      )
-    );
+  // Merge direct target-role skills into the matching pool when the candidate CV lists fewer than 4 skills
+  const effectiveCandidateSkills =
+    candidateSkillSets.length < 4 && resolvedRoleSkills?.directSkills.length
+      ? Array.from(
+          new Set([
+            ...candidateSkillSets,
+            ...resolvedRoleSkills.directSkills
+              .slice(0, 8)
+              .map((s) => skillTokens(s).join(' '))
+              .filter((s) => s.length > 0),
+          ])
+        )
+      : candidateSkillSets;
 
-    const jobTextTokens = skillTokens(
-      `${job.title || job.normalizedTitle || ''} ${plainTextForScan(job.description).slice(0, MAX_SKILL_SCAN_CHARS)}`
-    );
-
+  if (effectiveCandidateSkills.length > 0) {
     const evidence = new Set<string>(declared);
-    for (const skill of candidateSkillSets) {
+    for (const skill of effectiveCandidateSkills) {
       if (containsSequence(jobTextTokens, skill.split(' '))) evidence.add(skill);
     }
 
     const matched = Array.from(evidence).filter((skill) => {
-      if (candidateSkillSets.includes(skill)) return true;
+      if (effectiveCandidateSkills.includes(skill)) return true;
       // Synonym bridge for the remaining declared requirements (e.g. "ReactJS"
       // in the posting vs "React" in the CV).
-      return candidateSkillSets.some((candidate) => checkSemanticMatch(candidate, skill).matched);
+      return effectiveCandidateSkills.some((candidate) => checkSemanticMatch(candidate, skill).matched);
     });
 
     const denominator = declared.length > 0 ? evidence.size : Math.max(evidence.size, 4);

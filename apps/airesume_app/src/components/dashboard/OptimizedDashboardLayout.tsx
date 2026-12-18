@@ -60,13 +60,13 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
         {/* Main Content - Always render shell to prevent CLS */}
         {/* Removed padding-left hacks since the sticky sidebar naturally pushes this flex-1 container */}
         <div className="flex flex-col flex-1 layout-stable relative z-0 transition-all duration-300 min-w-0">
-          {/* Global Header */}
-          <header className="w-full h-14 bg-white dark:bg-[#141810] flex items-center justify-between px-6 z-[60] sticky top-0 flex-shrink-0">
-            {/* Left: Mobile hamburger menu toggle */}
-            <div className="flex items-center w-[20%] sm:w-[25%] lg:hidden">
+          {/* Global Header — balanced 3-column grid keeps search centered over page content */}
+          <header className="w-full h-14 bg-white dark:bg-[#141810] grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-6 z-[60] sticky top-0 flex-shrink-0">
+            {/* Left: Mobile hamburger menu toggle (empty 1fr balancer on lg+) */}
+            <div className="flex items-center justify-self-start">
               <button
                 onClick={toggleSidebar}
-                className="p-1.5 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                className="lg:hidden p-1.5 rounded-lg bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
                 aria-label="Toggle menu"
               >
                 <svg className="w-4 h-4 text-gray-700 dark:text-gray-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -75,16 +75,13 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
               </button>
             </div>
 
-            {/* Desktop Left Spacer */}
-            <div className="hidden lg:block lg:w-[20%]" />
-
             {/* Center: Search Bar */}
-            <div className="flex justify-center flex-1 min-w-0 px-2">
+            <div className="flex justify-center justify-self-center min-w-0">
               <GlobalSearchBar />
             </div>
 
             {/* Right: Applied Jobs + Notifications */}
-            <div className="flex items-center justify-end gap-2 sm:gap-3 flex-shrink-0">
+            <div className="flex items-center justify-end justify-self-end gap-2 sm:gap-3 flex-shrink-0">
               <RecentAppliedJobsHeader />
               <NotificationCenter />
             </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { X, ChevronLeft, ChevronRight, Check } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Check, Upload, Loader2 } from 'lucide-react';
 import DocumentTabs, { type EditorDocument } from './DocumentTabs';
 
 /**
@@ -45,6 +45,10 @@ interface UtilityPanelRailProps {
    * controls for one action, in two different corners of the screen.
    */
   isOnboarding?: boolean;
+  /** Profile (master) CV only: show Import CV Data tile in the rail. */
+  canImportProfileCv?: boolean;
+  isImportingProfileCv?: boolean;
+  onImportProfileCv?: () => void;
 }
 
 /**
@@ -479,6 +483,32 @@ const RAIL_STYLES = `
   100% { transform: scaleX(1); opacity: .9; }
 }
 
+/* ---------- Import CV Data tile preview ---------- */
+.up-import {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding-bottom: 10px;
+}
+.up-import-arrow {
+  color: #10b981;
+  animation: up-import-bob 2.2s ease-in-out infinite;
+}
+.up-import-tray {
+  width: 24px;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-secondary) 45%, transparent);
+}
+@keyframes up-import-bob {
+  0%, 100% { transform: translateY(1px); opacity: .85; }
+  50% { transform: translateY(-2px); opacity: 1; }
+}
+
 /* ---------- Design: document with cycling accent ---------- */
 .up-doc {
   position: absolute;
@@ -761,7 +791,7 @@ const RAIL_STYLES = `
 @media (prefers-reduced-motion: reduce) {
   .up-tile, .up-pv, .up-doc-hd, .up-doc-ln,
   .up-doc-chips i, .up-tpl span, .up-json i, .up-caret,
-  .up-ai-dots b,
+  .up-ai-dots b, .up-import-arrow,
   .up-tile[aria-selected="true"]::after, .up-close {
     animation: none !important;
   }
@@ -777,6 +807,9 @@ export const UtilityPanelRail: React.FC<UtilityPanelRailProps> = ({
   hasCoverLetter = false,
   disabledPanels = EMPTY_DISABLED,
   isOnboarding = false,
+  canImportProfileCv = false,
+  isImportingProfileCv = false,
+  onImportProfileCv,
 }) => {
   const handleClick = (panel: UtilityPanelId) => {
     if (activePanel === panel) {
@@ -829,6 +862,7 @@ export const UtilityPanelRail: React.FC<UtilityPanelRailProps> = ({
             key={tab.id}
             type="button"
             role="tab"
+            data-panel-id={tab.id}
             aria-selected={isActive}
             disabled={isDisabled}
             aria-disabled={isDisabled || undefined}
@@ -872,6 +906,31 @@ export const UtilityPanelRail: React.FC<UtilityPanelRailProps> = ({
           </button>
         );
       })}
+
+      {canImportProfileCv && onImportProfileCv && (
+        <button
+          type="button"
+          onClick={onImportProfileCv}
+          disabled={isImportingProfileCv}
+          data-import-profile-cv-tile=""
+          title="Import CV data from PDF, DOCX, or Image"
+          aria-label="Import CV data into Profile CV"
+          style={{ animationDelay: `${TILES.length * 80 + 120}ms` }}
+          className="up-tile group relative shrink-0 w-[4.5rem] h-[4.5rem] rounded-2xl overflow-visible border bg-[#f3f2ee] dark:bg-[#1a1a1a] border-emerald-500/40 text-[var(--text-secondary)] hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-500/70 disabled:opacity-60 disabled:cursor-wait"
+        >
+          <span className="up-pv">
+            <span className="up-import" aria-hidden="true">
+              {isImportingProfileCv ? (
+                <Loader2 className="w-4 h-4 text-emerald-500 animate-spin" />
+              ) : (
+                <Upload className="w-4 h-4 up-import-arrow" />
+              )}
+              <span className="up-import-tray" />
+            </span>
+          </span>
+          <span className="up-label">{isImportingProfileCv ? 'Importing' : 'Import'}</span>
+        </button>
+      )}
 
       </div>
 

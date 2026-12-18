@@ -94,7 +94,11 @@ export async function GET(request: NextRequest) {
     if (requestedIds.length > 0) {
       query._id = { $in: requestedIds.map((id) => new mongoose.Types.ObjectId(id)) };
     } else if (activeOnly) {
-      query.internalStatus = { $in: IN_FLIGHT_STATUSES };
+      const recentDoneCutoff = new Date(Date.now() - 90_000);
+      query.$or = [
+        { internalStatus: { $in: IN_FLIGHT_STATUSES } },
+        { currentStage: 'applied', updatedAt: { $gte: recentDoneCutoff } },
+      ];
     }
 
     const applications = await JobApplication.find(query)
@@ -103,6 +107,8 @@ export async function GET(request: NextRequest) {
         jobId: 1,
         jobTitle: 1,
         company: 1,
+        jobUrl: 1,
+        applyUrl: 1,
         status: 1,
         currentStage: 1,
         internalStatus: 1,
@@ -207,6 +213,9 @@ export async function GET(request: NextRequest) {
       const derived = deriveApplicationProgress({
         applicationId: appId,
         jobId: app.jobId ? String(app.jobId) : undefined,
+        jobTitle: app.jobTitle ? String(app.jobTitle) : undefined,
+        company: app.company ? String(app.company) : undefined,
+        jobUrl: app.jobUrl || app.applyUrl || app.artifacts?.applicationUrl || undefined,
         currentStage: app.currentStage,
         status: app.status,
         internalStatus: app.internalStatus,

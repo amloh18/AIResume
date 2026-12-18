@@ -188,8 +188,8 @@ export default function UnifiedAuthForm({
 
     return (
       <div key={field.name}>
-        <div className="flex flex-col gap-2">
-          <label htmlFor={field.name} className="text-small font-medium text-gray-700 dark:text-white/80 w-full flex-shrink-0">
+        <div className="flex flex-col">
+          <label htmlFor={field.name} className="sr-only">
             {field.label}
           </label>
           <div className="relative w-full flex items-center">
@@ -200,7 +200,7 @@ export default function UnifiedAuthForm({
             )}
             <input
               ref={isFirstField ? firstInputRef : undefined}
-              type={isPasswordField && !showPassword ? 'password' : 'text'}
+              type={isPasswordField ? (showPassword ? 'text' : 'password') : field.type}
               id={field.name}
               name={field.name}
               value={formData[field.name] || ''}
@@ -208,6 +208,7 @@ export default function UnifiedAuthForm({
               onBlur={() => field.onBlur?.(formData[field.name] || '')}
               placeholder={field.placeholder}
               autoComplete={field.autoComplete}
+              spellCheck={field.type === 'email' ? false : undefined}
               required={field.required}
               className={`w-full ${field.icon ? 'pl-11' : 'pl-4'} ${
                 isPasswordField ? 'pr-12' : 'pr-4'
@@ -221,7 +222,7 @@ export default function UnifiedAuthForm({
               <button
                 type="button"
                 onClick={() => togglePasswordVisibility(field.name)}
-                tabIndex={-1}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 className="absolute right-3 text-gray-400 hover:text-gray-600 dark:text-white/60 dark:hover:text-white transition-colors flex items-center justify-center w-8 h-full z-10"
               >
                 {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}

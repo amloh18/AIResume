@@ -32,6 +32,7 @@ export interface JobLiveStatus {
   success?: boolean;
   company?: string;
   jobTitle?: string;
+  jobUrl?: string;
   actions?: JobLiveStatusAction[];
   autoCloseSeconds?: number;
   autoClosePaused?: boolean;

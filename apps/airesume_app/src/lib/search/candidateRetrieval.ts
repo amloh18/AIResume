@@ -20,6 +20,7 @@ import { ObjectId } from 'mongodb';
 import { NormalizedQuery, normalizeQuery } from '@/lib/search/queryNormalizer';
 import { ROLE_TAXONOMY, resolveRoleFamily, getRelatedFamilies } from '@/lib/taxonomy/roleTaxonomy';
 import { COUNTRIES_LIST } from '@/lib/config/job-constants';
+import { extractJobRealSkills } from '@/lib/jobs/roleSkillsMap';
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -556,10 +557,18 @@ export function mapToCandidate(doc: any, tier: MatchTier): RetrievedCandidate {
   const applyUrl = doc.applyUrl || doc.source?.applicationUrl || doc.source?.sourceUrl || '';
 
   const postedDate = doc.postedDate || doc.postedAt || doc.createdAt;
-  const description = (doc.descriptionText || doc.description || '').slice(0, 800);
-  const keywords = Array.isArray(doc.keywords) && doc.keywords.length > 0
-    ? doc.keywords
-    : (Array.isArray(doc.skills) ? doc.skills : []);
+  const fullDescription = String(doc.descriptionText || doc.description || '');
+  const description = fullDescription.slice(0, 6000);
+  const keywords = extractJobRealSkills(
+    {
+      skills: doc.skills,
+      keywords: doc.keywords,
+      title: doc.title,
+      normalizedTitle: doc.normalizedTitle,
+      descriptionText: fullDescription,
+    },
+    8
+  );
 
   return {
     _id: doc._id.toString(),

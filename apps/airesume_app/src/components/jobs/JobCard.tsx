@@ -6,8 +6,8 @@ import type { JobListing } from '@/types/automation-schema';
 import CompanyLogo from '@/components/ui/CompanyLogo';
 import { timeAgo } from '@/lib/utils/format-utils';
 import { useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
-import { LiveProgressBar } from '@/components/applications/LiveProgressBar';
 import type { ApplicationProgress } from '@/lib/applications/live-progress';
+import { extractJobRealSkills } from '@/lib/jobs/roleSkillsMap';
 import { getCurrencySymbol, getJobCardColorClass } from '@/lib/config/job-constants';
 import { CHIP_INLINE, CHIP_TONES, metricTone, type ChipTone } from '@/components/ui/chip-styles';
 import {
@@ -205,13 +205,16 @@ const formatSalary = (job: JobListing): string => {
 };
 
 const extractSkills = (job: JobListing): string[] => {
-  if (job.keywords && job.keywords.length > 0) {
-    return job.keywords.slice(0, 4);
-  }
-  const skills: string[] = [];
-  if (job.remote) skills.push('Remote');
-  if (skills.length === 0) skills.push('Full Time', 'Product', 'Engineering');
-  return skills.slice(0, 4);
+  return extractJobRealSkills(
+    {
+      keywords: job.keywords,
+      skills: (job as any).skills,
+      title: job.title,
+      normalizedTitle: (job as any).normalizedTitle,
+      description: job.description,
+    },
+    4
+  );
 };
 
 const extractExperience = (job: JobListing): number | null => {
@@ -250,6 +253,20 @@ export function JobCard({
   const liveStatus = useJobLiveStatusStore((state) => (jobId ? state.statuses[jobId] : undefined));
   const { clearStatus } = useJobLiveStatusStore();
 
+  const isInFlight =
+    Boolean(applying) ||
+    Boolean(progress?.isActive && progress.state === 'running') ||
+    Boolean(
+      liveStatus &&
+        ['saving', 'tailoring_cv', 'tailoring_cover_letter', 'applying', 'queued', 'matching', 'tailoring', 'submitting'].includes(
+          liveStatus.step
+        )
+    );
+  const effectiveProgressPercent =
+    progressPercent ??
+    (progress?.isActive && typeof progress.percent === 'number' ? progress.percent : undefined);
+  const effectiveProgressLabel =
+    progressLabel || progress?.liveText || liveStatus?.description || liveStatus?.title;
   const skills = extractSkills(job);
   const expYears = extractExperience(job);
   const score = job.matchScore || 0;
@@ -385,41 +402,7 @@ export function JobCard({
           </div>
         </div>
 
-        {/* Live Status: the current step + a progress bar, from the server */}
-        {progress ? (
-          <div className="mt-auto pt-3 border-t border-black/8 dark:border-white/5">
-            <LiveProgressBar
-              progress={progress}
-              variant="compact"
-              jobUrl={(job as any).applyUrl || (job as any).jobUrl || (job as any).sourceUrl}
-            />
-          </div>
-        ) : liveStatus ? (
-          /*
-            The click has landed but the server row does not exist yet. Show an
-            indeterminate bar rather than a number: the previous card invented
-            10/35/60/85 with `setTimeout`, so the bar advanced on its own timer
-            and then sat at 100% while the worker was still running.
-          */
-          <div className="mt-auto pt-3 border-t border-black/8 dark:border-white/5">
-            <LiveProgressBar
-              progress={{
-                applicationId: jobId,
-                phase: 'queued',
-                phaseLabel: 'Starting',
-                liveText: liveStatus.description || liveStatus.title || 'Starting…',
-                percent: 0,
-                state: 'running',
-                substeps: [],
-                isActive: true,
-                updatedAt: new Date().toISOString(),
-              }}
-              variant="compact"
-              indeterminate
-            />
-          </div>
-        ) : (
-          <>
+        {/* Keep card layout uniform — live queue/pipeline progress renders in the persistent bottom-right agent drawer */}
             {/*
               Tracked jobs trade the skills-tag row for a pipeline strip.
               The card's footprint must not grow, so this is a swap rather than
@@ -451,7 +434,7 @@ export function JobCard({
                   </span>
                 )}
               </div>
-            ) : (
+            ) : skills.length > 0 ? (
               /* Skills tags */
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {skills.map((skill, idx) => (
@@ -463,7 +446,7 @@ export function JobCard({
                   </span>
                 ))}
               </div>
-            )}
+            ) : null}
 
             {/* Freshness timestamp */}
             <div className="text-[11px] text-gray-600 dark:text-gray-400 pt-0.5">
@@ -610,21 +593,21 @@ export function JobCard({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (applying) return;
+                      if (isInFlight) return;
                       onApply();
                     }}
-                    disabled={applying || applicationMode === 'find_only'}
-                    title={applying ? 'A task is already running for this job' : undefined}
+                    disabled={isInFlight || applicationMode === 'find_only'}
+                    title={isInFlight ? 'A task is already running for this job' : undefined}
                     className={`px-3 py-2.5 rounded-xl text-white dark:text-black text-xs font-bold transition-all shadow-sm flex justify-center items-center gap-1.5 ${
-                      applying || applicationMode === 'find_only'
+                      isInFlight || applicationMode === 'find_only'
                         ? 'bg-gray-400 dark:bg-gray-500 cursor-not-allowed'
                         : 'bg-[#013f2e] hover:bg-[#02523c] dark:bg-lime-500 dark:hover:bg-lime-400'
                     }`}
                   >
-                    {applying ? (
+                    {isInFlight ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>{progressPercent ? `${progressPercent}%` : 'Working…'}</span>
+                        <span>{effectiveProgressPercent ? `${effectiveProgressPercent}%` : 'Working…'}</span>
                       </>
                     ) : (
                       <>
@@ -665,20 +648,20 @@ export function JobCard({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (applying) return;
+                      if (isInFlight) return;
                       onApply();
                     }}
-                    disabled={applying || applicationMode === 'find_only'}
+                    disabled={isInFlight || applicationMode === 'find_only'}
                     className={`px-3 py-2.5 rounded-xl text-white dark:text-black text-xs font-bold transition-all shadow-sm flex justify-center items-center gap-1.5 ${
-                      applying || applicationMode === 'find_only'
+                      isInFlight || applicationMode === 'find_only'
                         ? 'bg-gray-400 dark:bg-gray-500 cursor-not-allowed'
                         : 'bg-[#013f2e] hover:bg-[#02523c] dark:bg-lime-500 dark:hover:bg-lime-400'
                     }`}
                   >
-                    {applying ? (
+                    {isInFlight ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>{progressPercent ? `${progressPercent}%` : 'Working…'}</span>
+                        <span>{effectiveProgressPercent ? `${effectiveProgressPercent}%` : 'Working…'}</span>
                       </>
                     ) : (
                       <>
@@ -697,20 +680,20 @@ export function JobCard({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (applying) return;
+                    if (isInFlight) return;
                     onApply();
                   }}
-                  disabled={applying || applicationMode === 'find_only'}
+                  disabled={isInFlight || applicationMode === 'find_only'}
                   className={`col-span-2 w-full px-4 py-2.5 rounded-xl text-white dark:text-black text-xs font-bold transition-all shadow-sm flex justify-center items-center gap-1.5 ${
-                    applying || applicationMode === 'find_only'
+                    isInFlight || applicationMode === 'find_only'
                       ? 'bg-gray-400 dark:bg-gray-500 cursor-not-allowed'
                       : 'bg-[#013f2e] hover:bg-[#02523c] dark:bg-lime-500 dark:hover:bg-lime-400'
                   }`}
                 >
-                  {applying ? (
+                  {isInFlight ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>{progressPercent ? `${progressPercent}%` : 'Working…'}</span>
+                      <span>{effectiveProgressPercent ? `${effectiveProgressPercent}%` : 'Working…'}</span>
                     </>
                   ) : (
                     <>
@@ -744,20 +727,20 @@ export function JobCard({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (applying) return;
+                      if (isInFlight) return;
                       onApply();
                     }}
-                    disabled={applying || applicationMode === 'find_only'}
+                    disabled={isInFlight || applicationMode === 'find_only'}
                     className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold transition-all shadow-sm flex justify-center items-center gap-1 ${
-                      applying || applicationMode === 'find_only'
+                      isInFlight || applicationMode === 'find_only'
                         ? 'bg-gray-400 cursor-not-allowed'
                         : 'bg-gray-900 hover:bg-black dark:bg-[#013f2e] dark:hover:brightness-95'
                     }`}
                   >
-                    {applying ? (
+                    {isInFlight ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>{progressPercent ? `${progressPercent}%` : 'Working…'}</span>
+                        <span>{effectiveProgressPercent ? `${effectiveProgressPercent}%` : 'Working…'}</span>
                       </>
                     ) : (
                       <span>{applicationMode === 'automatic' ? 'Auto Apply' : 'Apply'}</span>
@@ -767,14 +750,12 @@ export function JobCard({
               )}
 
               {/* In-flight explanation — a disabled button with no reason reads as a bug */}
-              {applying && progressLabel && (
-                <p className="text-[10px] text-gray-500 dark:text-gray-400 text-center leading-snug">
-                  {progressLabel}
+              {isInFlight && effectiveProgressLabel && (
+                <p className="text-[10px] text-gray-500 dark:text-gray-400 text-center leading-snug line-clamp-1">
+                  {effectiveProgressLabel}
                 </p>
               )}
             </div>
-          </>
-        )}
       </div>
     </motion.div>
   );

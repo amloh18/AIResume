@@ -4,7 +4,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Logo from '@/components/ui/Logo';
-import { Upload, FileText, Files, Gauge, Edit3, CheckCircle2, Loader2, Briefcase, Sparkles, AlertTriangle, FolderOpen, Edit2, Copy, Plus, Grid, List, LayoutGrid, Trash2, SlidersHorizontal, ChevronDown, ChevronRight, CornerDownRight, Target, X, Clock, ArrowRight, Eye, PenLine, Award, Zap } from 'lucide-react';
+import { Upload, FileText, Files, Gauge, Edit3, CheckCircle2, Loader2, Briefcase, Sparkles, AlertTriangle, FolderOpen, Edit2, Copy, Plus, Grid, List, Trash2, SlidersHorizontal, ChevronDown, ChevronRight, Target, X, Clock, ArrowRight, PenLine, Award, Zap, Download } from 'lucide-react';
+import DocumentTypeIcon, { resolveDocumentCategory, type DocumentCategory } from '@/components/dashboard/DocumentTypeIcon';
 import { CVJourneyLookupService } from '@/lib/services/cvJourneyLookupService';
 import { useResumeEnhancer } from '@/contexts/ResumeEnhancerContext';
 import { UnifiedCVDataStructure, DEFAULT_UNIFIED_CV_DATA } from '@/types/unified-cv-schema';
@@ -351,16 +352,24 @@ const LazyThumbnail = ({ item, isCoverLetter = false, cvData = null }: { item: a
 // ─────────────────────────────────────────────────────────────────────────────
 // CVPairThumbnail – Clean modern glassmorphism card design with bottom action icons
 // ─────────────────────────────────────────────────────────────────────────────
+const GRID_HOVER_BG_BY_CATEGORY: Record<DocumentCategory, string> = {
+  master: 'hover:bg-emerald-500/[0.10] dark:hover:bg-emerald-500/[0.14]',
+  standalone: 'hover:bg-blue-500/[0.10] dark:hover:bg-blue-500/[0.14]',
+  journey: 'hover:bg-rose-500/[0.10] dark:hover:bg-rose-500/[0.14]',
+  draft: 'hover:bg-orange-500/[0.10] dark:hover:bg-orange-500/[0.14]',
+};
+
 interface CVPairThumbnailProps {
   cv: any;
   coverLetters: any[];
   index: number;
-  compact?: boolean;
   onEditCV: () => void;
+  onDownloadCV: (e: React.MouseEvent) => void;
   onDeleteCV: (e: React.MouseEvent) => void;
   onPreviewCV: (cv: any) => void;
   onRenameCV: (cv: any) => void;
   onEditCoverLetter: (cl: any) => void;
+  onDownloadCoverLetter: (cl: any, e: React.MouseEvent) => void;
   onDeleteCoverLetter: (cl: any, e: React.MouseEvent) => void;
   onPreviewCoverLetter: (cl: any) => void;
   onRenameCoverLetter: (cl: any) => void;
@@ -369,135 +378,122 @@ interface CVPairThumbnailProps {
 }
 
 const CVPairThumbnail: React.FC<CVPairThumbnailProps> = ({
-  cv, coverLetters, index, compact = false,
-  onEditCV, onDeleteCV, onPreviewCV, onRenameCV,
-  onEditCoverLetter, onDeleteCoverLetter, onPreviewCoverLetter, onRenameCoverLetter,
+  cv, coverLetters, index,
+  onEditCV, onDownloadCV, onDeleteCV, onPreviewCV, onRenameCV,
+  onEditCoverLetter, onDownloadCoverLetter, onDeleteCoverLetter, onPreviewCoverLetter, onRenameCoverLetter,
   getRelativeTime, getScoreForCV,
 }) => {
   const hasCoverLetter = coverLetters.length > 0;
   const firstCL = coverLetters[0];
   const score = getScoreForCV(cv);
+  const category = resolveDocumentCategory(cv.cvType);
+  const hoverBgClass = GRID_HOVER_BG_BY_CATEGORY[category];
 
   return (
     <React.Fragment>
-      {/* CV Card */}
+      {/* CV Card (Reels-style clean thumbnail + metadata below) */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.9, y: 20 }}
+        initial={{ opacity: 0, scale: 0.94, y: 16 }}
         whileInView={{ opacity: 1, scale: 1, y: 0 }}
         viewport={{ once: true }}
-        transition={{ delay: index * 0.05 }}
-        className="step-one-document-card group relative overflow-hidden rounded-t-xl border border-gray-200/80 dark:border-white/10 shadow-md hover:shadow-2xl transition-all duration-300 bg-white dark:bg-[#141810]"
+        transition={{ delay: index * 0.04 }}
+        className={`step-one-document-card group relative flex flex-col p-2.5 rounded-2xl transition-colors duration-200 ${hoverBgClass}`}
       >
-        <div className="relative aspect-[1/1.414] w-full overflow-hidden">
-          {/* Document Preview Thumbnail */}
-          <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-105">
+        {/* A4 Thumbnail Preview Button (rounded all 4 corners) */}
+        <button
+          type="button"
+          onClick={() => onPreviewCV(cv)}
+          aria-label={`Preview ${cv.title || 'Untitled Resume'}`}
+          className="relative aspect-[1/1.414] w-full overflow-hidden rounded-xl border border-gray-200/85 dark:border-white/10 shadow-sm group-hover:shadow-lg transition-all duration-300 bg-white dark:bg-[#141810] cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        >
+          <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.03]">
             <LazyThumbnail item={cv} />
           </div>
+        </button>
 
-          {/* Soft Diluting Glass Blur Backdrop */}
-          <div
-            className="absolute inset-x-0 bottom-0 h-44 sm:h-52 pointer-events-none z-10 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-[#0d100a] dark:via-[#0d100a]/90 dark:to-transparent backdrop-blur-[8px]"
-            style={{
-              maskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-              WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-            }}
-          />
-
-          {/* Bottom Content Area */}
-          <div className="absolute inset-x-0 bottom-0 z-20 px-3.5 sm:px-4.5 pb-3 sm:pb-3.5 flex flex-col justify-end">
-            {/* Title + Rename Button */}
-            <div className="flex items-center justify-between gap-1.5 min-w-0">
+        {/* Below Thumbnail: Document Title + Meta + Actions */}
+        <div className="pt-2.5 px-0.5 flex flex-col gap-1 min-w-0">
+          <div className="flex items-start justify-between gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => onPreviewCV(cv)}
+              className="text-left min-w-0 flex-1 focus:outline-none"
+            >
               <h4
-                className={`font-black text-gray-950 dark:text-white tracking-tight leading-tight truncate ${
-                  compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
-                }`}
+                className="font-bold text-sm text-gray-900 dark:text-white tracking-tight leading-snug line-clamp-2 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors"
                 title={cv.title || 'Untitled Resume'}
               >
                 {cv.title || 'Untitled Resume'}
               </h4>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRenameCV(cv);
-                }}
-                className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
-                title="Rename Resume"
-                aria-label="Rename Resume"
-              >
-                <PenLine className={compact ? "w-3 h-3" : "w-3.5 h-3.5"} />
-              </button>
-            </div>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRenameCV(cv);
+              }}
+              className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+              title="Rename Resume"
+              aria-label="Rename Resume"
+            >
+              <PenLine className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-            {/* Subtitle / Role */}
-            <p className={`font-semibold text-gray-600 dark:text-gray-300 line-clamp-1 mt-0.5 ${compact ? 'text-[9px] sm:text-[10px] mb-1' : 'text-[10px] sm:text-xs mb-1.5'}`}>
+          <div className="flex items-center gap-2 text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">
+            <span className="truncate">
               {cv.targetRole || (cv.cvType === 'master' ? 'Profile CV' : 'Resume')}
-            </p>
-
-            {/* Metadata Row: Date & ATS Score */}
-            <div className={`flex items-center gap-2.5 sm:gap-3 font-semibold text-gray-500 dark:text-gray-400 ${compact ? 'text-[8px] sm:text-[9px] mb-1.5' : 'text-[9px] sm:text-xs mb-2'}`}>
-              <span className="flex items-center gap-1 shrink-0">
-                <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-gray-400 dark:text-gray-400" />
-                {getRelativeTime(cv.updatedAt || cv.createdAt)}
-              </span>
-              {score !== undefined && (
-                <span className="flex items-center gap-1 text-lime-600 dark:text-lime-400 font-bold shrink-0">
-                  <Target className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-lime-600 dark:text-lime-400" />
-                  {score}% ATS
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="shrink-0">{getRelativeTime(cv.updatedAt || cv.createdAt)}</span>
+            {score !== undefined && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold shrink-0">
+                  {score}%
                 </span>
-              )}
-            </div>
+              </>
+            )}
+          </div>
 
-            {/* Bottom Action Icon Buttons (Edit, Preview, Delete) */}
-            <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 border-t border-gray-200/80 dark:border-white/10">
-              {/* Edit */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEditCV();
-                }}
-                className={`flex-1 rounded-xl bg-gray-100 hover:bg-lime-500 hover:text-white dark:bg-white/10 dark:hover:bg-lime-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                  compact ? 'py-1.5' : 'py-2 sm:py-2.5'
-                }`}
-                title="Edit Resume"
-                aria-label="Edit Resume"
-              >
-                <Edit3 className={compact ? "w-3 h-3" : "w-4 h-4"} />
-              </button>
-
-              {/* Preview */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onPreviewCV(cv);
-                }}
-                className={`flex-1 rounded-xl bg-gray-100 hover:bg-blue-500 hover:text-white dark:bg-white/10 dark:hover:bg-blue-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                  compact ? 'py-1.5' : 'py-2 sm:py-2.5'
-                }`}
-                title="Preview Resume"
-                aria-label="Preview Resume"
-              >
-                <Eye className={compact ? "w-3 h-3" : "w-4 h-4"} />
-              </button>
-
-              {/* Delete */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDeleteCV(e);
-                }}
-                className={`flex-1 rounded-xl bg-gray-100 hover:bg-red-500 hover:text-white dark:bg-white/10 dark:hover:bg-red-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                  compact ? 'py-1.5' : 'py-2 sm:py-2.5'
-                }`}
-                title="Delete Resume"
-                aria-label="Delete Resume"
-              >
-                <Trash2 className={compact ? "w-3 h-3" : "w-4 h-4"} />
-              </button>
-            </div>
+          {/* Action Icon Buttons: Edit, Download, Delete */}
+          <div className="flex items-center gap-1.5 pt-1.5 mt-0.5 border-t border-gray-200/70 dark:border-white/10">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditCV();
+              }}
+              className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-[#013f2e] hover:text-white dark:bg-white/5 dark:hover:bg-emerald-500 dark:hover:text-slate-950 border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+              title="Edit Resume"
+              aria-label="Edit Resume"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDownloadCV(e);
+              }}
+              className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-blue-600 hover:text-white dark:bg-white/5 dark:hover:bg-blue-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+              title="Download PDF"
+              aria-label="Download PDF"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeleteCV(e);
+              }}
+              className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-red-600 hover:text-white dark:bg-white/5 dark:hover:bg-red-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+              title="Delete Resume"
+              aria-label="Delete Resume"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </motion.div>
@@ -505,113 +501,94 @@ const CVPairThumbnail: React.FC<CVPairThumbnailProps> = ({
       {/* Linked Cover Letter Card */}
       {hasCoverLetter && firstCL && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.9, y: 20 }}
+          initial={{ opacity: 0, scale: 0.94, y: 16 }}
           whileInView={{ opacity: 1, scale: 1, y: 0 }}
           viewport={{ once: true }}
-          transition={{ delay: (index * 0.05) + 0.02 }}
-          className="step-one-document-card group relative overflow-hidden rounded-t-xl border border-gray-200/80 dark:border-white/10 shadow-md hover:shadow-2xl transition-all duration-300 bg-white dark:bg-[#141810]"
+          transition={{ delay: (index * 0.04) + 0.02 }}
+          className={`step-one-document-card group relative flex flex-col p-2.5 rounded-2xl transition-colors duration-200 ${hoverBgClass}`}
         >
-          <div className="relative aspect-[1/1.414] w-full overflow-hidden">
-            <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-105">
+          <button
+            type="button"
+            onClick={() => onPreviewCoverLetter(firstCL)}
+            aria-label={`Preview ${firstCL.title || 'Untitled Cover Letter'}`}
+            className="relative aspect-[1/1.414] w-full overflow-hidden rounded-xl border border-gray-200/85 dark:border-white/10 shadow-sm group-hover:shadow-lg transition-all duration-300 bg-white dark:bg-[#141810] cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+          >
+            <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.03]">
               <LazyThumbnail item={firstCL} isCoverLetter={true} cvData={cv.cvData} />
             </div>
+          </button>
 
-            {/* Soft Diluting Glass Blur Backdrop */}
-            <div
-              className="absolute inset-x-0 bottom-0 h-44 sm:h-52 pointer-events-none z-10 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-[#0d100a] dark:via-[#0d100a]/90 dark:to-transparent backdrop-blur-[8px]"
-              style={{
-                maskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-                WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-              }}
-            />
-
-            {/* Bottom Content Area */}
-            <div className="absolute inset-x-0 bottom-0 z-20 px-3.5 sm:px-4.5 pb-3 sm:pb-3.5 flex flex-col justify-end">
-              {/* Title + Rename Button */}
-              <div className="flex items-center justify-between gap-1.5 min-w-0">
+          <div className="pt-2.5 px-0.5 flex flex-col gap-1 min-w-0">
+            <div className="flex items-start justify-between gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => onPreviewCoverLetter(firstCL)}
+                className="text-left min-w-0 flex-1 focus:outline-none"
+              >
                 <h4
-                  className={`font-black text-gray-950 dark:text-white tracking-tight leading-tight truncate ${
-                    compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
-                  }`}
+                  className="font-bold text-sm text-gray-900 dark:text-white tracking-tight leading-snug line-clamp-2 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors"
                   title={firstCL.title || 'Untitled Cover Letter'}
                 >
                   {firstCL.title || 'Untitled Cover Letter'}
                 </h4>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRenameCoverLetter(firstCL);
-                  }}
-                  className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
-                  title="Rename Cover Letter"
-                  aria-label="Rename Cover Letter"
-                >
-                  <PenLine className={compact ? "w-3 h-3" : "w-3.5 h-3.5"} />
-                </button>
-              </div>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRenameCoverLetter(firstCL);
+                }}
+                className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+                title="Rename Cover Letter"
+                aria-label="Rename Cover Letter"
+              >
+                <PenLine className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
-              <p className={`font-semibold text-gray-600 dark:text-gray-300 line-clamp-1 mt-0.5 ${compact ? 'text-[9px] sm:text-[10px] mb-1' : 'text-[10px] sm:text-xs mb-1.5'}`}>
-                {firstCL.targetRole || 'Job Application Cover Letter'}
-              </p>
+            <div className="flex items-center gap-2 text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">
+              <span className="truncate">{firstCL.targetRole || 'Cover Letter'}</span>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">{getRelativeTime(firstCL.updatedAt || firstCL.createdAt)}</span>
+            </div>
 
-              <div className={`flex items-center gap-2.5 sm:gap-3 font-semibold text-gray-500 dark:text-gray-400 ${compact ? 'text-[8px] sm:text-[9px] mb-1.5' : 'text-[9px] sm:text-xs mb-2'}`}>
-                <span className="flex items-center gap-1 shrink-0">
-                  <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-gray-400 dark:text-gray-400" />
-                  {getRelativeTime(firstCL.updatedAt || firstCL.createdAt)}
-                </span>
-              </div>
-
-              {/* Bottom Action Icon Buttons (Edit, Preview, Delete) */}
-              <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 border-t border-gray-200/80 dark:border-white/10">
-                {/* Edit */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEditCoverLetter(firstCL);
-                  }}
-                  className={`flex-1 rounded-xl bg-gray-100 hover:bg-lime-500 hover:text-white dark:bg-white/10 dark:hover:bg-lime-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                    compact ? 'py-1.5' : 'py-2 sm:py-2.5'
-                  }`}
-                  title="Edit Cover Letter"
-                  aria-label="Edit Cover Letter"
-                >
-                  <Edit3 className={compact ? "w-3 h-3" : "w-4 h-4"} />
-                </button>
-
-                {/* Preview */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPreviewCoverLetter(firstCL);
-                  }}
-                  className={`flex-1 rounded-xl bg-gray-100 hover:bg-blue-500 hover:text-white dark:bg-white/10 dark:hover:bg-blue-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                    compact ? 'py-1.5' : 'py-2 sm:py-2.5'
-                  }`}
-                  title="Preview Cover Letter"
-                  aria-label="Preview Cover Letter"
-                >
-                  <Eye className={compact ? "w-3 h-3" : "w-4 h-4"} />
-                </button>
-
-                {/* Delete */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteCoverLetter(firstCL, e);
-                  }}
-                  className={`flex-1 rounded-xl bg-gray-100 hover:bg-red-500 hover:text-white dark:bg-white/10 dark:hover:bg-red-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                    compact ? 'py-1.5' : 'py-2 sm:py-2.5'
-                  }`}
-                  title="Delete Cover Letter"
-                  aria-label="Delete Cover Letter"
-                >
-                  <Trash2 className={compact ? "w-3 h-3" : "w-4 h-4"} />
-                </button>
-              </div>
+            <div className="flex items-center gap-1.5 pt-1.5 mt-0.5 border-t border-gray-200/70 dark:border-white/10">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditCoverLetter(firstCL);
+                }}
+                className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-[#013f2e] hover:text-white dark:bg-white/5 dark:hover:bg-emerald-500 dark:hover:text-slate-950 border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                title="Edit Cover Letter"
+                aria-label="Edit Cover Letter"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDownloadCoverLetter(firstCL, e);
+                }}
+                className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-blue-600 hover:text-white dark:bg-white/5 dark:hover:bg-blue-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                title="Download PDF"
+                aria-label="Download PDF"
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteCoverLetter(firstCL, e);
+                }}
+                className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-red-600 hover:text-white dark:bg-white/5 dark:hover:bg-red-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                title="Delete Cover Letter"
+                aria-label="Delete Cover Letter"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
         </motion.div>
@@ -672,7 +649,7 @@ export default function Step1Dashboard({
   const [linkedInImportError, setLinkedInImportError] = useState('');
   const [forcedCvType, setForcedCvType] = useState<'master' | 'journey' | 'standalone' | null>(null);
   const [isCreatingBlank, setIsCreatingBlank] = useState(false);
-  const [viewLayout, setViewLayout] = useState<'grid' | 'list' | 'compact'>('grid');
+  const [viewLayout, setViewLayout] = useState<'grid' | 'list'>('grid');
   const [cvJourneysMap, setCvJourneysMap] = useState<Map<string, any>>(new Map());
   const [showSelectMasterModal, setShowSelectMasterModal] = useState(false);
   const [selectedMasterCandidateId, setSelectedMasterCandidateId] = useState<string>('');
@@ -695,7 +672,7 @@ export default function Step1Dashboard({
 
     // 1. Instant paint from the local cache.
     const cached = localStorage.getItem(VIEW_LAYOUT_STORAGE_KEY);
-    if (cached === 'grid' || cached === 'list' || cached === 'compact') {
+    if (cached === 'grid' || cached === 'list') {
       setViewLayout(cached);
     }
 
@@ -712,7 +689,7 @@ export default function Step1Dashboard({
         // intent is more recent than the value we asked for, so applying the
         // server value here would visibly snap the grid back under their cursor.
         if (layoutTouchedRef.current) return;
-        if (layout === 'grid' || layout === 'list' || layout === 'compact') {
+        if (layout === 'grid' || layout === 'list') {
           setViewLayout(layout);
           localStorage.setItem(VIEW_LAYOUT_STORAGE_KEY, layout);
         }
@@ -744,7 +721,7 @@ export default function Step1Dashboard({
   }, [viewLayout]);
 
   const handleViewLayoutChange = React.useCallback(
-    (next: 'grid' | 'list' | 'compact') => {
+    (next: 'grid' | 'list') => {
       layoutTouchedRef.current = true;
       setViewLayout(next);
     },
@@ -845,6 +822,97 @@ export default function Step1Dashboard({
       toast.error(error.message || 'Error duplicating CV');
     } finally {
       setIsDuplicating(false);
+    }
+  };
+
+  const triggerBlobDownload = (blob: Blob, fallbackName: string, contentDisposition?: string | null) => {
+    let filename = fallbackName;
+    if (contentDisposition) {
+      const match = contentDisposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+      if (match?.[1]) {
+        try {
+          filename = decodeURIComponent(match[1]);
+        } catch {
+          filename = match[1];
+        }
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadCV = async (cv: any, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const cvId = String(cv?.id || cv?._id || '');
+    if (!cvId) return;
+    const baseName = (cv?.title || 'Resume').replace(/[\\/:*?"<>|]+/g, '-');
+    const toastId = toast.loading('Preparing PDF download...');
+    try {
+      const res = await fetch(`/api/cvs/${cvId}/download?format=pdf`);
+      if (!res.ok) {
+        throw new Error('Failed to generate PDF');
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, `${baseName}.pdf`, res.headers.get('content-disposition'));
+      toast.success('PDF downloaded', { id: toastId });
+    } catch (err: any) {
+      console.error('Error downloading CV PDF:', err);
+      toast.error(err?.message || 'Failed to download PDF', { id: toastId });
+    }
+  };
+
+  const handleDownloadCoverLetter = async (cl: any, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const clId = String(cl?.id || cl?._id || '');
+    if (!clId) return;
+    const baseName = (cl?.title || 'Cover-Letter').replace(/[\\/:*?"<>|]+/g, '-');
+    const toastId = toast.loading('Preparing cover letter PDF...');
+    try {
+      const res = await fetch(`/api/cover-letters/${clId}/download?format=pdf`);
+      if (!res.ok) {
+        throw new Error('Failed to generate cover letter PDF');
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, `${baseName}.pdf`, res.headers.get('content-disposition'));
+      toast.success('PDF downloaded', { id: toastId });
+    } catch (err: any) {
+      console.error('Error downloading Cover Letter PDF:', err);
+      toast.error(err?.message || 'Failed to download PDF', { id: toastId });
+    }
+  };
+
+  const handleDownloadDraft = async (draft: any, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!draft?.cvData) return;
+    const baseName = (draft?.cvTitle || 'Draft-Resume').replace(/[\\/:*?"<>|]+/g, '-');
+    const toastId = toast.loading('Preparing draft PDF...');
+    try {
+      const res = await fetch('/api/cv/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cvData: draft.cvData,
+          template: pickCanvasTemplate(draft),
+          format: 'pdf',
+          paperSize: 'A4',
+          filename: baseName,
+        }),
+      });
+      if (!res.ok) {
+        throw new Error('Failed to generate draft PDF');
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, `${baseName}.pdf`, res.headers.get('content-disposition'));
+      toast.success('PDF downloaded', { id: toastId });
+    } catch (err: any) {
+      console.error('Error downloading draft PDF:', err);
+      toast.error(err?.message || 'Failed to download PDF', { id: toastId });
     }
   };
 
@@ -2084,17 +2152,6 @@ export default function Step1Dashboard({
                         Grid
                       </button>
                       <button
-                        onClick={() => handleViewLayoutChange('compact')}
-                        className={`flex items-center gap-1 px-4 h-full rounded-lg text-xs font-bold transition-all ${
-                          viewLayout === 'compact'
-                            ? 'bg-[#013f2e] text-white dark:bg-[#36D39B] dark:text-[#013f2e] shadow-md'
-                            : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <LayoutGrid className="w-3.5 h-3.5" />
-                        Compact
-                      </button>
-                      <button
                         onClick={() => handleViewLayoutChange('list')}
                         className={`flex items-center gap-1 px-4 h-full rounded-lg text-xs font-bold transition-all ${
                           viewLayout === 'list'
@@ -2110,26 +2167,17 @@ export default function Step1Dashboard({
                 </div>
 
               {isLoadingCVs ? (
-                <div className={viewLayout === 'compact' ? "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-2 sm:gap-3 px-1" : "grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 sm:gap-5 px-1"}>
+                <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-5 px-1">
                   {[1, 2, 3, 4, 5, 6].map(i => (
-                    <div key={i} className="relative rounded-t-xl overflow-hidden border border-gray-200/80 dark:border-white/5 bg-gray-100 dark:bg-white/[0.03]">
-                      <div className="w-full aspect-[1/1.414] animate-pulse relative">
-                        {/* Soft Diluting Glass Backdrop Shimmer */}
-                        <div
-                          className="absolute inset-x-0 bottom-0 h-44 sm:h-52 pointer-events-none z-10 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-[#0d100a] dark:via-[#0d100a]/90 dark:to-transparent backdrop-blur-[8px]"
-                          style={{
-                            maskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-                            WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-                          }}
-                        />
-                        <div className="absolute inset-x-0 bottom-0 z-20 p-3.5 sm:p-4.5 pb-3 sm:pb-3.5 space-y-2">
-                          <div className="h-3 w-3/4 bg-gray-300 dark:bg-white/10 rounded" />
-                          <div className="h-2 w-1/2 bg-gray-200 dark:bg-white/5 rounded" />
-                          <div className="flex items-center gap-1.5 pt-1.5 border-t border-gray-200/80 dark:border-white/10">
-                            <div className="flex-1 h-7 bg-gray-200 dark:bg-white/10 rounded-xl" />
-                            <div className="flex-1 h-7 bg-gray-200 dark:bg-white/10 rounded-xl" />
-                            <div className="flex-1 h-7 bg-gray-200 dark:bg-white/10 rounded-xl" />
-                          </div>
+                    <div key={i} className="flex flex-col p-2.5 rounded-2xl">
+                      <div className="w-full aspect-[1/1.414] rounded-xl animate-pulse bg-gray-100 dark:bg-white/[0.04] border border-gray-200/80 dark:border-white/5" />
+                      <div className="pt-2.5 space-y-2">
+                        <div className="h-3.5 w-3/4 bg-gray-200 dark:bg-white/10 rounded" />
+                        <div className="h-2.5 w-1/2 bg-gray-100 dark:bg-white/5 rounded" />
+                        <div className="flex items-center gap-1.5 pt-1.5 border-t border-gray-200/70 dark:border-white/10">
+                          <div className="flex-1 h-7 bg-gray-100 dark:bg-white/10 rounded-lg" />
+                          <div className="flex-1 h-7 bg-gray-100 dark:bg-white/10 rounded-lg" />
+                          <div className="flex-1 h-7 bg-gray-100 dark:bg-white/10 rounded-lg" />
                         </div>
                       </div>
                     </div>
@@ -2137,147 +2185,131 @@ export default function Step1Dashboard({
                 </div>
               ) : (filteredCVs.length > 0 || (draftCV && (filterType === 'all' || filterType === 'cv')) || orphanedCoverLetters.length > 0) ? (
                 viewLayout !== 'list' ? (
-                  <div className={viewLayout === 'compact' ? "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-2 sm:gap-3 px-1" : "grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 sm:gap-5 px-1"}>
+                  <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4 sm:gap-5 px-1">
                   
                   {/* Render Draft CV if it exists */}
                   {draftCV && (filterType === 'all' || filterType === 'cv') && (
                     <motion.div
-                      initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                      initial={{ opacity: 0, scale: 0.94, y: 16 }}
                       whileInView={{ opacity: 1, scale: 1, y: 0 }}
                       viewport={{ once: true }}
-                      className="step-one-document-card group relative overflow-hidden rounded-t-xl border border-dashed border-orange-400/60 dark:border-orange-500/40 shadow-md hover:shadow-2xl transition-all duration-300 bg-gradient-to-b from-orange-100/40 to-white dark:from-orange-950/20 dark:to-[#141810]"
+                      className={`step-one-document-card group relative flex flex-col p-2.5 rounded-2xl transition-colors duration-200 ${GRID_HOVER_BG_BY_CATEGORY.draft}`}
                     >
-                      <div className="relative aspect-[1/1.414] w-full overflow-hidden">
-                        {/* Center Icon & Draft Label */}
-                        <div className="absolute inset-0 flex flex-col items-center justify-center -translate-y-6">
-                          <div className="w-10 h-10 sm:w-14 sm:h-14 rounded-2xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center mb-1.5 sm:mb-2 shadow-lg group-hover:scale-110 transition-transform">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc({ type: 'cv', data: draftCV.cvData || draftCV, template: pickCanvasTemplate(draftCV), title: draftCV.title || draftCV.cvTitle })}
+                        aria-label={`Preview ${draftCV.cvTitle || 'Draft Resume'}`}
+                        className="relative aspect-[1/1.414] w-full overflow-hidden rounded-xl border border-dashed border-orange-400/60 dark:border-orange-500/40 shadow-sm group-hover:shadow-lg transition-all duration-300 bg-gradient-to-b from-orange-100/50 to-white dark:from-orange-950/30 dark:to-[#141810] cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                      >
+                        <div className="absolute inset-0 flex flex-col items-center justify-center">
+                          <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center mb-2 shadow-sm group-hover:scale-110 transition-transform">
                             <FileText className="w-5 h-5 sm:w-7 sm:h-7 text-orange-500 animate-pulse" />
                           </div>
-                          <span className="text-[9px] sm:text-[11px] font-black uppercase tracking-widest text-orange-600 dark:text-orange-400">
+                          <span className="text-[10px] sm:text-xs font-black uppercase tracking-widest text-orange-600 dark:text-orange-400">
                             Draft Resume
                           </span>
                         </div>
+                      </button>
 
-                        {/* Soft Diluting Glass Blur Backdrop */}
-                        <div
-                          className="absolute inset-x-0 bottom-0 h-44 sm:h-52 pointer-events-none z-10 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-[#0d100a] dark:via-[#0d100a]/90 dark:to-transparent backdrop-blur-[8px]"
-                          style={{
-                            maskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-                            WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-                          }}
-                        />
-
-                        {/* Bottom Content Area */}
-                        <div className="absolute inset-x-0 bottom-0 z-20 px-3.5 sm:px-4.5 pb-3 sm:pb-3.5 flex flex-col justify-end">
-                          {/* Title + Rename Button */}
-                          <div className="flex items-center justify-between gap-1.5 min-w-0">
+                      <div className="pt-2.5 px-0.5 flex flex-col gap-1 min-w-0">
+                        <div className="flex items-start justify-between gap-1.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc({ type: 'cv', data: draftCV.cvData || draftCV, template: pickCanvasTemplate(draftCV), title: draftCV.title || draftCV.cvTitle })}
+                            className="text-left min-w-0 flex-1 focus:outline-none"
+                          >
                             <h4
-                              className={`font-black text-gray-950 dark:text-white tracking-tight leading-tight truncate ${
-                                viewLayout === 'compact' ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
-                              }`}
-                              title={draftCV.cvTitle || 'Professional - My CV | CV'}
+                              className="font-bold text-sm text-gray-900 dark:text-white tracking-tight leading-snug line-clamp-2 group-hover:text-orange-600 dark:group-hover:text-orange-300 transition-colors"
+                              title={draftCV.cvTitle || 'Draft Resume'}
                             >
-                              {draftCV.cvTitle || 'Professional - My CV | CV'}
+                              {draftCV.cvTitle || 'Draft Resume'}
                             </h4>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenRename({ type: 'draft', id: 'draft', title: draftCV.cvTitle || 'Draft Resume' });
-                              }}
-                              className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
-                              title="Rename Draft"
-                              aria-label="Rename Draft"
-                            >
-                              <PenLine className={viewLayout === 'compact' ? "w-3 h-3" : "w-3.5 h-3.5"} />
-                            </button>
-                          </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenRename({ type: 'draft', id: 'draft', title: draftCV.cvTitle || 'Draft Resume' });
+                            }}
+                            className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+                            title="Rename Draft"
+                            aria-label="Rename Draft"
+                          >
+                            <PenLine className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
 
-                          <p className={`font-semibold text-orange-600 dark:text-orange-400 line-clamp-1 mt-0.5 ${viewLayout === 'compact' ? 'text-[9px] sm:text-[10px] mb-1' : 'text-[10px] sm:text-xs mb-1.5'}`}>
-                            {draftCV.targetRole || 'In-progress Resume'}
-                          </p>
+                        <div className="flex items-center gap-2 text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">
+                          <span className="text-orange-600 dark:text-orange-400 truncate">{draftCV.targetRole || 'In-progress Resume'}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="shrink-0">
+                            {new Date(draftCV.lastSaved || Date.now()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                          </span>
+                        </div>
 
-                          <div className={`flex items-center gap-2.5 sm:gap-3 font-semibold text-gray-500 dark:text-gray-400 ${viewLayout === 'compact' ? 'text-[8px] sm:text-[9px] mb-1.5' : 'text-[9px] sm:text-xs mb-2'}`}>
-                            <span className="flex items-center gap-1 shrink-0">
-                              <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-gray-400 dark:text-gray-400" />
-                              Edited {new Date(draftCV.lastSaved || Date.now()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-                            </span>
-                          </div>
+                        <div className="flex items-center gap-1.5 pt-1.5 mt-0.5 border-t border-gray-200/70 dark:border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (draftCV.cvData) dispatch({ type: 'SET_CV_DATA', payload: draftCV.cvData });
+                              if (draftCV.template) {
+                                dispatch({ type: 'SET_TEMPLATE', payload: draftCV.template });
+                                dispatch({ type: 'SET_SELECTED_TEMPLATE', payload: draftCV.template });
+                              }
+                              if (draftCV.cvTitle) dispatch({ type: 'SET_CV_TITLE', payload: draftCV.cvTitle });
+                              if (draftCV.targetRole && draftCV.seniorityLevel) {
+                                dispatch({ type: 'SET_ROLE_CONTEXT', payload: { targetRole: draftCV.targetRole, seniorityLevel: draftCV.seniorityLevel } });
+                              }
+                              if (!draftCV.template || draftCV.currentStep === 2) {
+                                goToStep(1);
+                                setTemplateOverlayOpen(true);
+                              } else {
+                                goToStep(Math.max(3, draftCV.currentStep || 3) as 1 | 2 | 3 | 4 | 5);
+                              }
+                            }}
+                            className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-orange-500 hover:text-white dark:bg-white/5 dark:hover:bg-orange-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                            title="Continue Draft"
+                            aria-label="Continue Draft"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
 
-                          {/* Action Icon Buttons */}
-                          <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 border-t border-gray-200/80 dark:border-white/10">
-                            {/* Edit / Continue */}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (draftCV.cvData) dispatch({ type: 'SET_CV_DATA', payload: draftCV.cvData });
-                                if (draftCV.template) {
-                                  dispatch({ type: 'SET_TEMPLATE', payload: draftCV.template });
-                                  dispatch({ type: 'SET_SELECTED_TEMPLATE', payload: draftCV.template });
-                                }
-                                if (draftCV.cvTitle) dispatch({ type: 'SET_CV_TITLE', payload: draftCV.cvTitle });
-                                if (draftCV.targetRole && draftCV.seniorityLevel) {
-                                  dispatch({ type: 'SET_ROLE_CONTEXT', payload: { targetRole: draftCV.targetRole, seniorityLevel: draftCV.seniorityLevel } });
-                                }
-                                if (!draftCV.template || draftCV.currentStep === 2) {
-                                  goToStep(1);
-                                  setTemplateOverlayOpen(true);
-                                } else {
-                                  goToStep(Math.max(3, draftCV.currentStep || 3) as 1 | 2 | 3 | 4 | 5);
-                                }
-                              }}
-                              className={`flex-1 rounded-xl bg-orange-100/80 hover:bg-orange-500 hover:text-white dark:bg-white/10 dark:hover:bg-orange-500 border border-orange-200 dark:border-white/10 text-orange-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                                viewLayout === 'compact' ? 'py-1.5' : 'py-2 sm:py-2.5'
-                              }`}
-                              title="Continue Draft"
-                              aria-label="Continue Draft"
-                            >
-                              <Edit3 className={viewLayout === 'compact' ? "w-3 h-3" : "w-4 h-4"} />
-                            </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDownloadDraft(draftCV, e)}
+                            className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-blue-600 hover:text-white dark:bg-white/5 dark:hover:bg-blue-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                            title="Download Draft PDF"
+                            aria-label="Download Draft PDF"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
 
-                            {/* Preview */}
-                            <button
-                              type="button"
-                              onClick={() => setPreviewDoc({ type: 'cv', data: draftCV.cvData || draftCV, template: pickCanvasTemplate(draftCV), title: draftCV.title })}
-                              className={`flex-1 rounded-xl bg-gray-100 hover:bg-blue-500 hover:text-white dark:bg-white/10 dark:hover:bg-blue-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                                viewLayout === 'compact' ? 'py-1.5' : 'py-2 sm:py-2.5'
-                              }`}
-                              title="Preview Draft"
-                              aria-label="Preview Draft"
-                            >
-                              <Eye className={viewLayout === 'compact' ? "w-3 h-3" : "w-4 h-4"} />
-                            </button>
-
-                            {/* Delete */}
-                            <button
-                              type="button"
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                if (window.confirm('Are you sure you want to delete this draft?')) {
-                                  try {
-                                    const response = await fetch('/api/cv-draft/delete', { method: 'DELETE' });
-                                    if (response.ok) {
-                                      setDraftCV(null);
-                                      cachedDraftCV = null;
-                                      toast.success('Draft deleted');
-                                    } else {
-                                      toast.error("Couldn't delete the draft. Try again.");
-                                    }
-                                  } catch (err) {
-                                    console.error('Failed to delete draft:', err);
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (window.confirm('Are you sure you want to delete this draft?')) {
+                                try {
+                                  const response = await fetch('/api/cv-draft/delete', { method: 'DELETE' });
+                                  if (response.ok) {
+                                    setDraftCV(null);
+                                    cachedDraftCV = null;
+                                    toast.success('Draft deleted');
+                                  } else {
                                     toast.error("Couldn't delete the draft. Try again.");
                                   }
+                                } catch (err) {
+                                  console.error('Failed to delete draft:', err);
+                                  toast.error("Couldn't delete the draft. Try again.");
                                 }
-                              }}
-                              className={`flex-1 rounded-xl bg-gray-100 hover:bg-red-500 hover:text-white dark:bg-white/10 dark:hover:bg-red-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                                viewLayout === 'compact' ? 'py-1.5' : 'py-2 sm:py-2.5'
-                              }`}
-                              title="Delete Draft"
-                              aria-label="Delete Draft"
-                            >
-                              <Trash2 className={viewLayout === 'compact' ? "w-3 h-3" : "w-4 h-4"} />
-                            </button>
-                          </div>
+                              }
+                            }}
+                            className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-red-600 hover:text-white dark:bg-white/5 dark:hover:bg-red-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                            title="Delete Draft"
+                            aria-label="Delete Draft"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
                     </motion.div>
@@ -2291,12 +2323,13 @@ export default function Step1Dashboard({
                          cv={cv}
                          coverLetters={cvCoverLetters}
                          index={index}
-                         compact={viewLayout === 'compact'}
                          onEditCV={() => handleEditExistingCV(cv)}
+                         onDownloadCV={(e) => handleDownloadCV(cv, e)}
                          onDeleteCV={(e) => { e.stopPropagation(); handleDeleteCV(cv.id || cv._id || '', e); }}
                          onPreviewCV={openCvPreview}
                          onRenameCV={(cv) => handleOpenRename({ type: 'cv', id: cv.id || cv._id, title: cv.title || '' })}
                          onEditCoverLetter={(cl) => router.push(`/editor?mode=edit-cover-letter&coverLetterId=${cl.id || cl._id}`)}
+                         onDownloadCoverLetter={(cl, e) => handleDownloadCoverLetter(cl, e)}
                          onDeleteCoverLetter={(cl, e) => { e.stopPropagation(); handleDeleteCoverLetter(cl.id || cl._id || '', e); }}
                          onPreviewCoverLetter={(cl) => openCoverLetterPreview(cl, cv)}
                          onRenameCoverLetter={(cl) => handleOpenRename({ type: 'cover-letter', id: cl.id || cl._id, title: cl.title || '' })}
@@ -2305,119 +2338,101 @@ export default function Step1Dashboard({
                        />
                      );
                    })}
-                   {orphanedCoverLetters.map((cl: any) => (
+                   {orphanedCoverLetters.map((cl: any) => {
+                     const clCategory = resolveDocumentCategory(cl.cvType);
+                     return (
                      <motion.div
                        key={cl.id || cl._id}
-                       initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                       initial={{ opacity: 0, scale: 0.94, y: 16 }}
                        whileInView={{ opacity: 1, scale: 1, y: 0 }}
                        viewport={{ once: true }}
-                       className="step-one-document-card group relative overflow-hidden rounded-t-xl border border-gray-200/80 dark:border-white/10 shadow-md hover:shadow-2xl transition-all duration-300 bg-white dark:bg-[#141810]"
+                       className={`step-one-document-card group relative flex flex-col p-2.5 rounded-2xl transition-colors duration-200 ${GRID_HOVER_BG_BY_CATEGORY[clCategory]}`}
                      >
-                       <div className="relative aspect-[1/1.414] w-full overflow-hidden">
-                         <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-105">
+                       <button
+                         type="button"
+                         onClick={() => setPreviewDoc({ type: 'coverLetter', data: cl, cvData: cl.cvData, id: cl.id || cl._id, title: cl.title })}
+                         aria-label={`Preview ${cl.title || 'Untitled Cover Letter'}`}
+                         className="relative aspect-[1/1.414] w-full overflow-hidden rounded-xl border border-gray-200/85 dark:border-white/10 shadow-sm group-hover:shadow-lg transition-all duration-300 bg-white dark:bg-[#141810] cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                       >
+                         <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.03]">
                            <LazyThumbnail item={cl} isCoverLetter={true} />
                          </div>
+                       </button>
 
-                         {/* Soft Diluting Glass Blur Backdrop */}
-                         <div
-                           className="absolute inset-x-0 bottom-0 h-44 sm:h-52 pointer-events-none z-10 bg-gradient-to-t from-white via-white/90 to-transparent dark:from-[#0d100a] dark:via-[#0d100a]/90 dark:to-transparent backdrop-blur-[8px]"
-                           style={{
-                             maskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-                             WebkitMaskImage: 'linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 40%, rgba(0,0,0,0) 100%)',
-                           }}
-                         />
-
-                         {/* Bottom Content Area */}
-                         <div className="absolute inset-x-0 bottom-0 z-20 px-3.5 sm:px-4.5 pb-3 sm:pb-3.5 flex flex-col justify-end">
-                           {/* Title + Rename Button */}
-                           <div className="flex items-center justify-between gap-1.5 min-w-0">
+                       <div className="pt-2.5 px-0.5 flex flex-col gap-1 min-w-0">
+                         <div className="flex items-start justify-between gap-1.5 min-w-0">
+                           <button
+                             type="button"
+                             onClick={() => setPreviewDoc({ type: 'coverLetter', data: cl, cvData: cl.cvData, id: cl.id || cl._id, title: cl.title })}
+                             className="text-left min-w-0 flex-1 focus:outline-none"
+                           >
                              <h4
-                               className={`font-black text-gray-950 dark:text-white tracking-tight leading-tight truncate ${
-                                 viewLayout === 'compact' ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
-                               }`}
+                               className="font-bold text-sm text-gray-900 dark:text-white tracking-tight leading-snug line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-300 transition-colors"
                                title={cl.title || 'Untitled Cover Letter'}
                              >
                                {cl.title || 'Untitled Cover Letter'}
                              </h4>
-                             <button
-                               type="button"
-                               onClick={(e) => {
-                                 e.stopPropagation();
-                                 handleOpenRename({ type: 'cover-letter', id: cl.id || cl._id, title: cl.title || '' });
-                               }}
-                               className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
-                               title="Rename Cover Letter"
-                               aria-label="Rename Cover Letter"
-                             >
-                               <PenLine className={viewLayout === 'compact' ? "w-3 h-3" : "w-3.5 h-3.5"} />
-                             </button>
-                           </div>
+                           </button>
+                           <button
+                             type="button"
+                             onClick={(e) => {
+                               e.stopPropagation();
+                               handleOpenRename({ type: 'cover-letter', id: cl.id || cl._id, title: cl.title || '' });
+                             }}
+                             className="p-1 -mr-1 rounded-lg text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors shrink-0"
+                             title="Rename Cover Letter"
+                             aria-label="Rename Cover Letter"
+                           >
+                             <PenLine className="w-3.5 h-3.5" />
+                           </button>
+                         </div>
 
-                           <p className={`font-semibold text-gray-600 dark:text-gray-300 line-clamp-1 mt-0.5 ${viewLayout === 'compact' ? 'text-[9px] sm:text-[10px] mb-1' : 'text-[10px] sm:text-xs mb-1.5'}`}>
-                             {cl.targetRole || 'Job Application Cover Letter'}
-                           </p>
+                         <div className="flex items-center gap-2 text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">
+                           <span className="truncate">{cl.targetRole || 'Cover Letter'}</span>
+                           <span aria-hidden="true">·</span>
+                           <span className="shrink-0">{getRelativeTime(cl.updatedAt || cl.createdAt)}</span>
+                         </div>
 
-                           <div className={`flex items-center gap-2.5 sm:gap-3 font-semibold text-gray-500 dark:text-gray-400 ${viewLayout === 'compact' ? 'text-[8px] sm:text-[9px] mb-1.5' : 'text-[9px] sm:text-xs mb-2'}`}>
-                             <span className="flex items-center gap-1 shrink-0">
-                               <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-gray-400 dark:text-gray-400" />
-                               {getRelativeTime(cl.updatedAt || cl.createdAt)}
-                             </span>
-                           </div>
+                         <div className="flex items-center gap-1.5 pt-1.5 mt-0.5 border-t border-gray-200/70 dark:border-white/10">
+                           <button
+                             type="button"
+                             onClick={(e) => {
+                               e.stopPropagation();
+                               router.push(`/editor?mode=edit-cover-letter&coverLetterId=${cl.id || cl._id}`);
+                             }}
+                             className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-[#013f2e] hover:text-white dark:bg-white/5 dark:hover:bg-emerald-500 dark:hover:text-slate-950 border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                             title="Edit Cover Letter"
+                             aria-label="Edit Cover Letter"
+                           >
+                             <Edit3 className="w-3.5 h-3.5" />
+                           </button>
 
-                           {/* Bottom Action Icon Buttons (Edit, Preview, Delete) */}
-                           <div className="flex items-center gap-1.5 sm:gap-2 pt-1.5 border-t border-gray-200/80 dark:border-white/10">
-                             {/* Edit */}
-                             <button
-                               type="button"
-                               onClick={(e) => {
-                                 e.stopPropagation();
-                                 router.push(`/editor?mode=edit-cover-letter&coverLetterId=${cl.id || cl._id}`);
-                               }}
-                               className={`flex-1 rounded-xl bg-gray-100 hover:bg-lime-500 hover:text-white dark:bg-white/10 dark:hover:bg-lime-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                                 viewLayout === 'compact' ? 'py-1.5' : 'py-2 sm:py-2.5'
-                               }`}
-                               title="Edit Cover Letter"
-                               aria-label="Edit Cover Letter"
-                             >
-                               <Edit3 className={viewLayout === 'compact' ? "w-3 h-3" : "w-4 h-4"} />
-                             </button>
+                           <button
+                             type="button"
+                             onClick={(e) => handleDownloadCoverLetter(cl, e)}
+                             className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-blue-600 hover:text-white dark:bg-white/5 dark:hover:bg-blue-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                             title="Download PDF"
+                             aria-label="Download PDF"
+                           >
+                             <Download className="w-3.5 h-3.5" />
+                           </button>
 
-                              {/* Preview */}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setPreviewDoc({ type: 'coverLetter', data: cl, cvData: cl.cvData, id: cl.id || cl._id, title: cl.title });
-                                }}
-                                className={`flex-1 rounded-xl bg-gray-100 hover:bg-blue-500 hover:text-white dark:bg-white/10 dark:hover:bg-blue-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                                  viewLayout === 'compact' ? 'py-1.5' : 'py-2 sm:py-2.5'
-                                }`}
-                                title="Preview Cover Letter"
-                                aria-label="Preview Cover Letter"
-                              >
-                                <Eye className={viewLayout === 'compact' ? "w-3 h-3" : "w-4 h-4"} />
-                              </button>
-
-                             {/* Delete */}
-                             <button
-                               type="button"
-                               onClick={(e) => {
-                                 e.stopPropagation();
-                                 handleDeleteCoverLetter(cl.id || cl._id || '', e);
-                               }}
-                               className={`flex-1 rounded-xl bg-gray-100 hover:bg-red-500 hover:text-white dark:bg-white/10 dark:hover:bg-red-500 border border-gray-200/80 dark:border-white/10 text-gray-800 dark:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95 shadow-sm ${
-                                 viewLayout === 'compact' ? 'py-1.5' : 'py-2 sm:py-2.5'
-                               }`}
-                               title="Delete Cover Letter"
-                               aria-label="Delete Cover Letter"
-                             >
-                               <Trash2 className={viewLayout === 'compact' ? "w-3 h-3" : "w-4 h-4"} />
-                             </button>
-                           </div>
+                           <button
+                             type="button"
+                             onClick={(e) => {
+                               e.stopPropagation();
+                               handleDeleteCoverLetter(cl.id || cl._id || '', e);
+                             }}
+                             className="flex-1 py-1.5 rounded-lg bg-white/80 hover:bg-red-600 hover:text-white dark:bg-white/5 dark:hover:bg-red-500 dark:hover:text-white border border-gray-200/80 dark:border-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center transition-all active:scale-95"
+                             title="Delete Cover Letter"
+                             aria-label="Delete Cover Letter"
+                           >
+                             <Trash2 className="w-3.5 h-3.5" />
+                           </button>
                          </div>
                        </div>
                      </motion.div>
-                   ))}
+                   );})}
                 </div>
                 ) : (
                   <div className="bg-white dark:bg-[#0d100a] rounded-2xl border border-gray-200 dark:border-white/5 overflow-hidden shadow-sm">
@@ -2438,9 +2453,7 @@ export default function Step1Dashboard({
                           {draftCV && (filterType === 'all' || filterType === 'cv') && (
                             <tr className="bg-orange-50/20 dark:bg-orange-950/10 hover:bg-orange-50/40 transition-colors">
                               <td className="py-3 px-3.5">
-                                <span className={`${CHIP_INLINE} ${CHIP_TONES.orange} font-black uppercase tracking-wider`}>
-                                  Unsaved Draft
-                                </span>
+                                <DocumentTypeIcon category="draft" kind="cv" />
                               </td>
                               <td className="py-3 px-3.5">
                                 <span 
@@ -2511,15 +2524,12 @@ export default function Step1Dashboard({
 
                           {filteredCVs.map((cv) => {
                             const cvCoverLetters = coverLetterMap.get(String(cv.id || cv._id)) || [];
+                            const cvCategory = resolveDocumentCategory(cv.cvType);
                             return (
                               <React.Fragment key={cv.id || cv._id}>
                                 <tr className="hover:bg-gray-50/70 dark:hover:bg-white/[0.02] transition-colors">
                                   <td className="py-3 px-3.5">
-                                    <span className={`${CHIP_INLINE} font-black uppercase tracking-wider ${
-                                      CHIP_TONES[cv.cvType === 'master' ? 'purple' : cv.cvType === 'journey' ? 'green' : 'blue']
-                                    }`}>
-                                      {cv.cvType === 'master' ? 'Primary' : cv.cvType === 'journey' ? 'Job Based' : 'Custom'}
-                                    </span>
+                                    <DocumentTypeIcon category={cvCategory} kind="cv" />
                                   </td>
                                   <td className="py-3 px-3.5">
                                     <span 
@@ -2588,13 +2598,8 @@ export default function Step1Dashboard({
 
                                 {cvCoverLetters.map((cl) => (
                                   <tr key={cl.id || cl._id} className="bg-gray-50/40 dark:bg-white/[0.01] hover:bg-gray-50/70 dark:hover:bg-white/[0.03] transition-colors">
-                                    <td className="py-2.5 px-3.5 pl-7">
-                                      <div className="flex items-center gap-1.5">
-                                        <CornerDownRight className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                                        <span className="text-xs text-gray-500 dark:text-gray-400 font-bold">
-                                          Letter
-                                        </span>
-                                      </div>
+                                    <td className="py-2.5 px-3.5">
+                                      <DocumentTypeIcon category={cvCategory} kind="cover-letter" />
                                     </td>
                                     <td className="py-2.5 px-3.5">
                                       <span 
@@ -2641,9 +2646,7 @@ export default function Step1Dashboard({
                           {orphanedCoverLetters.map((cl) => (
                             <tr key={cl.id || cl._id} className="hover:bg-gray-50/70 dark:hover:bg-white/[0.02] transition-colors">
                               <td className="py-3 px-3.5">
-                                <span className="text-xs text-gray-500 dark:text-gray-400 font-bold">
-                                  Letter
-                                </span>
+                                <DocumentTypeIcon category={resolveDocumentCategory(cl.cvType)} kind="cover-letter" />
                               </td>
                               <td className="py-3 px-3.5">
                                 <span 

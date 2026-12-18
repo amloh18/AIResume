@@ -1037,7 +1037,7 @@ export function UnifiedAuthPageContent({ initialMode = 'signin', isModal = false
             label: 'Email Address',
             placeholder: 'john@example.com',
             required: true,
-            autoComplete: 'email',
+            autoComplete: 'username',
             icon: <Mail className="w-4 h-4" />,
             validation: emailValidation,
             onBlur: handleEmailBlur

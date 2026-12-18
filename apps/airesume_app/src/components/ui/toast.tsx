@@ -27,9 +27,10 @@ const ToastViewport = React.forwardRef<
        * top-of-stack value in this codebase (see JobSidebar / payment modal) —
        * not a new scale.
        */
-      "fixed bottom-4 right-4 z-[2147483000] flex max-h-screen w-full flex-col-reverse p-4 tablet:right-4 tablet:flex-col-reverse tablet:max-w-[420px]",
+      "fixed right-4 z-[2147483000] flex max-h-[calc(100vh-8rem)] w-full flex-col-reverse gap-2.5 p-4 tablet:right-4 tablet:flex-col-reverse tablet:max-w-[420px] transition-[bottom] duration-200",
       className
     )}
+    style={{ bottom: 'var(--auto-apply-tray-offset, 16px)', ...(props.style || {}) }}
     {...props}
   />
 ))

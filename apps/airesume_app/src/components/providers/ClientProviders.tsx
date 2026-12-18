@@ -22,6 +22,7 @@ import AuthModal from '@/components/auth/AuthModal';
 import ReactQueryProvider from './ReactQueryProvider';
 import ToastSuppressionGate from './ToastSuppressionGate';
 import GatedHotToaster from './GatedHotToaster';
+import AutoApplyQueueWidget from '@/components/applications/AutoApplyQueueWidget';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 
@@ -43,6 +44,7 @@ function ConditionalProviders({ children }: ClientProvidersProps) {
                 <SessionCleanup />
                 <Toaster />
                 <GatedHotToaster />
+                <AutoApplyQueueWidget />
                 <ToastSuppressionGate />
                 <AuthModal />
                 {children}

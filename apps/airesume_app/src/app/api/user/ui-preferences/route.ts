@@ -8,7 +8,7 @@ import { authOptions } from '@/lib/auth';
 /**
  * Lightweight per-user UI preferences.
  *
- * Currently backs the Documents grid / compact / list switcher. This is a
+ * Currently backs the Documents grid / list switcher. This is a
  * deliberately narrow endpoint rather than a reuse of PUT /api/user/settings,
  * because that route pushes an `auditLog` entry on every call — and a layout
  * toggle fires on every click, which would flood the audit trail.
@@ -17,7 +17,7 @@ import { authOptions } from '@/lib/auth';
  * user across devices and browsers, not just the one they happened to use.
  */
 
-const LAYOUTS = ['grid', 'list', 'compact'] as const;
+const LAYOUTS = ['grid', 'list'] as const;
 type Layout = (typeof LAYOUTS)[number];
 
 function isLayout(value: unknown): value is Layout {

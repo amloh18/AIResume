@@ -16,17 +16,18 @@ export function useApplyProgress() {
   const activeJobIdRef = useRef<string | null>(null);
 
   const startApplyProgress = useCallback(
-    (jobTitle: string, company?: string, directJobId?: string) => {
+    (jobTitle: string, company?: string, directJobId?: string, jobUrl?: string) => {
       const jobId = directJobId || activeJobIdRef.current || 'active_apply_job';
       activeJobIdRef.current = jobId;
 
       setStatus(jobId, {
         step: 'saving',
         title: 'Saving Job',
-        description: `Saving ${jobTitle} to your tracker...`,
+        description: `I'm preparing ${jobTitle} for your application queue…`,
         progress: 10,
         company,
         jobTitle,
+        jobUrl,
       });
 
       return jobId;
@@ -44,7 +45,7 @@ export function useApplyProgress() {
       updateStep(jobId, {
         step: 'tailoring_cv',
         title: 'Tailoring CV',
-        description: `Generating tailored CV for ${company}...`,
+        description: `I'm tailoring your CV for ${company}…`,
         progress: 35,
         company,
         jobTitle,
@@ -59,7 +60,7 @@ export function useApplyProgress() {
       updateStep(jobId, {
         step: 'tailoring_cover_letter',
         title: 'Cover Letter',
-        description: `Generating tailored cover letter for ${company}...`,
+        description: `I'm writing your tailored cover letter for ${company}…`,
         progress: 60,
         company,
         jobTitle,
@@ -74,7 +75,7 @@ export function useApplyProgress() {
       updateStep(jobId, {
         step: 'applying',
         title: 'Submitting',
-        description: `Submitting application to ${company}...`,
+        description: `I'm submitting your application to ${company}…`,
         progress: 85,
         company,
       });

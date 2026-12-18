@@ -89,7 +89,10 @@ export function ProgressToastProvider({ children }: { children: React.ReactNode 
       {/* Toast container - bottom right */}
       {/* Same top-of-stack rule as the other two toasters — a long-running
           progress card must be readable while a job sidebar is open. */}
-      <div className="fixed bottom-4 right-4 z-[2147483000] flex flex-col gap-3 max-h-screen overflow-hidden pointer-events-none">
+      <div
+        className="fixed right-4 z-[2147483000] flex flex-col gap-3 max-h-[calc(100vh-8rem)] overflow-hidden pointer-events-none transition-[bottom] duration-200"
+        style={{ bottom: 'var(--auto-apply-tray-offset, 16px)' }}
+      >
         {toasts.map((toast) => (
           <ProgressToast
             key={toast.id}

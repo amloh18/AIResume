@@ -37,6 +37,7 @@ import {
   X,
   Briefcase,
   PlusCircle,
+  Gauge,
 } from 'lucide-react';
 
 export type TourPlacement = 'top' | 'bottom' | 'left' | 'right';
@@ -196,6 +197,29 @@ export const EDITOR_TOUR_STEPS: TourStep[] = [
     },
   },
   {
+    id: 'analysis',
+    target: '[data-utility-panel-container]',
+    placement: 'left',
+    pad: 6,
+    icon: Gauge,
+    title: 'Live ATS & Recruiter Analysis',
+    body: 'We opened Analysis and started your first CV scan right now. Hover any gap, category, or action in this report to highlight that exact section on your CV and scroll straight to it.',
+    prepare: () => {
+      document.querySelectorAll('[data-tour-active]').forEach((el) => el.removeAttribute('data-tour-active'));
+      const analysisBtn = document.querySelector<HTMLButtonElement>(
+        '[data-editor-panel-rail] button[data-panel-id="analysis"]'
+      );
+      if (analysisBtn && analysisBtn.getAttribute('aria-selected') !== 'true') {
+        analysisBtn.click();
+      } else {
+        window.dispatchEvent(new CustomEvent('open-analysis-panel'));
+      }
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('run-cv-analysis'));
+      }, 150);
+    },
+  },
+  {
     id: 'page-controls',
     target: '[data-canvas-page-controls]',
     placement: 'top',
@@ -205,6 +229,9 @@ export const EDITOR_TOUR_STEPS: TourStep[] = [
     body: 'Down here: how many pages your CV fills, and the paper size (A4 for India and Europe, Letter for the US — click to switch). The slider zooms in and out, the percentage resets it, and FIT puts the whole page back on screen. Undo and redo sit beside them.',
     prepare: () => {
       document.querySelectorAll('[data-tour-active]').forEach((el) => el.removeAttribute('data-tour-active'));
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        window.dispatchEvent(new CustomEvent('close-utility-panel'));
+      }
     },
   },
   {

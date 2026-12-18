@@ -44,6 +44,10 @@ import {
   buildRoleRelevanceClause,
   buildRoleRelevanceFallbackClause,
 } from '@/lib/jobs/roleRelevance';
+import {
+  getDynamicRoleSkillsMap,
+  resolveRecommendedSkillsForTargets,
+} from '@/lib/jobs/roleSkillsMap';
 import type { NormalizedUserProfile } from '@/lib/search/userProfileCache';
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -450,7 +454,22 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
   // Curated mode needs something to curate with. A search query is the user
   // saying "ignore my roles, I know what I want", so it wins.
   const wantsCurated = !opts.unpersonalized && !hasSearchQuery;
-  const roleClause = wantsCurated ? buildRoleRelevanceClause(targetRoles, roleFamilies) : null;
+  let dbSkillsMap = null;
+  if (wantsCurated && opts.db && typeof (opts.db as any).collection === 'function') {
+    try {
+      dbSkillsMap = await getDynamicRoleSkillsMap(opts.db);
+    } catch {
+      dbSkillsMap = null;
+    }
+  }
+  const targetRoleSkills = wantsCurated
+    ? resolveRecommendedSkillsForTargets(targetRoles, roleFamilies, dbSkillsMap)
+    : null;
+  const expandedRoleSkills = targetRoleSkills?.allSkills.slice(0, 32);
+
+  const roleClause = wantsCurated
+    ? buildRoleRelevanceClause(targetRoles, roleFamilies, expandedRoleSkills)
+    : null;
   const curated = wantsCurated && roleClause !== null;
   /*
     `needsProfile` answers "does this account have target roles to curate on?" —
@@ -480,7 +499,11 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
   // normalised the way the indexed pattern assumes. Retry once with a
   // case-insensitive predicate before falling back to "nothing matched".
   if (curated && total === 0) {
-    const fallback = buildRoleRelevanceFallbackClause(targetRoles, roleFamilies);
+    const fallback = buildRoleRelevanceFallbackClause(
+      targetRoles,
+      roleFamilies,
+      expandedRoleSkills
+    );
     if (fallback) {
       filter = combine(buildFilterClauses(queryOpts, fallback));
       const retry = await cachedPage(opts, filter, skip, limit);
@@ -512,7 +535,8 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
             postedAt: candidate.postedDate,
             applyUrl: resolveApplyUrl(candidate),
           },
-          opts.profile
+          opts.profile,
+          targetRoleSkills
         );
         matchScore = Math.min(98, Math.max(5, result.score));
         matchReasons = result.reasons.length > 0 ? result.reasons : undefined;
