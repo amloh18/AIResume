@@ -17,6 +17,7 @@ export const AUTO_APPLY_SUPPORTED_ATS = [
   'personio',
   'recruitee',
   'bamboohr',
+  'workday',
   'naukri',
   'indeed',
 ] as const;
@@ -48,6 +49,7 @@ export const PLAYWRIGHT_AUTOMATABLE_ATS = [
   'personio',
   'recruitee',
   'bamboohr',
+  'workday',
 ] as const;
 
 export type PlaywrightAutomatableAts = (typeof PLAYWRIGHT_AUTOMATABLE_ATS)[number];

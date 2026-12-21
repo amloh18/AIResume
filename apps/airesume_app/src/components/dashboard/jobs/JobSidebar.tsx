@@ -631,6 +631,80 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
     fetchEmailStatus();
   }, [jobId, fetchEmailStatus]);
 
+  // Saved employer portal login (e.g. Workday account created with assigned mailbox)
+  const [savedCredential, setSavedCredential] = useState<{
+    id: string;
+    tenantHost: string;
+    email: string;
+    status: string;
+  } | null>(null);
+  const [revealedPassword, setRevealedPassword] = useState<string | null>(null);
+  const [loadingPassword, setLoadingPassword] = useState(false);
+
+  const jobHost = useMemo(() => {
+    const rawUrl = job.jobUrl || (job as any).applyUrl || (job as any).sourceUrl || '';
+    if (!rawUrl) return '';
+    try {
+      return new URL(rawUrl).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  }, [job]);
+
+  useEffect(() => {
+    setSavedCredential(null);
+    setRevealedPassword(null);
+    if (!jobHost) return;
+    let cancelled = false;
+    authenticatedFetch(`/api/applications/credentials?host=${encodeURIComponent(jobHost)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.success && Array.isArray(data.credentials) && data.credentials.length > 0) {
+          setSavedCredential(data.credentials[0]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [jobHost]);
+
+  const handleRevealOrCopyPassword = useCallback(
+    async (copyOnly: boolean) => {
+      if (!savedCredential) return;
+      if (revealedPassword) {
+        if (copyOnly) {
+          await navigator.clipboard?.writeText(revealedPassword).catch(() => {});
+          toast.success('Employer portal password copied');
+        } else {
+          setRevealedPassword(null);
+        }
+        return;
+      }
+      setLoadingPassword(true);
+      try {
+        const res = await authenticatedFetch(
+          `/api/applications/credentials?id=${encodeURIComponent(savedCredential.id)}&reveal=1`
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.credential?.password) {
+          throw new Error(data?.error || 'Could not load saved password');
+        }
+        if (copyOnly) {
+          await navigator.clipboard?.writeText(data.credential.password).catch(() => {});
+          toast.success('Employer portal password copied');
+        } else {
+          setRevealedPassword(data.credential.password);
+        }
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to load saved password');
+      } finally {
+        setLoadingPassword(false);
+      }
+    },
+    [savedCredential, revealedPassword]
+  );
+
   // Dynamic data hooks
   const { insights, loading: insightsLoading } = useJobInsights(jobId);
   const fallbacks = useJobFallbacks();
@@ -4054,6 +4128,40 @@ ${userName}`
                                   : 'Missing job details'}
                               </span>
                             </div>
+
+                            {savedCredential && (
+                              <div className="mt-1 rounded-xl border border-gray-200/80 bg-gray-50/80 px-2.5 py-2 dark:border-white/10 dark:bg-white/[0.03]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="block text-[10px] font-semibold text-gray-700 dark:text-gray-200 truncate">
+                                      Saved Portal Login ({savedCredential.tenantHost})
+                                    </span>
+                                    <span className="block text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                                      {savedCredential.email}
+                                      {revealedPassword ? ` · ${revealedPassword}` : ''}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleRevealOrCopyPassword(false)}
+                                      disabled={loadingPassword}
+                                      className="text-[10px] font-bold text-[#013f2e] hover:underline disabled:opacity-50 dark:text-emerald-400"
+                                    >
+                                      {loadingPassword ? '…' : revealedPassword ? 'Hide' : 'Show'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleRevealOrCopyPassword(true)}
+                                      disabled={loadingPassword}
+                                      className="text-[10px] font-bold text-[#013f2e] hover:underline disabled:opacity-50 dark:text-emerald-400"
+                                    >
+                                      Copy PW
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
                           </div>
 
                           {/* What to do next — same card, so the action follows the state */}
