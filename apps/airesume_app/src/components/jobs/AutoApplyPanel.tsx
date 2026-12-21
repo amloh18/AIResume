@@ -15,6 +15,9 @@ import {
   ChevronDown,
   Sparkles,
   Check,
+  Calendar,
+  Lock,
+  Mail,
 } from 'lucide-react';
 import toast from '@/lib/hot-toast';
 import Link from 'next/link';
@@ -31,6 +34,19 @@ import {
 import { readSessionCache, writeSessionCache } from '@/lib/utils/session-cache';
 import { formatResetLabel } from '@/lib/utils/reset-countdown';
 import { useEntitlements } from '@/lib/hooks/useEntitlements';
+
+interface DailyAutoApplyPreferences {
+  enabled: boolean;
+  dailyLimit: number;
+  windowStart: string;
+  windowEnd: string;
+  timezone: string;
+  emailReportEnabled: boolean;
+  lastRunDate?: string;
+  lastRunAt?: string;
+  lastReportDate?: string;
+  lastReportSentAt?: string;
+}
 
 interface AutoApplyPreferences {
   enabled: boolean;
@@ -51,6 +67,7 @@ interface AutoApplyPreferences {
   expectedApplicationsPerMonth: number;
   applicationMode: 'find_only' | 'manual_review' | 'automatic';
   defaultJobsTab: 'discover' | 'applications';
+  dailyAutoApply: DailyAutoApplyPreferences;
 }
 
 interface AutoApplyPanelProps {
@@ -151,6 +168,17 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
     expectedApplicationsPerMonth: 50,
     applicationMode: 'manual_review',
     defaultJobsTab: 'discover',
+    dailyAutoApply: {
+      enabled: false,
+      dailyLimit: 15,
+      windowStart: '09:00',
+      windowEnd: '18:00',
+      timezone:
+        typeof Intl !== 'undefined'
+          ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+          : 'UTC',
+      emailReportEnabled: true,
+    },
   });
 
   /*
@@ -241,7 +269,7 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
           );
           const effectiveWorkplaceTypes: WorkplaceType[] =
             normalizedWorkplaceTypes.length > 0 ? normalizedWorkplaceTypes : preferences.workplaceTypes;
-          const loadedPrefs = {
+          const loadedPrefs: AutoApplyPreferences = {
             ...preferences,
             ...profileFields,
             enabled: profileFields.autoApplyEnabled ?? profileFields.enabled ?? false,
@@ -251,6 +279,21 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
             // selection: exclusively remote = remote-only constraint.
             remoteOnly: deriveRemoteOnly(effectiveWorkplaceTypes),
             salaryCurrency: json.profile.salaryCurrency || 'INR_LPA',
+            dailyAutoApply: {
+              enabled: Boolean(profileFields.dailyAutoApply?.enabled),
+              dailyLimit: Math.min(50, Math.max(1, Number(profileFields.dailyAutoApply?.dailyLimit ?? 15))),
+              windowStart: profileFields.dailyAutoApply?.windowStart || '09:00',
+              windowEnd: profileFields.dailyAutoApply?.windowEnd || '18:00',
+              timezone:
+                profileFields.dailyAutoApply?.timezone ||
+                preferences.dailyAutoApply.timezone ||
+                'UTC',
+              emailReportEnabled: profileFields.dailyAutoApply?.emailReportEnabled ?? true,
+              lastRunDate: profileFields.dailyAutoApply?.lastRunDate,
+              lastRunAt: profileFields.dailyAutoApply?.lastRunAt,
+              lastReportDate: profileFields.dailyAutoApply?.lastReportDate,
+              lastReportSentAt: profileFields.dailyAutoApply?.lastReportSentAt,
+            },
           };
           setPreferences(loadedPrefs);
           setSavedPreferences(JSON.stringify(loadedPrefs));
@@ -274,6 +317,14 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
         ...preferences,
         autoApplyEnabled: preferences.enabled,
         locations: preferences.locations.filter((l) => !workplaceLabelToId(l.trim())),
+        dailyAutoApply: {
+          enabled: currentPlan === 'focused' && preferences.enabled ? preferences.dailyAutoApply.enabled : false,
+          dailyLimit: Math.min(50, Math.max(1, Math.round(preferences.dailyAutoApply.dailyLimit || 15))),
+          windowStart: preferences.dailyAutoApply.windowStart,
+          windowEnd: preferences.dailyAutoApply.windowEnd,
+          timezone: preferences.dailyAutoApply.timezone || 'UTC',
+          emailReportEnabled: preferences.dailyAutoApply.emailReportEnabled,
+        },
       };
       const res = await fetch('/api/job-search-profile', {
         method: 'POST',
@@ -287,7 +338,7 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
         throw new Error(errorBody.error || errorBody.details?.join(', ') || 'Failed to save preferences');
       }
       toast.success('Preferences saved');
-      setSavedPreferences(JSON.stringify(payload));
+      setSavedPreferences(JSON.stringify(preferences));
       await fetchEntitlements();
       onProfileSaved?.();
     } catch (error: any) {
@@ -551,11 +602,19 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
               {/* Custom Pill Toggle Switch */}
               <button
                 type="button"
-                onClick={() => setPreferences((p) => ({ ...p, enabled: !p.enabled }))}
+                onClick={() =>
+                  setPreferences((p) => ({
+                    ...p,
+                    enabled: !p.enabled,
+                    dailyAutoApply: !p.enabled
+                      ? p.dailyAutoApply
+                      : { ...p.dailyAutoApply, enabled: false },
+                  }))
+                }
                 aria-label="Toggle Auto-Apply"
                 className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors shrink-0 ${
                   preferences.enabled
-                    ? 'bg-lime-500 dark:bg-[#013f2e]'
+                    ? 'bg-lime-500'
                     : 'bg-gray-300 dark:bg-gray-700'
                 }`}
               >
@@ -650,7 +709,7 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
             <div className="pt-1 flex justify-end">
               <Link
                 href="/dashboard/billing"
-                className="text-[11px] font-bold text-lime-600 dark:text-[#013f2e] hover:underline transition-colors"
+                className="text-[11px] font-bold text-lime-600 dark:text-lime-400 hover:underline transition-colors"
               >
                 Manage subscription →
               </Link>
@@ -723,11 +782,267 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
             <span className="text-lime-900 dark:text-lime-200 font-medium">
               Profile updates sync automatically across all matching algorithms.
             </span>
-            <span className="text-[10px] font-bold text-lime-700 dark:text-[#013f2e] bg-lime-500/20 px-2 py-0.5 rounded-md shrink-0">
+            <span className="text-[10px] font-bold text-lime-700 dark:text-lime-400 bg-lime-500/20 px-2 py-0.5 rounded-md shrink-0">
               Live
             </span>
           </div>
         </div>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* Daily Job Application Schedule (Focused Plan Only)                        */}
+      {/* ========================================================================= */}
+      <div className="bg-white dark:bg-[#141810] border border-gray-200/90 dark:border-white/10 rounded-3xl p-6 sm:p-7 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Calendar className="w-5 h-5 text-lime-600 dark:text-lime-400" />
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                Daily Job Application
+              </h3>
+              <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-lime-500/15 text-lime-700 dark:text-lime-400 border border-lime-500/30">
+                Focused Plan
+              </span>
+              {currentPlan === 'focused' && (
+                <span
+                  className={`px-2.5 py-0.5 rounded-md text-xs font-bold border flex items-center gap-1.5 ${
+                    preferences.enabled && preferences.dailyAutoApply.enabled
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                      : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-white/10'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      preferences.enabled && preferences.dailyAutoApply.enabled
+                        ? 'bg-emerald-500'
+                        : 'bg-gray-400'
+                    }`}
+                  />
+                  {preferences.enabled && preferences.dailyAutoApply.enabled ? 'Scheduled' : 'Off'}
+                </span>
+              )}
+            </div>
+            <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 leading-relaxed max-w-2xl">
+              Automatically applies to qualified matches every day inside your chosen time window, respecting your daily cap and counting against your Focused daily Auto-Apply allowance ({limitCount > 0 ? limitCount : 50}/day). Sends an email metrics report once your daily window completes.
+            </p>
+          </div>
+
+          {currentPlan === 'focused' ? (
+            <button
+              type="button"
+              onClick={() =>
+                setPreferences((p) => {
+                  const nextDaily = !p.dailyAutoApply.enabled;
+                  return {
+                    ...p,
+                    enabled: nextDaily ? true : p.enabled,
+                    dailyAutoApply: {
+                      ...p.dailyAutoApply,
+                      enabled: nextDaily,
+                    },
+                  };
+                })
+              }
+              aria-label="Toggle Daily Job Application"
+              className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors shrink-0 ${
+                preferences.enabled && preferences.dailyAutoApply.enabled
+                  ? 'bg-lime-500'
+                  : 'bg-gray-300 dark:bg-gray-700'
+              }`}
+            >
+              <div
+                className={`w-6 h-6 bg-white dark:bg-black rounded-full shadow-md transition-transform absolute top-1 ${
+                  preferences.enabled && preferences.dailyAutoApply.enabled
+                    ? 'translate-x-7'
+                    : 'translate-x-1'
+                }`}
+              />
+            </button>
+          ) : (
+            <Link
+              href="/dashboard/billing"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 text-xs font-extrabold transition-colors shrink-0"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Upgrade to Focused
+            </Link>
+          )}
+        </div>
+
+        {currentPlan !== 'focused' ? (
+          <div className="p-4 rounded-2xl bg-gray-50 dark:bg-white/[0.02] border border-gray-200/80 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-gray-600 dark:text-gray-400">
+            <span>
+              Scheduled Daily Job Application (up to 50 auto-applications/day inside your custom time window + daily email metrics report) is exclusive to the <strong className="text-gray-900 dark:text-white">Focused</strong> plan.
+            </span>
+            <Link
+              href="/dashboard/billing"
+              className="font-bold text-lime-600 dark:text-lime-400 hover:underline whitespace-nowrap"
+            >
+              View Focused Plan →
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-gray-100 dark:border-white/5">
+            {/* Daily Cap */}
+            <div className="p-4 rounded-2xl bg-gray-50/70 dark:bg-white/[0.02] border border-gray-200/70 dark:border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-gray-900 dark:text-white">
+                  Daily Applications Limit
+                </label>
+                <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                  Max {limitCount > 0 ? Math.min(50, limitCount) : 50}/day
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={preferences.dailyAutoApply.dailyLimit}
+                  onChange={(e) => {
+                    const val = Math.min(50, Math.max(1, Number(e.target.value) || 1));
+                    setPreferences((p) => ({
+                      ...p,
+                      dailyAutoApply: { ...p.dailyAutoApply, dailyLimit: val },
+                    }));
+                  }}
+                  className="w-20 px-3 py-1.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-black/30 text-sm font-bold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-lime-500/50"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[10, 20, 35, 50].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() =>
+                        setPreferences((p) => ({
+                          ...p,
+                          dailyAutoApply: { ...p.dailyAutoApply, dailyLimit: preset },
+                        }))
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                        preferences.dailyAutoApply.dailyLimit === preset
+                          ? 'bg-lime-500 text-zinc-950'
+                          : 'bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300 hover:border-lime-500/50'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                Counts toward your {limitCount > 0 ? limitCount : 50}/day Auto-Apply quota ({remainingCount ?? 50} remaining today).
+              </p>
+            </div>
+
+            {/* Active Time Window & Timezone */}
+            <div className="p-4 rounded-2xl bg-gray-50/70 dark:bg-white/[0.02] border border-gray-200/70 dark:border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-gray-900 dark:text-white">
+                  Active Time Window
+                </span>
+                <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate max-w-[140px]">
+                  {preferences.dailyAutoApply.timezone}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] uppercase tracking-wider font-bold text-gray-500 dark:text-gray-400 mb-1">
+                    From
+                  </label>
+                  <input
+                    type="time"
+                    value={preferences.dailyAutoApply.windowStart}
+                    onChange={(e) =>
+                      setPreferences((p) => ({
+                        ...p,
+                        dailyAutoApply: { ...p.dailyAutoApply, windowStart: e.target.value || '09:00' },
+                      }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-black/30 text-xs font-bold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-lime-500/50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase tracking-wider font-bold text-gray-500 dark:text-gray-400 mb-1">
+                    To
+                  </label>
+                  <input
+                    type="time"
+                    value={preferences.dailyAutoApply.windowEnd}
+                    onChange={(e) =>
+                      setPreferences((p) => ({
+                        ...p,
+                        dailyAutoApply: { ...p.dailyAutoApply, windowEnd: e.target.value || '18:00' },
+                      }))
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-black/30 text-xs font-bold text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-lime-500/50"
+                  />
+                </div>
+              </div>
+              <select
+                value={preferences.dailyAutoApply.timezone}
+                onChange={(e) =>
+                  setPreferences((p) => ({
+                    ...p,
+                    dailyAutoApply: { ...p.dailyAutoApply, timezone: e.target.value },
+                  }))
+                }
+                aria-label="Timezone"
+                className="w-full px-2.5 py-1.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-black/30 text-[11px] font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-lime-500/50"
+              >
+                {Array.from(
+                  new Set([
+                    preferences.dailyAutoApply.timezone || 'UTC',
+                    'Asia/Kolkata',
+                    'Europe/London',
+                    'America/New_York',
+                    'America/Los_Angeles',
+                    'Asia/Dubai',
+                    'Asia/Singapore',
+                    'UTC',
+                  ])
+                ).map((tz) => (
+                  <option key={tz} value={tz}>
+                    {tz}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Daily Metrics Email Report */}
+            <div className="p-4 rounded-2xl bg-gray-50/70 dark:bg-white/[0.02] border border-gray-200/70 dark:border-white/10 flex flex-col justify-between space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-gray-900 dark:text-white">
+                    <Mail className="w-3.5 h-3.5 text-lime-600 dark:text-lime-400" />
+                    <span>Daily Metrics Email Report</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed">
+                    Emailed once per day after your window closes with applied count, needs-action items, and daily quota metrics.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={preferences.dailyAutoApply.emailReportEnabled}
+                  onChange={(e) =>
+                    setPreferences((p) => ({
+                      ...p,
+                      dailyAutoApply: {
+                        ...p.dailyAutoApply,
+                        emailReportEnabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="mt-0.5 h-4 w-4 rounded accent-lime-500 cursor-pointer"
+                />
+              </div>
+              <div className="text-[11px] text-gray-500 dark:text-gray-400 border-t border-gray-200/60 dark:border-white/5 pt-2 flex items-center justify-between">
+                <span>Last run: {preferences.dailyAutoApply.lastRunDate || 'Pending schedule'}</span>
+                <span>Last report: {preferences.dailyAutoApply.lastReportDate || 'None yet'}</span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <ConnectedJobAccounts />

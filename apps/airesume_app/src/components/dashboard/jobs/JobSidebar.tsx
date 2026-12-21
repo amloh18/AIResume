@@ -38,6 +38,7 @@ import { useUserData } from '@/lib/hooks/useUserData';
 import { useJobInsights, useJobFallbacks, formatJobDate, formatJobSalary, formatJobUrl } from '@/hooks/useJobInsights';
 import { CVJourney } from '@/types/cv';
 import { useRouter } from 'next/navigation';
+import { clearSidebarUrlParams } from '@/lib/utils/sidebar-url';
 import { useCreditExhaustionHandler } from '@/hooks/useCreditExhaustionHandler';
 import { useUpgradePopupTrigger } from '@/lib/hooks/useUpgradePopupTrigger';
 import UpgradeCard from '../UpgradeCard';
@@ -137,6 +138,10 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
   const userPlanKey = userData?.currentPlanKey || userData?.subscription?.planKey || 'free';
   const isPremiumUser = ['focused_monthly', 'focused_yearly', 'focused_monthly', 'focused_quarterly', 'focused_yearly', 'focused_yearly', 'pro'].includes(userPlanKey);
   const router = useRouter();
+  const handleCloseSidebar = useCallback(() => {
+    clearSidebarUrlParams(router);
+    onClose();
+  }, [onClose, router]);
   const { showExhaustionModal } = useCreditExhaustionHandler();
   const { shouldShow: shouldShowUpgradePopup, show: showUpgradePopup, dismiss: dismissUpgradePopup } = useUpgradePopupTrigger();
   const [showUpgradePopupState, setShowUpgradePopupState] = useState(false);
@@ -2346,7 +2351,7 @@ ${userName}`
         window.dispatchEvent(new CustomEvent('jobDeleted', { detail: { jobId: targetJobId } }));
       }
       setShowDeleteConfirm(null);
-      onClose();
+      handleCloseSidebar();
       if (typeof onRefresh === 'function') {
         onRefresh();
       }
@@ -2448,7 +2453,7 @@ ${userName}`
 
       // Only handle horizontal swipes (swipe left to close)
       if (Math.abs(deltaX) > Math.abs(deltaY) && deltaX < -50) {
-        onClose();
+        handleCloseSidebar();
         touchStartX.current = null;
         touchStartY.current = null;
       }
@@ -2462,7 +2467,7 @@ ${userName}`
       sidebar.removeEventListener('touchstart', handleTouchStart);
       sidebar.removeEventListener('touchmove', handleTouchMove);
     };
-  }, [onClose]);
+  }, [handleCloseSidebar]);
 
   // Prevent body scroll when sidebar is open
   useEffect(() => {
@@ -2476,13 +2481,13 @@ ${userName}`
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        handleCloseSidebar();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [handleCloseSidebar]);
 
   const sidebarConfig = useMemo(() => buildTrackerSidebarConfig({
     job,
@@ -3364,7 +3369,7 @@ ${userName}`
             width: '100vw',
             height: '100vh'
           }}
-          onClick={onClose}
+          onClick={handleCloseSidebar}
         />
 
         {/* Sidebar */}
@@ -3463,7 +3468,7 @@ ${userName}`
               <motion.button
                 onClick={() => {
                   haptic('light');
-                  onClose();
+                  handleCloseSidebar();
                 }}
                 className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg transition-colors"
                 whileHover={{ scale: 1.05 }}
@@ -3743,7 +3748,7 @@ ${userName}`
                         }}
                         className={`relative flex items-center gap-1.5 px-4 py-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                           isActive
-                            ? 'text-[#013f2e] dark:text-[#013f2e]'
+                            ? 'text-lime-600 dark:text-lime-400'
                             : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white'
                         }`}
                       >
@@ -3752,7 +3757,7 @@ ${userName}`
                         {isActive && (
                           <motion.div
                             layoutId="sidebar-tab-underline"
-                            className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#013f2e] dark:bg-[#013f2e]"
+                            className="absolute bottom-0 left-0 right-0 h-[2px] bg-lime-500"
                             transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                           />
                         )}

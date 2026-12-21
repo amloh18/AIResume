@@ -204,6 +204,34 @@ export class JobSearchProfileService {
     if (profile.expectedApplicationsPerMonth !== undefined && (profile.expectedApplicationsPerMonth < 0 || profile.expectedApplicationsPerMonth > 1000)) {
       errors.push('Expected applications per month must be between 0 and 1000');
     }
+
+    if (profile.maxPerDay !== undefined && (profile.maxPerDay < 1 || profile.maxPerDay > 50)) {
+      errors.push('Daily application limit must be between 1 and 50');
+    }
+
+    if (profile.dailyAutoApply) {
+      const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+      const d = profile.dailyAutoApply;
+      if (d.dailyLimit !== undefined && (!Number.isFinite(d.dailyLimit) || d.dailyLimit < 1 || d.dailyLimit > 50)) {
+        errors.push('Daily automated application limit must be between 1 and 50');
+      }
+      if (d.windowStart !== undefined && !timeRe.test(d.windowStart)) {
+        errors.push('Time window start must be in HH:MM (24-hour) format');
+      }
+      if (d.windowEnd !== undefined && !timeRe.test(d.windowEnd)) {
+        errors.push('Time window end must be in HH:MM (24-hour) format');
+      }
+      if (d.windowStart && d.windowEnd && d.windowStart === d.windowEnd) {
+        errors.push('Time window start and end must be different');
+      }
+      if (d.timezone) {
+        try {
+          new Intl.DateTimeFormat('en-US', { timeZone: d.timezone });
+        } catch {
+          errors.push('Invalid timezone identifier');
+        }
+      }
+    }
     
     return errors;
   }

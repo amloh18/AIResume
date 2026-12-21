@@ -33,6 +33,7 @@ import { CVJourney } from '@/types/cv';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
 import { readSessionCache, writeSessionCache } from '@/lib/utils/session-cache';
 import JobsListView from '@/components/dashboard/jobs/JobsListView';
+import { clearSidebarUrlParams } from '@/lib/utils/sidebar-url';
 import JobsKanbanView from '@/components/dashboard/jobs/JobsKanbanView';
 import TrackerCreatedStageModal from '@/components/dashboard/jobs/TrackerCreatedStageModal';
 import JobCreationPaywall from '@/components/payment/JobCreationPaywall';
@@ -121,6 +122,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
   const cvId = searchParams.get('cvId');
   const stageParam = searchParams.get('stage') || searchParams.get('filter');
   const deepLinkJobId = searchParams.get('jobId') || searchParams.get('job');
+  const deepLinkJourneyId = searchParams.get('journeyId') || searchParams.get('jobJourneyId');
   const deepLinkEdit = searchParams.get('edit') === '1';
   const deepLinkNewJob = searchParams.get('newJob') === '1' || searchParams.get('action') === 'add-job';
 
@@ -324,10 +326,18 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
 
   const deepLinkHandledKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!deepLinkJobId || jobs.length === 0 || loading) return;
-    const linkKey = `${deepLinkJobId}:${deepLinkEdit ? 'edit' : 'view'}`;
+    if ((!deepLinkJobId && !deepLinkJourneyId) || jobs.length === 0 || loading) return;
+    const linkKey = `${deepLinkJobId || ''}:${deepLinkJourneyId || ''}:${deepLinkEdit ? 'edit' : 'view'}`;
     if (deepLinkHandledKeyRef.current === linkKey) return;
-    const target = jobs.find((job) => (job.id || job._id) === deepLinkJobId);
+
+    const journeyMatch = deepLinkJourneyId
+      ? journeys.find((j) => (j.id || (j as any)._id) === deepLinkJourneyId)
+      : undefined;
+    const resolvedTargetJobId =
+      deepLinkJobId || (journeyMatch ? String(journeyMatch.jobId || (journeyMatch as any).targetJobId || '') : '');
+    if (!resolvedTargetJobId) return;
+
+    const target = jobs.find((job) => (job.id || job._id) === resolvedTargetJobId);
     if (!target) return;
     deepLinkHandledKeyRef.current = linkKey;
     setSelectedJob(target);
@@ -339,7 +349,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
     */
     setSidebarOpenContext(deepLinkEdit ? { autoOpenEdit: true } : { initialTab: 'analytics' });
     setShowModal(true);
-  }, [deepLinkJobId, deepLinkEdit, jobs, loading]);
+  }, [deepLinkJobId, deepLinkJourneyId, deepLinkEdit, jobs, journeys, loading]);
 
   const stats = useMemo(() => {
     const now = Date.now();
@@ -544,6 +554,8 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
     setShowModal(false);
     setSelectedJob(null);
     setSidebarOpenContext(null);
+    deepLinkHandledKeyRef.current = null;
+    clearSidebarUrlParams(router);
   };
 
   const handleAddJob = () => {

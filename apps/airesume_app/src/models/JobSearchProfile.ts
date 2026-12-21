@@ -9,6 +9,19 @@ import mongoose, { Schema, Document } from 'mongoose';
  * Owner: User (1:1 relationship)
  * Consumers: Discover, Matching, Recommendations, Alerts, Auto-Apply
  */
+export interface IDailyAutoApplyConfig {
+  enabled: boolean;
+  dailyLimit: number;
+  windowStart: string;
+  windowEnd: string;
+  timezone: string;
+  emailReportEnabled: boolean;
+  lastRunDate?: string;
+  lastRunAt?: Date;
+  lastReportDate?: string;
+  lastReportSentAt?: Date;
+}
+
 export interface IJobSearchProfileDocument extends Document {
   userId: mongoose.Types.ObjectId;
   
@@ -40,6 +53,7 @@ export interface IJobSearchProfileDocument extends Document {
   autoAnswerQuestions: boolean;
   enabledPortals: string[];
   autoApplyEnabled: boolean;
+  dailyAutoApply?: IDailyAutoApplyConfig;
   
   // CV tailoring mode
   cvTailoringMode: string;
@@ -130,7 +144,7 @@ const JobSearchProfileSchema = new Schema<IJobSearchProfileDocument>(
     maxPerDay: {
       type: Number,
       min: 1,
-      max: 25,
+      max: 50,
       default: 25,
     },
     useTailoredCV: {
@@ -151,6 +165,18 @@ const JobSearchProfileSchema = new Schema<IJobSearchProfileDocument>(
     autoApplyEnabled: {
       type: Boolean,
       default: false,
+    },
+    dailyAutoApply: {
+      enabled: { type: Boolean, default: false },
+      dailyLimit: { type: Number, min: 1, max: 50, default: 10 },
+      windowStart: { type: String, trim: true, default: '09:00' },
+      windowEnd: { type: String, trim: true, default: '18:00' },
+      timezone: { type: String, trim: true, default: 'UTC' },
+      emailReportEnabled: { type: Boolean, default: true },
+      lastRunDate: { type: String },
+      lastRunAt: { type: Date },
+      lastReportDate: { type: String },
+      lastReportSentAt: { type: Date },
     },
     
     // CV tailoring mode
@@ -190,6 +216,7 @@ const JobSearchProfileSchema = new Schema<IJobSearchProfileDocument>(
 JobSearchProfileSchema.index({ userId: 1 }, { unique: true });
 JobSearchProfileSchema.index({ profileVersion: 1 });
 JobSearchProfileSchema.index({ updatedAt: -1 });
+JobSearchProfileSchema.index({ 'dailyAutoApply.enabled': 1, autoApplyEnabled: 1 });
 
 export default mongoose.models.JobSearchProfile ||
   mongoose.model<IJobSearchProfileDocument>('JobSearchProfile', JobSearchProfileSchema);

@@ -33,6 +33,7 @@ import {
 import { JobDetailModal } from '@/components/jobs/JobDetailModal';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
 import { detectUserCountry } from '@/components/jobs/CountrySelector';
+import { clearSidebarUrlParams } from '@/lib/utils/sidebar-url';
 import { DashboardDataContext } from '@/contexts/DashboardDataContext';
 import { useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
 import NaukriConnectCard from './JobsDashboard/NaukriConnectCard';
@@ -339,7 +340,7 @@ export default function JobsDashboard() {
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
-    const jobIdParam = searchParams.get('jobId') || searchParams.get('job');
+    const jobIdParam = searchParams.get('jobId') || searchParams.get('job') || searchParams.get('journeyId') || searchParams.get('jobJourneyId');
     const newJobParam = searchParams.get('newJob') || searchParams.get('action') === 'add-job';
     const filterParam = searchParams.get('filter') || searchParams.get('stage');
 
@@ -2214,6 +2215,7 @@ export default function JobsDashboard() {
                   onClose={() => {
                     setTrackerSidebarOpen(false);
                     setSelectedTrackerJob(null);
+                    clearSidebarUrlParams(router);
                   }}
                   onRefresh={() => {
                     fetchJobs(true, true);
