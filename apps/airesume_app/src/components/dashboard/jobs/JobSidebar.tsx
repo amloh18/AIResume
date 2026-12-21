@@ -507,8 +507,108 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
     with its substeps, and it is the same data the feed cards and the tracker
     row are rendering.
   */
-  const { getForJob } = useApplicationProgress();
-  const liveProgress = getForJob(jobId);
+  const { getForJob, getForApplication, refetch: refetchLiveProgress } = useApplicationProgress();
+  const liveProgress =
+    getForJob(jobId) ||
+    getForApplication((job as any)._id) ||
+    getForJob((job as any).jobId);
+
+  const resolvedPipeline = useMemo(() => {
+    const rawInternal = String((job as any).internalStatus || '');
+    const rawReason = String((job as any).reviewReason || '');
+    const rawEta =
+      typeof (job as any).queueEtaSeconds === 'number'
+        ? ((job as any).queueEtaSeconds as number)
+        : undefined;
+
+    if (!liveProgress || liveProgress.state === 'idle') {
+      return {
+        internalStatus: rawInternal,
+        reviewReason: rawReason,
+        queueEtaSeconds: rawEta,
+        etaLabel: typeof rawEta === 'number' ? formatQueueEta(rawEta) : '',
+      };
+    }
+
+    if (liveProgress.state === 'waiting_user') {
+      return {
+        internalStatus: liveProgress.phase === 'verification' ? 'verification' : 'review_required',
+        reviewReason: liveProgress.detail || rawReason,
+        queueEtaSeconds: undefined,
+        etaLabel: '',
+      };
+    }
+
+    if (liveProgress.state === 'failed') {
+      return {
+        internalStatus: 'automation_failed',
+        reviewReason: liveProgress.detail || rawReason,
+        queueEtaSeconds: undefined,
+        etaLabel: '',
+      };
+    }
+
+    if (liveProgress.state === 'done') {
+      return {
+        internalStatus: liveProgress.phase,
+        reviewReason: liveProgress.detail || rawReason,
+        queueEtaSeconds: undefined,
+        etaLabel: '',
+      };
+    }
+
+    const runningInternal =
+      liveProgress.phase === 'queued'
+        ? 'queued'
+        : liveProgress.phase === 'submitting'
+          ? 'submitting'
+          : liveProgress.phase === 'verification'
+            ? 'verification'
+            : liveProgress.phase === 'documents'
+              ? rawInternal || 'staging_cv_generating'
+              : 'processing';
+
+    return {
+      internalStatus: runningInternal,
+      reviewReason: rawReason,
+      queueEtaSeconds: rawEta,
+      etaLabel: liveProgress.eta || (typeof rawEta === 'number' ? formatQueueEta(rawEta) : ''),
+    };
+  }, [job, liveProgress]);
+
+  const lastProgressSyncRef = useRef<string | null>(null);
+  useEffect(() => {
+    const rawInternal = String((job as any).internalStatus || '').toLowerCase();
+    const isRawInFlight = [
+      'staging_cv_generating',
+      'staging_cover_letter_generating',
+      'staging_ready',
+      'queued',
+      'processing',
+      'form_detected',
+      'submitting',
+      'verification',
+    ].includes(rawInternal);
+
+    if (isRawInFlight && !liveProgress) {
+      refetchLiveProgress();
+      return;
+    }
+
+    if (
+      isRawInFlight &&
+      liveProgress &&
+      (liveProgress.state === 'waiting_user' ||
+        liveProgress.state === 'failed' ||
+        liveProgress.state === 'done')
+    ) {
+      const syncKey = `${jobId}:${liveProgress.state}:${liveProgress.updatedAt}`;
+      if (lastProgressSyncRef.current !== syncKey) {
+        lastProgressSyncRef.current = syncKey;
+        void onRefresh?.();
+      }
+    }
+  }, [jobId, job, liveProgress, refetchLiveProgress, onRefresh]);
 
   // Email connection status
   const [isEmailConnected, setIsEmailConnected] = useState(false);
@@ -1171,10 +1271,10 @@ ${userName}`
     dependency arrays must be simple expressions — `(job as any).x` casts are
     rejected by the react-hooks dependency rule, bare identifiers are not.
   */
-  const pipelineInternal = String((job as any).internalStatus || '');
-  const pipelineReviewReason = String((job as any).reviewReason || '');
-  const pipelineQueueEta =
-    typeof (job as any).queueEtaSeconds === 'number' ? (job as any).queueEtaSeconds : undefined;
+  const pipelineInternal = resolvedPipeline.internalStatus;
+  const pipelineReviewReason = resolvedPipeline.reviewReason;
+  const pipelineQueueEta = resolvedPipeline.queueEtaSeconds;
+  const pipelineEtaText = resolvedPipeline.etaLabel;
   const pipelineQueuePosition =
     typeof (job as any).queuePosition === 'number' ? (job as any).queuePosition : undefined;
   const pipelineApplyUrl = (job as any).applyUrl || undefined;
@@ -1207,8 +1307,7 @@ ${userName}`
       stageIsOpen &&
       ['queued', 'processing', 'form_detected', 'submitting'].includes(pipelineInternal);
     const isDismissed = stageIsOpen && pipelineInternal === 'automation_dismissed';
-    const pipelineEtaLabel =
-      typeof pipelineQueueEta === 'number' ? `${formatQueueEta(pipelineQueueEta)} left` : '';
+    const pipelineEtaLabel = pipelineEtaText ? `${pipelineEtaText} left` : '';
 
     const items = [
       {
@@ -1368,7 +1467,7 @@ ${userName}`
     job.status,
     pipelineInternal,
     pipelineReviewReason,
-    pipelineQueueEta,
+    pipelineEtaText,
     jobId,
     // The 'Tailored' sub-label is document-driven, so it must recompute when
     // the journey's links arrive (the sidebar fetches them after first paint).
@@ -2502,14 +2601,13 @@ ${userName}`
       (POST /api/applications/[id]/automation).
     */
     {
-      const internal = String((job as any).internalStatus || '');
-      const reviewReason = String((job as any).reviewReason || '');
+      const internal = pipelineInternal;
+      const reviewReason = pipelineReviewReason;
       const stageIsOpen = !['applied', 'interview', 'offer', 'rejected'].includes(stage);
-      const etaSeconds = (job as any).queueEtaSeconds;
       const queuePosition = (job as any).queuePosition;
       const etaClause =
-        typeof etaSeconds === 'number'
-          ? ` Estimated completion ${formatQueueEta(etaSeconds)}${
+        pipelineEtaText
+          ? ` Estimated completion ${pipelineEtaText}${
               typeof queuePosition === 'number' && queuePosition > 1
                 ? ` (position ${queuePosition} in queue)`
                 : ''
@@ -2546,7 +2644,7 @@ ${userName}`
 
       if (stageIsOpen && internal === 'review_required') {
         const isApprovalHold = /awaiting (your )?approval|approval before submission|held for your approval/i.test(reviewReason);
-        const isUnverified = /no confirmation evidence|needs manual verification/i.test(reviewReason);
+        const isUnverified = /no confirmation evidence|needs manual verification|could not be confirmed|could not be verified/i.test(reviewReason);
 
         if (isApprovalHold) {
           return {
@@ -3053,7 +3151,7 @@ ${userName}`
     job.jobUrl,
     pipelineInternal,
     pipelineReviewReason,
-    pipelineQueueEta,
+    pipelineEtaText,
     pipelineQueuePosition,
     pipelineApplyUrl,
     pipelineSourceUrl,
@@ -3087,11 +3185,8 @@ ${userName}`
    */
   const applicationFlow = useMemo(() => {
     const stageName = String(job.status || '');
-    const internal = String((job as any).internalStatus || '');
-    const eta =
-      typeof (job as any).queueEtaSeconds === 'number'
-        ? formatQueueEta((job as any).queueEtaSeconds as number)
-        : '';
+    const internal = pipelineInternal;
+    const eta = pipelineEtaText;
     const submitted = ['applied', 'screening', 'interview', 'offer', 'accepted', 'rejected'].includes(stageName);
     const docsReady = journeyDocuments.ready;
     const hasAnyCv = journeyDocuments.hasCV || Boolean(fallbackMasterCvId);
@@ -3167,7 +3262,7 @@ ${userName}`
     job.status,
     pipelineInternal,
     pipelineReviewReason,
-    pipelineQueueEta,
+    pipelineEtaText,
     journeyDocuments.ready,
     journeyDocuments.hasCV,
     fallbackMasterCvId,
