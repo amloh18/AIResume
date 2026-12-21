@@ -535,8 +535,8 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
     showHeaderIcons: true, 
     headerLinks: {} as Record<string, boolean>, 
     sidebarBgColor: '#f8fafc', 
-    sectionGap: 16, 
-    itemGap: 12, // Gap between items/child containers
+    sectionGap: 10, 
+    itemGap: 5, // Gap between items/child containers
     pageSize: 'A4' as 'A4' | 'Letter', 
     dateFormat: 'MMM YYYY',
     splitContactInSidebar: false
@@ -1313,7 +1313,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
     sectionGap: design.sectionGap,
     // `?? 12`, not `|| 12`: 0 is a legal item gap (the panel slider goes to 0),
     // and `||` turned a deliberate 0 into 12px.
-    itemGap: design.itemGap ?? 12,
+    itemGap: design.itemGap ?? 5,
     viewportWidth: viewport.width,
     viewportHeight: viewport.height,
     devicePixelRatio: viewport.devicePixelRatio,
@@ -2412,7 +2412,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
           if (entryElements.length > 1) {
             unitHeights[`${blockId}_entryGap`] = Math.max(0, sumEntryGaps / (entryElements.length - 1));
           } else if (unitHeights[`${blockId}_entryGap`] == null) {
-            unitHeights[`${blockId}_entryGap`] = design.itemGap ?? 12;
+            unitHeights[`${blockId}_entryGap`] = design.itemGap ?? 5;
           }
         } else {
           unitHeights[blockId] = Math.max(unitHeights[blockId] || 0, parentHeight);
@@ -2448,7 +2448,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
             const collectionName = getCollectionNameForCategory(snippetDef.category);
             const entries = cvData[collectionName] || [];
             const headerH = unitHeights[`${block.id}_header`] || 32;
-            const entryGap = unitHeights[`${block.id}_entryGap`] || (design.itemGap ?? 12);
+            const entryGap = unitHeights[`${block.id}_entryGap`] || (design.itemGap ?? 5);
             let total = headerH;
             entries.forEach((e: any, i: number) => {
               total += (i > 0 ? entryGap : 0) + (unitHeights[`${block.id}_entry_${e.id}`] || 64);
@@ -2575,7 +2575,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
             const headerH = unitHeights[headerUnitId] || 32;
             const firstEntry = entries[0];
             const firstEntryH = firstEntry ? (unitHeights[`${block.id}_entry_${firstEntry.id}`] || 64) : 0;
-            const entryGap = unitHeights[`${block.id}_entryGap`] || (design.itemGap ?? 12);
+            const entryGap = unitHeights[`${block.id}_entryGap`] || (design.itemGap ?? 5);
 
             if (currentGlobalHeight + gapBefore() + headerH + firstEntryH > usableHeight && currentGlobalHeight > 0) {
               globalHeightOnPage[currentGlobalPage] = currentGlobalHeight;
@@ -2643,7 +2643,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
             const headerH = unitHeights[headerUnitId] || 32;
             const firstEntry = entries[0];
             const firstEntryH = firstEntry ? (unitHeights[`${block.id}_entry_${firstEntry.id}`] || 64) : 0;
-            const entryGap = unitHeights[`${block.id}_entryGap`] || (design.itemGap ?? 12);
+            const entryGap = unitHeights[`${block.id}_entryGap`] || (design.itemGap ?? 5);
 
             const neededH = gapBefore() + headerH + firstEntryH;
             let pUsable = getUsableHeightForPage(currentPage);
@@ -3622,7 +3622,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                   <div><label className={`text-small font-bold uppercase tracking-widest mb-2 flex justify-between ${textMuted}`}><span>Line Spacing</span><span className={brandGreen}>{design.spacing.toFixed(1)}x</span></label><input type="range" min="0.5" max="2" step="0.1" value={design.spacing} onChange={(e) => setDesign({...design, spacing: parseFloat(e.target.value)})} className="w-full accent-emerald-500" /></div>
                   <div><label className={`text-small font-bold uppercase tracking-widest mb-2 flex justify-between ${textMuted}`}><span>Page Margin</span><span className={brandGreen}>{design.pageMargin}px</span></label><input type="range" min="0" max="80" step="1" value={design.pageMargin} onChange={(e) => setDesign({...design, pageMargin: parseInt(e.target.value)})} className="w-full accent-emerald-500" /></div>
                   <div><label className={`text-small font-bold uppercase tracking-widest mb-2 flex justify-between ${textMuted}`}><span>Section Gap</span><span className={brandGreen}>{design.sectionGap}px</span></label><input type="range" min="0" max="60" step="1" value={design.sectionGap} onChange={(e) => setDesign({...design, sectionGap: parseInt(e.target.value)})} className="w-full accent-emerald-500" /></div>
-                  <div><label className={`text-small font-bold uppercase tracking-widest mb-2 flex justify-between ${textMuted}`}><span>Item Gap</span><span className={brandGreen}>{design.itemGap ?? 12}px</span></label><input type="range" min="0" max="24" step="1" value={design.itemGap ?? 12} onChange={(e) => setDesign({...design, itemGap: parseInt(e.target.value)})} className="w-full accent-emerald-500" /></div>
+                  <div><label className={`text-small font-bold uppercase tracking-widest mb-2 flex justify-between ${textMuted}`}><span>Item Gap</span><span className={brandGreen}>{design.itemGap ?? 5}px</span></label><input type="range" min="0" max="24" step="1" value={design.itemGap ?? 5} onChange={(e) => setDesign({...design, itemGap: parseInt(e.target.value)})} className="w-full accent-emerald-500" /></div>
                 </div>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-5">
                   <div><label className={`text-small font-bold uppercase tracking-widest mb-2 block ${textMuted}`}>Accent Color</label><div className="flex gap-2 flex-wrap">{['#7EE787', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#1f2937', '#000000', '#ffffff'].map(c => (<button key={c} onClick={() => setDesign({...design, accentColor: c})} className={`w-6 h-6 rounded-full border-2 transition-transform ${design.accentColor === c ? 'border-white scale-125 shadow-lg' : 'border-transparent hover:scale-110'}`} style={{ backgroundColor: c }} />))}</div></div>

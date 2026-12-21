@@ -237,8 +237,8 @@ export default function CVOverlayDocument({
           '--cv-sidebar-bg': design?.sidebarBgColor || '#f8fafc',
           // `??`, not `||`: 0 is a legal gap (see the Design panel's sliders), and
           // `||` would silently put a 16px/12px gap into a document that has none.
-          '--cv-section-gap': `${design?.sectionGap ?? 16}px`,
-          '--cv-item-gap': `${design?.itemGap ?? 12}px`,
+          '--cv-section-gap': `${design?.sectionGap ?? 10}px`,
+          '--cv-item-gap': `${design?.itemGap ?? 5}px`,
           '--cv-page-width': '210mm',
           '--cv-page-height': '297mm',
         } as React.CSSProperties}

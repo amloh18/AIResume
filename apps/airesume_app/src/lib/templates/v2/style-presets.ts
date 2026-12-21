@@ -19,8 +19,8 @@ export const PROFESSIONAL_CLASSIC_PRESET: StylePreset = {
     skillTag: { fontSize: '9pt', fontWeight: 'medium', lineHeight: '1.3' },
   },
   spacing: {
-    sectionGap: '16px',
-    itemGap: '8px',
+    sectionGap: '10px',
+    itemGap: '5px',
     bulletGap: '4px',
     paragraphGap: '8px',
     headerPadding: '12px',
@@ -63,8 +63,8 @@ export const MODERN_MINIMAL_PRESET: StylePreset = {
     skillTag: { fontSize: '9pt', fontWeight: 'normal', lineHeight: '1.3' },
   },
   spacing: {
-    sectionGap: '20px',
-    itemGap: '10px',
+    sectionGap: '10px',
+    itemGap: '5px',
     bulletGap: '4px',
     paragraphGap: '10px',
     headerPadding: '16px',
@@ -106,8 +106,8 @@ export const CREATIVE_BOLD_PRESET: StylePreset = {
     skillTag: { fontSize: '9pt', fontWeight: 'medium', textTransform: 'uppercase', letterSpacing: '0.5px', lineHeight: '1.3' },
   },
   spacing: {
-    sectionGap: '24px',
-    itemGap: '12px',
+    sectionGap: '10px',
+    itemGap: '5px',
     bulletGap: '6px',
     paragraphGap: '12px',
     headerPadding: '20px',
@@ -150,12 +150,12 @@ export const ACADEMIC_FORMAL_PRESET: StylePreset = {
     skillTag: { fontSize: '9pt', fontWeight: 'normal', lineHeight: '1.3' },
   },
   spacing: {
-    sectionGap: '14px',
-    itemGap: '6px',
+    sectionGap: '10px',
+    itemGap: '5px',
     bulletGap: '3px',
     paragraphGap: '6px',
     headerPadding: '10px',
-    ratio: 2.3,
+    ratio: 2.0,
   },
   colors: {
     primary: '#1e293b',

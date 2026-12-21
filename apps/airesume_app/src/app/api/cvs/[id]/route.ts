@@ -235,14 +235,12 @@ export async function GET(
       }
     }
 
-    // Increment view count if it's a public CV (fire-and-forget, non-critical)
+    // Increment view count if it's a public CV without bumping updatedAt concurrency timestamp
     if (cv.metadata.isPublic) {
       CV.updateOne(
         { _id: cvId },
-        {
-          $inc: { 'metadata.viewCount': 1 },
-          $set: { 'metadata.lastModified': new Date() }
-        }
+        { $inc: { 'metadata.viewCount': 1 } },
+        { timestamps: false }
       ).catch(() => {}); // Non-critical, don't block response
       cv.metadata.viewCount += 1;
     }
@@ -924,7 +922,8 @@ export async function PUT(
     return NextResponse.json({
       success: true,
       data: {
-        cv: updatedCV
+        cv: updatedCV,
+        updatedAt: updatedCV.updatedAt,
       }
     });
 

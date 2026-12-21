@@ -207,6 +207,10 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
     // Shared with the editor shell when provided — see `savedAtRef` in the props.
     const localSavedAtRef = useRef<string | null>(null);
     const lastSavedAtRef = savedAtRef || localSavedAtRef;
+    // Signature of the last server-confirmed CV content, so metadata/timestamp-only
+    // server bumps (ATS scoring, view counts, prior saves) can be distinguished from
+    // another session actually changing the CV content.
+    const lastKnownServerSigRef = useRef<string>('');
 
     // Floating Editor State
     const [activeEditorSectionId, setActiveEditorSectionId] = useState<string | null>(null);
@@ -365,6 +369,9 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
             cvDataStr: detail.cvDataJson,
             templateId: detail.templateId || '',
           });
+          try {
+            lastKnownServerSigRef.current = cvContentSignature(JSON.parse(detail.cvDataJson));
+          } catch {}
         }
       };
       window.addEventListener('cv-manual-save-completed', handleManualSaveCompleted);
@@ -386,6 +393,7 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
       // Initialize on first load to prevent an immediate save
       if (!lastSavedCvDataStrRef.current) {
         lastSavedCvDataStrRef.current = currentSaveKey;
+        lastKnownServerSigRef.current = cvContentSignature(state.cvData);
         return;
       }
 
@@ -428,11 +436,15 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
 
           if (response.status === 409) {
             const conflict = await response.json().catch(() => ({}));
-            const serverUpdatedAt = conflict?.serverVersion?.updatedAt || null;
+            const serverUpdatedAt =
+              conflict?.serverVersion?.updatedAt || conflict?.updatedAt || null;
             const serverContent = conflict?.serverVersion?.cvData;
-            const isSameContent = !!serverContent &&
-              cvContentSignature(serverContent) === cvContentSignature(state.cvData);
-            if (serverUpdatedAt && isSameContent) {
+            const serverSig = serverContent ? cvContentSignature(serverContent) : '';
+            const matchesCurrentOrLastKnown =
+              Boolean(serverSig) &&
+              (serverSig === cvContentSignature(state.cvData) ||
+                (lastKnownServerSigRef.current && serverSig === lastKnownServerSigRef.current));
+            if (serverUpdatedAt && matchesCurrentOrLastKnown) {
               lastSavedAtRef.current = serverUpdatedAt;
               response = await putCv(serverUpdatedAt);
             }
@@ -441,10 +453,13 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
           if (response.ok) {
             const result = await response.json().catch(() => ({}));
             lastSavedCvDataStrRef.current = currentSaveKey;
-            if (result?.data?.updatedAt) {
-              lastSavedAtRef.current = result.data.updatedAt;
-            } else if (result?.updatedAt) {
-              lastSavedAtRef.current = result.updatedAt;
+            lastKnownServerSigRef.current = cvContentSignature(state.cvData);
+            const nextUpdatedAt =
+              result?.data?.cv?.updatedAt ||
+              result?.data?.updatedAt ||
+              result?.updatedAt;
+            if (nextUpdatedAt) {
+              lastSavedAtRef.current = nextUpdatedAt;
             }
             onSaveStatus?.('success', currentCvDataStr, snapshotTemplate);
           } else if (response.status === 409) {

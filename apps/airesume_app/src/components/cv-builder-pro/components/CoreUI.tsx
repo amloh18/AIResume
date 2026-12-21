@@ -1971,7 +1971,8 @@ export const StaticLayoutRenderer = ({ template, cvData, ReadOnlyWrapper, design
     showContactIcons: true,
     showHeaderIcons: true,
     sidebarBgColor: templateSidebarBg,
-    sectionGap: template?.preferredSectionGap ?? 16,
+    sectionGap: template?.preferredSectionGap ?? 10,
+    itemGap: template?.preferredItemGap ?? 5,
     ...savedDesign,  // overlay with user's saved design (fixes dashboard card thumbnails)
     ...design,       // overlay with explicit prop (fixes template-modal thumbnails)
     ...(isDarkSidebarTemplate && !design?.sidebarBgColor && !savedDesign?.sidebarBgColor
@@ -1982,7 +1983,7 @@ export const StaticLayoutRenderer = ({ template, cvData, ReadOnlyWrapper, design
   // render together. There is deliberately no description-layout switch — the
   // old `bullets_only`/`paragraph_only` classes display:none'd half of the
   // stored content, which made typed text vanish from the document.
-  const wrapperStyle = { '--cv-font': defaultDesign.font, '--cv-base-size': `${defaultDesign.fontSize}px`, '--cv-spacing': defaultDesign.spacing, '--cv-accent': defaultDesign.accentColor, '--cv-page-margin': `${defaultDesign.pageMargin}px`, '--cv-sidebar-bg': defaultDesign.sidebarBgColor, '--cv-section-gap': `${defaultDesign.sectionGap}px`, '--cv-item-gap': `${defaultDesign.itemGap ?? 12}px`, '--cv-column-gap': `${Math.max(8, (defaultDesign.sectionGap ?? 1) + 8)}px` } as React.CSSProperties;
+  const wrapperStyle = { '--cv-font': defaultDesign.font, '--cv-base-size': `${defaultDesign.fontSize}px`, '--cv-spacing': defaultDesign.spacing, '--cv-accent': defaultDesign.accentColor, '--cv-page-margin': `${defaultDesign.pageMargin}px`, '--cv-sidebar-bg': defaultDesign.sidebarBgColor, '--cv-section-gap': `${defaultDesign.sectionGap ?? 10}px`, '--cv-item-gap': `${defaultDesign.itemGap ?? 5}px`, '--cv-column-gap': `${Math.max(8, (defaultDesign.sectionGap ?? 10) + 8)}px` } as React.CSSProperties;
 
   const renderZone = (zoneId: string, className: string, isDark = false) => {
     const snippets = template.zones[zoneId] || [];
