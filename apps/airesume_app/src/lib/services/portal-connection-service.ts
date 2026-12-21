@@ -287,6 +287,7 @@ export class PortalConnectionService {
       // Not a failure and not a success: there is simply nothing to read. Report
       // it plainly so the UI can say so rather than showing a discovery count.
       if (rawJobs.length === 0) {
+        const sessionRequired = Boolean(fetchResult.sessionRequired);
         await PortalJobSyncTaskModel.findByIdAndUpdate(syncTask._id, {
           status: 'completed',
           completedAt: new Date(),
@@ -297,11 +298,16 @@ export class PortalConnectionService {
         await PortalConnection.findByIdAndUpdate(connection._id, {
           $set: {
             'sync.lastCompletedAt': new Date(),
-            'health.status': 'healthy',
+            'health.status': sessionRequired ? 'reauth_required' : 'healthy',
             'health.consecutiveFailures': 0,
+            ...(sessionRequired
+              ? {
+                  'health.lastErrorCode': 'SESSION_MISSING',
+                  'health.lastErrorMessage': `Reconnect ${providerDisplayName(provider)} with your browser session to fetch jobs.`,
+                  'health.lastErrorAt': new Date(),
+                }
+              : {}),
           },
-          // `sync.lastSuccessAt` is deliberately NOT set: no data was retrieved,
-          // so claiming a successful sync would be false.
         });
 
         return {
@@ -310,8 +316,10 @@ export class PortalConnectionService {
           jobsCreated: 0,
           jobsUpdated: 0,
           jobsDeduplicated: 0,
-          sourceUnavailable: true,
-          note: `Your ${providerDisplayName(provider)} account is connected. Job discovery from this account isn't available yet.`,
+          sessionRequired,
+          note: sessionRequired
+            ? `Your ${providerDisplayName(provider)} browser session isn't captured yet. Reconnect with the extension or paste your browser Cookie header to sync jobs.`
+            : `No new matching roles were found on ${providerDisplayName(provider)} right now.`,
         };
       }
 
@@ -323,6 +331,7 @@ export class PortalConnectionService {
       const { getDb } = await import('@/lib/db');
       const db = await getDb();
       const jobsCollection = db.collection('jobs');
+      const now = new Date();
 
       for (const rawJob of rawJobs) {
         const existingJob = await jobsCollection.findOne({
@@ -335,16 +344,29 @@ export class PortalConnectionService {
           ],
         });
 
+        const country =
+          rawJob.metadata?.country ||
+          (provider === 'naukri' ? 'IN' : existingJob?.country);
+        const keywords = Array.isArray(rawJob.metadata?.keywords)
+          ? rawJob.metadata.keywords
+          : [];
+
         if (existingJob) {
           jobsDeduplicated++;
           await jobsCollection.updateOne(
             { _id: existingJob._id },
             {
               $set: {
-                lastSeenAt: new Date(),
+                lastSeenAt: now,
                 atsType: provider,
+                applyUrl: existingJob.applyUrl || rawJob.jobUrl,
+                jobUrl: existingJob.jobUrl || rawJob.jobUrl,
+                ...(country ? { country } : {}),
                 portalConnectionId: connection._id.toString(),
-                updatedAt: new Date(),
+                'source.primary': existingJob?.source?.primary || provider,
+                'source.provider': existingJob?.source?.provider || provider,
+                'source.applicationUrl': existingJob?.source?.applicationUrl || rawJob.jobUrl,
+                updatedAt: now,
               },
             }
           );
@@ -357,19 +379,27 @@ export class PortalConnectionService {
             companyLogo: rawJob.companyLogo,
             location: rawJob.location,
             description: rawJob.description,
+            applyUrl: rawJob.jobUrl,
             jobUrl: rawJob.jobUrl,
             salary: rawJob.salary,
             remote: rawJob.remote ?? false,
+            ...(country ? { country } : {}),
+            keywords,
             atsType: provider,
             source: {
+              primary: provider,
               provider,
+              applicationUrl: rawJob.jobUrl,
               sourceType: 'portal_connection',
               connectionId: connection._id.toString(),
             },
             status: 'active',
-            postedDate: rawJob.postedDate || new Date(),
-            createdAt: new Date(),
-            updatedAt: new Date(),
+            postedDate: rawJob.postedDate || now,
+            postedAt: rawJob.postedDate || now,
+            firstSeenAt: now,
+            lastSeenAt: now,
+            createdAt: now,
+            updatedAt: now,
           });
           jobsCreated++;
         }

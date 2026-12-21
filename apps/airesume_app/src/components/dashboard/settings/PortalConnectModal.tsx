@@ -27,6 +27,100 @@ interface PortalConnectModalProps {
 
 type Step = 'intro' | 'waiting_login' | 'verifying' | 'done' | 'error';
 
+type CapturedPortalSession = {
+  cookieHeader?: string;
+  cookies?: Array<{
+    name: string;
+    value: string;
+    domain: string;
+    path?: string;
+    expires?: number;
+    httpOnly?: boolean;
+    secure?: boolean;
+  }>;
+  capturedVia?: 'extension' | 'manual';
+};
+
+function requestExtensionPortalSession(provider: PortalType): Promise<CapturedPortalSession | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const requestId = `portal_${provider}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    let settled = false;
+
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', handleMessage);
+      resolve(null);
+    }, 1500);
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data;
+      if (
+        !data ||
+        data.type !== 'AIRESUME_PORTAL_SESSION_RESULT' ||
+        data.requestId !== requestId
+      ) {
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('message', handleMessage);
+
+      if (data.success && (data.cookieHeader || (Array.isArray(data.cookies) && data.cookies.length > 0))) {
+        resolve({
+          cookieHeader: typeof data.cookieHeader === 'string' ? data.cookieHeader : undefined,
+          cookies: Array.isArray(data.cookies) ? data.cookies : undefined,
+          capturedVia: 'extension',
+        });
+      } else {
+        resolve(null);
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    window.postMessage(
+      {
+        type: 'AIRESUME_CAPTURE_PORTAL_SESSION',
+        requestId,
+        provider,
+      },
+      window.location.origin
+    );
+  });
+}
+
+function buildManualSessionPayload(rawCookieHeader: string, domain: string): CapturedPortalSession | null {
+  const cleaned = rawCookieHeader.replace(/^cookie:\s*/i, '').trim();
+  if (!cleaned) return null;
+
+  const normalizedDomain = domain.startsWith('.') ? domain : `.${domain.replace(/^www\./, '')}`;
+  const cookies = cleaned
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const idx = part.indexOf('=');
+      if (idx <= 0) return null;
+      return {
+        name: part.slice(0, idx).trim(),
+        value: part.slice(idx + 1).trim(),
+        domain: normalizedDomain,
+        path: '/',
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => Boolean(item && item.name));
+
+  if (cookies.length === 0) return null;
+  return {
+    cookieHeader: cleaned,
+    cookies,
+    capturedVia: 'manual',
+  };
+}
+
 export const PortalConnectModal: React.FC<PortalConnectModalProps> = ({
   portal,
   isOpen,
@@ -35,6 +129,8 @@ export const PortalConnectModal: React.FC<PortalConnectModalProps> = ({
 }) => {
   const [step, setStep] = useState<Step>('intro');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [manualCookieHeader, setManualCookieHeader] = useState('');
+  const [showManualCookie, setShowManualCookie] = useState(false);
   const popupRef = useRef<Window | null>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -52,6 +148,8 @@ export const PortalConnectModal: React.FC<PortalConnectModalProps> = ({
     if (isOpen) {
       setStep('intro');
       setErrorMessage(null);
+      setManualCookieHeader('');
+      setShowManualCookie(false);
     } else {
       clearPolling();
       if (popupRef.current && !popupRef.current.closed) {
@@ -66,13 +164,21 @@ export const PortalConnectModal: React.FC<PortalConnectModalProps> = ({
 
   if (!isOpen || !descriptor) return null;
 
-  const completeConnection = async (sessionPayload?: unknown) => {
+  const completeConnection = async (sessionPayloadOverride?: CapturedPortalSession) => {
     setStep('verifying');
     setErrorMessage(null);
 
     try {
+      const manualPayload = buildManualSessionPayload(manualCookieHeader, descriptor.domain);
+      const sessionPayload =
+        sessionPayloadOverride ||
+        manualPayload ||
+        (await requestExtensionPortalSession(portal)) ||
+        undefined;
+
       await connect.mutateAsync({
         provider: portal,
+        sessionPayload,
         preferences: {
           targetTitles: ['Software Engineer', 'Product Manager', 'Data Scientist'],
         },
@@ -215,6 +321,30 @@ export const PortalConnectModal: React.FC<PortalConnectModalProps> = ({
                 <br />
                 2. Once signed in, click <strong>&quot;Confirm & Connect&quot;</strong> below.
               </p>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowManualCookie((v) => !v)}
+                className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 underline"
+              >
+                {showManualCookie ? 'Hide manual session cookie input' : 'No extension? Paste browser Cookie header'}
+              </button>
+              {showManualCookie && (
+                <div className="space-y-1.5">
+                  <textarea
+                    value={manualCookieHeader}
+                    onChange={(e) => setManualCookieHeader(e.target.value)}
+                    rows={3}
+                    placeholder={`Paste your logged-in ${descriptor.name} Cookie header here (optional if extension is installed)`}
+                    className="w-full rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-black/30 px-3 py-2 text-[11px] text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-lime-500/50"
+                  />
+                  <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                    Used only to read your active {descriptor.name} session to fetch and apply to jobs. Never stores your password.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400 pt-1">

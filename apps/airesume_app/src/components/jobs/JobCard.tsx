@@ -253,15 +253,19 @@ export function JobCard({
   const liveStatus = useJobLiveStatusStore((state) => (jobId ? state.statuses[jobId] : undefined));
   const { clearStatus } = useJobLiveStatusStore();
 
+  const hasSettledServerProgress = Boolean(
+    progress && progress.state !== 'running' && !progress.isActive
+  );
   const isInFlight =
     Boolean(applying) ||
     Boolean(progress?.isActive && progress.state === 'running') ||
-    Boolean(
-      liveStatus &&
-        ['saving', 'tailoring_cv', 'tailoring_cover_letter', 'applying', 'queued', 'matching', 'tailoring', 'submitting'].includes(
-          liveStatus.step
-        )
-    );
+    (!hasSettledServerProgress &&
+      Boolean(
+        liveStatus &&
+          ['saving', 'tailoring_cv', 'tailoring_cover_letter', 'applying', 'queued', 'matching', 'tailoring', 'submitting'].includes(
+            liveStatus.step
+          )
+      ));
   const effectiveProgressPercent =
     progressPercent ??
     (progress?.isActive && typeof progress.percent === 'number' ? progress.percent : undefined);
@@ -564,10 +568,10 @@ export function JobCard({
                       if (isInFlight) return;
                       onApply();
                     }}
-                    disabled={isInFlight || applicationMode === 'find_only'}
+                    disabled={isInFlight}
                     title={isInFlight ? 'A task is already running for this job' : undefined}
                     className={`px-3 py-2.5 rounded-xl text-white dark:text-black text-xs font-bold transition-all shadow-sm flex justify-center items-center gap-1.5 ${
-                      isInFlight || applicationMode === 'find_only'
+                      isInFlight
                         ? 'bg-gray-400 dark:bg-gray-500 cursor-not-allowed'
                         : 'bg-[#013f2e] hover:bg-[#02523c] dark:bg-lime-500 dark:hover:bg-lime-400'
                     }`}
@@ -619,9 +623,9 @@ export function JobCard({
                       if (isInFlight) return;
                       onApply();
                     }}
-                    disabled={isInFlight || applicationMode === 'find_only'}
+                    disabled={isInFlight}
                     className={`px-3 py-2.5 rounded-xl text-white dark:text-black text-xs font-bold transition-all shadow-sm flex justify-center items-center gap-1.5 ${
-                      isInFlight || applicationMode === 'find_only'
+                      isInFlight
                         ? 'bg-gray-400 dark:bg-gray-500 cursor-not-allowed'
                         : 'bg-[#013f2e] hover:bg-[#02523c] dark:bg-lime-500 dark:hover:bg-lime-400'
                     }`}
@@ -651,9 +655,9 @@ export function JobCard({
                     if (isInFlight) return;
                     onApply();
                   }}
-                  disabled={isInFlight || applicationMode === 'find_only'}
+                  disabled={isInFlight}
                   className={`col-span-2 w-full px-4 py-2.5 rounded-xl text-white dark:text-black text-xs font-bold transition-all shadow-sm flex justify-center items-center gap-1.5 ${
-                    isInFlight || applicationMode === 'find_only'
+                    isInFlight
                       ? 'bg-gray-400 dark:bg-gray-500 cursor-not-allowed'
                       : 'bg-[#013f2e] hover:bg-[#02523c] dark:bg-lime-500 dark:hover:bg-lime-400'
                   }`}
@@ -698,9 +702,9 @@ export function JobCard({
                       if (isInFlight) return;
                       onApply();
                     }}
-                    disabled={isInFlight || applicationMode === 'find_only'}
+                    disabled={isInFlight}
                     className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold transition-all shadow-sm flex justify-center items-center gap-1 ${
-                      isInFlight || applicationMode === 'find_only'
+                      isInFlight
                         ? 'bg-gray-400 cursor-not-allowed'
                         : 'bg-gray-900 hover:bg-black dark:bg-[#013f2e] dark:hover:brightness-95'
                     }`}

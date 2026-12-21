@@ -1683,13 +1683,17 @@ export default function JobsDashboard() {
         title:
           created + updated > 0
             ? `Sync complete — ${created} new, ${updated} updated`
-            : 'Nothing new to sync',
+            : result?.sessionRequired
+              ? `Reconnect ${provider} session`
+              : 'Nothing new to sync',
         description:
           created + updated > 0
             ? `Your ${provider} feed has been refreshed.`
-            : result?.sourceUnavailable
-              ? 'Your account is connected. Job discovery from this portal is not available yet.'
-              : 'No new roles were found for this portal.',
+            : result?.note ||
+              (result?.sourceUnavailable
+                ? 'Your account is connected. Job discovery from this portal is not available yet.'
+                : 'No new roles were found for this portal.'),
+        variant: result?.sessionRequired ? 'destructive' : undefined,
       });
     } catch (err: any) {
       toast({

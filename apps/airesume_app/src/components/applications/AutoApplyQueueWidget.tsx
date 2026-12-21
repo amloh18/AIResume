@@ -137,7 +137,7 @@ export default function AutoApplyQueueWidget() {
   const clearLiveStatus = useJobLiveStatusStore((s) => s.clearStatus);
   const setTrayState = useAutoApplyTrayStore((s) => s.setTrayState);
 
-  const [isMinimized, setIsMinimized] = useState(false);
+  const [isMinimized, setIsMinimized] = useState(true);
   const [listExpanded, setListExpanded] = useState(true);
   const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set());
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
@@ -147,6 +147,22 @@ export default function AutoApplyQueueWidget() {
   const expandedCardRef = useRef<HTMLDivElement | null>(null);
   const minimizedPillRef = useRef<HTMLDivElement | null>(null);
   const prevItemCountRef = useRef(0);
+  const prevStatesRef = useRef<Map<string, string>>(new Map());
+  const hasInitializedItemsRef = useRef(false);
+  const autoCollapseTimerRef = useRef<number | null>(null);
+
+  const clearAutoCollapseTimer = useCallback(() => {
+    if (autoCollapseTimerRef.current !== null) {
+      window.clearTimeout(autoCollapseTimerRef.current);
+      autoCollapseTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearAutoCollapseTimer();
+    };
+  }, [clearAutoCollapseTimer]);
 
   const items: QueueDisplayItem[] = useMemo(() => {
     const out: QueueDisplayItem[] = [];
@@ -249,6 +265,40 @@ export default function AutoApplyQueueWidget() {
     }
     prevItemCountRef.current = items.length;
   }, [items.length]);
+
+  // Expand briefly when a job finishes applying, keeping the widget collapsed by default otherwise
+  useEffect(() => {
+    const prevStates = prevStatesRef.current;
+
+    if (!hasInitializedItemsRef.current) {
+      if (items.length > 0) {
+        for (const item of items) {
+          prevStates.set(item.key, item.progress.state);
+        }
+        hasInitializedItemsRef.current = true;
+      }
+      return;
+    }
+
+    let newlyApplied = false;
+    for (const item of items) {
+      const prevState = prevStates.get(item.key);
+      if (item.progress.state === 'done' && prevState !== 'done') {
+        newlyApplied = true;
+      }
+      prevStates.set(item.key, item.progress.state);
+    }
+
+    if (newlyApplied) {
+      clearAutoCollapseTimer();
+      setIsMinimized(false);
+      setListExpanded(true);
+      autoCollapseTimerRef.current = window.setTimeout(() => {
+        setIsMinimized(true);
+        autoCollapseTimerRef.current = null;
+      }, 6000);
+    }
+  }, [items, clearAutoCollapseTimer]);
 
   // Measure tray height accurately so the bottom-most toast maintains the EXACT same 10px gap
   useEffect(() => {
@@ -440,7 +490,6 @@ export default function AutoApplyQueueWidget() {
     for (let i = 0; i < visibleCount; i++) {
       visibleCarouselItems.push(items[(carouselOffset + i) % items.length]);
     }
-    const extraCount = Math.max(0, items.length - visibleCount);
 
     return (
       <div
@@ -452,7 +501,10 @@ export default function AutoApplyQueueWidget() {
       >
         <button
           type="button"
-          onClick={() => setIsMinimized(false)}
+          onClick={() => {
+            clearAutoCollapseTimer();
+            setIsMinimized(false);
+          }}
           title={`${headerTitle} — click to expand`}
           aria-label={`${headerTitle} — expand status card`}
           className="group flex items-center gap-2 rounded-full bg-zinc-950/95 text-white px-2.5 py-2 shadow-2xl border border-white/15 backdrop-blur-xl hover:border-lime-400/50 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 cursor-pointer"
@@ -462,18 +514,6 @@ export default function AutoApplyQueueWidget() {
               <RingAvatar key={cItem.key} item={cItem} size={34} />
             ))}
           </div>
-
-          {extraCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[11px] font-bold tabular-nums text-zinc-200">
-              +{extraCount}
-            </span>
-          )}
-
-          {attentionItems.length > 0 && (
-            <span className="h-5 min-w-[20px] px-1.5 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-extrabold flex items-center justify-center">
-              {attentionItems.length}
-            </span>
-          )}
 
           <span className="p-1 rounded-full bg-white/10 text-zinc-300 group-hover:text-white transition-colors">
             <Maximize2 className="w-3.5 h-3.5" />
@@ -545,7 +585,10 @@ export default function AutoApplyQueueWidget() {
           </button>
           <button
             type="button"
-            onClick={() => setIsMinimized(true)}
+            onClick={() => {
+              clearAutoCollapseTimer();
+              setIsMinimized(true);
+            }}
             aria-label="Minimize to inline carousel"
             title="Minimize"
             className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"

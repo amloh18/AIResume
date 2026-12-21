@@ -598,7 +598,6 @@ export function JobDetailModal({
                   variant="primary"
                   size="md"
                   onClick={onApply}
-                  disabled={applicationMode === 'find_only'}
                   leftIcon={<ExternalLink className="w-4 h-4" />}
                   className="flex-1"
                 >

@@ -106,6 +106,8 @@ export interface PortalSyncResult {
    * and a caller can distinguish that from a genuine sync failure.
    */
   sourceUnavailable?: boolean;
+  /** True when fetching requires a captured user browser session for the portal. */
+  sessionRequired?: boolean;
   /** Safe, user-presentable explanation. Never contains internal detail. */
   note?: string;
   error?: {
@@ -147,6 +149,7 @@ export interface PortalAdapter {
     jobs: NormalizedPortalJob[];
     cursor?: string;
     hasMore?: boolean;
+    sessionRequired?: boolean;
   }>;
 
   disconnect(connection: IPortalConnection): Promise<boolean>;

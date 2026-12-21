@@ -50,6 +50,8 @@ export const PLAYWRIGHT_AUTOMATABLE_ATS = [
   'recruitee',
   'bamboohr',
   'workday',
+  'naukri',
+  'indeed',
 ] as const;
 
 export type PlaywrightAutomatableAts = (typeof PLAYWRIGHT_AUTOMATABLE_ATS)[number];

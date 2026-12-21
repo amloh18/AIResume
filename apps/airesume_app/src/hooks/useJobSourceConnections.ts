@@ -98,6 +98,20 @@ export interface ConnectJobSourceInput {
    */
   accountIdentifier?: string;
   displayName?: string;
+  sessionPayload?: {
+    cookieHeader?: string;
+    cookies?: Array<{
+      name: string;
+      value: string;
+      domain: string;
+      path?: string;
+      expires?: number;
+      httpOnly?: boolean;
+      secure?: boolean;
+      sameSite?: string;
+    }>;
+    capturedVia?: 'extension' | 'manual';
+  };
   preferences?: {
     targetTitles?: string[];
     targetLocations?: string[];
@@ -128,6 +142,7 @@ export function useConnectJobSource() {
           // Only ever an identifier and a display name. See ConnectJobSourceInput.
           accountEmail: input.accountIdentifier?.trim() || undefined,
           displayName: input.displayName?.trim() || undefined,
+          sessionPayload: input.sessionPayload,
           preferences: input.preferences,
         }),
       });
