@@ -73,29 +73,46 @@ async function enqueueAutoApply(request: NextRequest) {
       auto-apply. The URL is the only evidence describing the submission target, so it wins; the
       client-supplied value is the fallback. See SB-03 in `server_bugs.md`.
     */
-    const validAtsTypes: ATSType[] = ['greenhouse', 'lever', 'workable', 'naukri', 'indeed', 'adzuna', 'ashby', 'workday', 'unknown'];
+    const validAtsTypes: ATSType[] = [
+      'greenhouse',
+      'lever',
+      'workable',
+      'personio',
+      'recruitee',
+      'bamboohr',
+      'smartrecruiters',
+      'icims',
+      'naukri',
+      'indeed',
+      'adzuna',
+      'ashby',
+      'workday',
+      'unknown',
+    ];
 
     await getConnection();
 
     /*
       …and the URL itself is resolved from the listing, not from the request body (SB-20).
-
-      SB-03 made the apply URL the authority on routing but left the *client* as its source, and the
-      client reads the wrong field: it posts `jobs.applyUrl`, which is empty for all 42,338
-      `feashliaa` jobs (86.7% of the corpus) because that sync writes the form URL to
-      `source.applicationUrl`. So the authority was handed an empty string and every one of those
-      jobs resolved to `'unknown'`, parking as "not automatable" regardless of the ATS that actually
-      hosts the form.
-
-      We already receive the listing id, so we ask the listing instead. The client's value survives
-      only as a fallback for jobs that have no listing — manual and browser-extension entries — where
-      the client genuinely is the only source.
+      ...
     */
     const listing = await findListingForApply(jobId);
     const resolvedJobUrl = resolveApplyUrl(listing) || (typeof jobUrl === 'string' ? jobUrl.trim() : '');
+    const listingSourcePrimary =
+      listing?.source && typeof listing.source === 'object'
+        ? (listing.source as { primary?: unknown }).primary
+        : undefined;
+    const listingAtsHint =
+      typeof listing?.atsType === 'string' && validAtsTypes.includes(listing.atsType as ATSType)
+        ? (listing.atsType as ATSType)
+        : typeof listingSourcePrimary === 'string' && validAtsTypes.includes(listingSourcePrimary as ATSType)
+          ? (listingSourcePrimary as ATSType)
+          : undefined;
 
     const resolvedAtsType: ATSType =
-      detectAtsFromUrl(resolvedJobUrl) ?? (validAtsTypes.includes(atsType) ? atsType : 'unknown');
+      detectAtsFromUrl(resolvedJobUrl) ??
+      listingAtsHint ??
+      (validAtsTypes.includes(atsType) ? atsType : 'unknown');
 
     // Generate operationId for idempotency (deterministic from request data)
     const operationId = `aa_${auth.userId}_${jobId || title}_${Date.now()}`;
@@ -183,7 +200,7 @@ async function enqueueAutoApply(request: NextRequest) {
       job: {
         title,
         company,
-        jobUrl,
+        jobUrl: resolvedJobUrl,
         jobDescription: description,
         location,
         salary,
@@ -469,7 +486,9 @@ async function enqueueAutoApply(request: NextRequest) {
  * browser-extension entries have no listing at all — and the caller falls back to the client value.
  * A routing lookup must never be able to fail the request.
  */
-async function findListingForApply(jobId: unknown): Promise<{ applyUrl?: unknown; source?: unknown } | null> {
+async function findListingForApply(
+  jobId: unknown
+): Promise<{ applyUrl?: unknown; source?: unknown; atsType?: unknown } | null> {
   if (typeof jobId !== 'string' || jobId.trim() === '') return null;
 
   try {
@@ -477,8 +496,8 @@ async function findListingForApply(jobId: unknown): Promise<{ applyUrl?: unknown
     if (!mongoose.default.Types.ObjectId.isValid(jobId)) return null;
 
     const Job = (await import('@/models/Job')).default;
-    const listing = await Job.findById(jobId).select('applyUrl source.applicationUrl').lean();
-    return (listing as { applyUrl?: unknown; source?: unknown }) ?? null;
+    const listing = await Job.findById(jobId).select('applyUrl source.applicationUrl source.primary atsType').lean();
+    return (listing as { applyUrl?: unknown; source?: unknown; atsType?: unknown }) ?? null;
   } catch {
     return null;
   }

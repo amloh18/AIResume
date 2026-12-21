@@ -77,7 +77,7 @@ const AutoApplyConfigurationSchema = new Schema<IAutoApplyConfigurationDocument>
     },
     enabledPortals: [{
       type: String,
-      enum: ['naukri', 'indeed', 'greenhouse', 'adzuna', 'lever', 'ashby', 'workable'],
+      enum: ['naukri', 'indeed', 'greenhouse', 'adzuna', 'lever', 'ashby', 'workable', 'personio', 'recruitee', 'bamboohr'],
     }],
     
     // Portal-specific execution overrides (NOT general preferences)

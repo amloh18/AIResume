@@ -6,8 +6,8 @@ import { ObjectId } from 'mongodb';
  */
 export type UserTier = 'free' | 'starter' | 'focused';
 export type UserRole = 'user' | 'admin' | 'super_admin';
-export type JobSource = 'google_talent' | 'serpapi' | 'apify' | 'discovery' | 'naukri' | 'linkedin' | 'indeed' | 'adzuna' | 'lever' | 'ashby' | 'workable';
-export type ATSType = 'greenhouse' | 'lever' | 'workable' | 'naukri' | 'indeed' | 'adzuna' | 'ashby' | 'workday' | 'unknown';
+export type JobSource = 'google_talent' | 'serpapi' | 'apify' | 'discovery' | 'naukri' | 'linkedin' | 'indeed' | 'adzuna' | 'lever' | 'ashby' | 'workable' | 'personio' | 'recruitee' | 'bamboohr' | 'smartrecruiters';
+export type ATSType = 'greenhouse' | 'lever' | 'workable' | 'personio' | 'recruitee' | 'bamboohr' | 'smartrecruiters' | 'icims' | 'naukri' | 'indeed' | 'adzuna' | 'ashby' | 'workday' | 'unknown';
 export type AutomationMode = 'assisted' | 'auto';
 export type ApplicationStatus =
   | 'saved'

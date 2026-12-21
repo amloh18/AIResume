@@ -49,7 +49,7 @@ const companyWatchlistSchema = new Schema<ICompanyWatchlist>(
     },
     atsType: {
       type: String,
-      enum: ['greenhouse', 'lever', 'ashby', 'workday', 'workable', 'unknown'],
+      enum: ['greenhouse', 'lever', 'ashby', 'workday', 'workable', 'personio', 'recruitee', 'bamboohr', 'smartrecruiters', 'icims', 'unknown'],
       default: 'unknown',
     },
     atsBoardUrl: {

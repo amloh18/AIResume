@@ -98,6 +98,22 @@ async function reportAtsStep(
   });
 }
 
+function parseWorkDateParts(raw?: string): { month?: string; year?: string } {
+  if (!raw || /present|current|now/i.test(raw)) return {};
+  const trimmed = String(raw).trim();
+  const ym = trimmed.match(/^(\d{4})[-/](\d{1,2})/);
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  if (ym) {
+    const mIdx = parseInt(ym[2], 10) - 1;
+    return { year: ym[1], month: months[mIdx] };
+  }
+  const yOnly = trimmed.match(/\b(19\d{2}|20\d{2})\b/);
+  return yOnly ? { year: yOnly[1] } : {};
+}
+
 /**
  * Resolve the URL a Greenhouse run should actually navigate to.
  *
@@ -469,6 +485,11 @@ async function assembleCandidateProfile(
     })
     .filter(Boolean);
 
+  const work0 = work[0] || {};
+  const startParts = parseWorkDateParts(work0?.startDate);
+  const endParts = parseWorkDateParts(work0?.endDate);
+  const isCurrentRole = !work0?.endDate || /present|current|now/i.test(String(work0.endDate));
+
   const candidateData = {
     firstName,
     lastName,
@@ -480,8 +501,15 @@ async function assembleCandidateProfile(
     location,
     city,
     country,
-    currentCompany: work[0]?.name || work[0]?.company || '',
-    jobTitle: work[0]?.position || work[0]?.title || basics?.label || context.title || '',
+    address: basics?.location?.address || user?.address || '',
+    postalCode: basics?.location?.postalCode || user?.postalCode || '',
+    currentCompany: work0?.name || work0?.company || '',
+    jobTitle: work0?.position || work0?.title || basics?.label || context.title || '',
+    workStartMonth: startParts.month,
+    workStartYear: startParts.year,
+    workEndMonth: endParts.month,
+    workEndYear: endParts.year,
+    isCurrentRole,
     degree: education[0]?.studyType || education[0]?.degree || '',
     school: education[0]?.institution || '',
     summary: String(basics?.summary || cvData?.summary || '').trim(),
@@ -750,6 +778,11 @@ export class UnifiedApplyService {
           break;
         case 'workable':
           applyResult = await this.applyToWorkable(userId, context, jobApp, screeningAnswers);
+          break;
+        case 'personio':
+        case 'recruitee':
+        case 'bamboohr':
+          applyResult = await this.applyToStandardAts(context.atsType, userId, context, jobApp, screeningAnswers);
           break;
         case 'naukri':
           applyResult = await this.applyToNaukri(userId, context, jobApp, screeningAnswers);
@@ -1314,7 +1347,7 @@ export class UnifiedApplyService {
 
     // Attempt Playwright automation for Greenhouse
     try {
-      const { detectGreenhouseFields, fillGreenhouseFields, submitGreenhouseForm, detectCAPTCHA } = await import('./atsPlaywrightService');
+      const { detectGreenhouseFields, fillGreenhouseFields, submitGreenhouseForm, detectCAPTCHA, waitForAtsFormReady } = await import('./atsPlaywrightService');
 
       /*
         The Playwright context used to be named `context` here, shadowing the `ApplyJobContext`
@@ -1338,6 +1371,7 @@ export class UnifiedApplyService {
         // to the Greenhouse embed endpoint first — see resolveGreenhouseNavigationUrl.
         const navigationUrl = resolveGreenhouseNavigationUrl(context.jobUrl);
         await page.goto(navigationUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await waitForAtsFormReady(page);
 
         // CAPTCHA check before any interaction
         const captchaCheck = await detectCAPTCHA(page);
@@ -1405,13 +1439,15 @@ export class UnifiedApplyService {
 
           The operator detail goes to the log; `message` stays user-facing copy (SB-08).
         */
-        if (!resume) {
+        if (!resume || fillResult.errors.some((e) => e.toLowerCase().includes('upload resume'))) {
+          const uploadErr = fillResult.errors.find((e) => e.toLowerCase().includes('upload resume'));
           console.error(
             '[greenhouse] Refusing to submit without a resume attachment',
             JSON.stringify({
               applicationId: jobApp._id.toString(),
               navigationUrl,
               filledFields: fillResult?.fieldsFilled,
+              uploadErr,
             })
           );
 
@@ -1421,6 +1457,7 @@ export class UnifiedApplyService {
             applicationId: jobApp._id.toString(),
             status: 'action_required',
             message: `We opened the ${context.company} application form but your tailored CV wasn't ready to attach, so nothing was submitted. Apply on the employer site, or retry once your documents are ready.`,
+            operatorDetail: uploadErr,
             screeningAnswers,
             nextStep: `Apply at ${context.jobUrl}`,
           };
@@ -1490,17 +1527,64 @@ export class UnifiedApplyService {
     }
   }
 
-  // ==========================================
-  // LEVER HANDLER
-  // ==========================================
-  private static async applyToLever(
+  /**
+   * Shared navigation helper: open an ATS posting URL and ensure we land on the actual application
+   * form (following `/apply`, `/application`, or clicking the Apply CTA when on a description page).
+   */
+  private static async navigateToAtsForm(page: any, atsType: ATSType, jobUrl: string): Promise<void> {
+    const { waitForAtsFormReady } = await import('./atsPlaywrightService');
+    const cleanUrl = (jobUrl || '').trim().replace(/\/+$/, '');
+
+    let initialUrl = jobUrl;
+    if (atsType === 'lever' && cleanUrl && !/\/apply$/i.test(cleanUrl)) {
+      initialUrl = `${cleanUrl}/apply`;
+    } else if (atsType === 'ashby' && cleanUrl && !/\/application$/i.test(cleanUrl)) {
+      initialUrl = `${cleanUrl}/application`;
+    } else if ((atsType === 'workable' || atsType === 'personio') && cleanUrl && !/\/apply$/i.test(cleanUrl)) {
+      initialUrl = `${cleanUrl}/apply`;
+    }
+
+    await page.goto(initialUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitForAtsFormReady(page);
+
+    const hasFormInputs = await page
+      .evaluate(() => document.querySelectorAll('form input:not([type="hidden"]), input[name="_systemfield_name"], input[name="email"]').length > 0)
+      .catch(() => false);
+
+    if (!hasFormInputs) {
+      // Fallback: load original URL and click the Apply link/button if present
+      if (initialUrl !== jobUrl) {
+        await page.goto(jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await waitForAtsFormReady(page, 4000);
+      }
+      const applyTrigger = await page.$(
+        'a[href*="/apply"], a[href*="/application"], button:has-text("Apply now"), a:has-text("Apply now"), a:has-text("Apply for this job"), button:has-text("Apply for this job"), button:has-text("Apply for This Job"), button:has-text("Apply"), a:has-text("Apply")'
+      );
+      if (applyTrigger) {
+        await applyTrigger.click().catch(() => {});
+        await page.waitForTimeout(1500);
+        await waitForAtsFormReady(page);
+      }
+    }
+  }
+
+  /**
+   * Shared Playwright ATS runner used across Lever, Ashby, Workable, Personio, Recruitee, and BambooHR.
+   */
+  private static async runPlaywrightAdapter(
+    atsType: ATSType,
     userId: string,
     context: ApplyJobContext,
     jobApp: any,
-    screeningAnswers: any[]
+    screeningAnswers: any[],
+    handlers: {
+      detect: (page: any) => Promise<any>;
+      fill: (page: any, fields: any[], candidateData: any) => Promise<any>;
+      submit: (page: any) => Promise<any>;
+    }
   ): Promise<ApplyResult> {
     try {
-      const { detectLeverFields, fillLeverFields, submitLeverForm, detectCAPTCHA } = await import('./atsPlaywrightService');
+      const { detectCAPTCHA } = await import('./atsPlaywrightService');
 
       let browser: any = null;
       let ctx: any = null;
@@ -1511,39 +1595,40 @@ export class UnifiedApplyService {
         ctx = await createStealthContext(browser);
         page = await ctx.newPage();
 
-        await page.goto(context.jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await this.navigateToAtsForm(page, atsType, context.jobUrl);
 
         const captchaCheck = await detectCAPTCHA(page);
         if (captchaCheck.detected) {
           return {
             success: true,
-            atsType: 'lever',
+            atsType,
             applicationId: jobApp._id.toString(),
             status: 'action_required',
-            message: `CAPTCHA detected on application (${captchaCheck.type}). Manual completion required.`,
+            message: `A CAPTCHA is blocking automated submission for ${context.company}. Please complete it manually on the employer\u2019s site.`,
+            operatorDetail: `CAPTCHA detected on ${atsType} (${captchaCheck.type})`,
             screeningAnswers,
             nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
           };
         }
 
-        const detection = await detectLeverFields(page);
+        const detection = await handlers.detect(page);
         if (!detection.formDetected) {
           return {
             success: true,
-            atsType: 'lever',
+            atsType,
             applicationId: jobApp._id.toString(),
             status: 'action_required',
-            message: `No application form detected at ${context.jobUrl}. The job may have been filled or the URL may be incorrect.`,
+            message: `No application form detected at ${page.url()}. The job may have been filled or the URL may be incorrect.`,
             screeningAnswers,
             nextStep: 'Verify the application URL and submit manually',
           };
         }
 
-        await reportAtsStep(jobApp._id.toString(), 'lever', 'detected', context, {
+        await reportAtsStep(jobApp._id.toString(), atsType, 'detected', context, {
           fields: detection.fields,
         });
 
-        const { candidateData, fullName } = await assembleCandidateProfile(
+        const { candidateData, resume, fullName } = await assembleCandidateProfile(
           userId,
           jobApp._id.toString(),
           context,
@@ -1552,30 +1637,46 @@ export class UnifiedApplyService {
         );
         const coverLetter = await resolveCoverLetterAttachment(jobApp._id.toString(), userId, fullName);
 
-        const fillResult = await fillLeverFields(page, detection.fields, {
+        const fillResult = await handlers.fill(page, detection.fields, {
           ...candidateData,
           coverLetterPdf: coverLetter?.buffer,
           coverLetterFileName: coverLetter?.fileName,
         });
 
-        await reportAtsStep(jobApp._id.toString(), 'lever', 'filled', context, {
+        await reportAtsStep(jobApp._id.toString(), atsType, 'filled', context, {
           fields: detection.fields,
           filledCount: fillResult?.fieldsFilled,
           skippedNames: (fillResult?.skippedFields || []).map((s: any) => s.name),
         });
 
-        await reportAtsStep(jobApp._id.toString(), 'lever', 'submitting', context);
+        const resumeUploadFailed = (fillResult?.errors || []).find((e: string) =>
+          e.toLowerCase().includes('upload resume')
+        );
+        if (!resume || resumeUploadFailed) {
+          return {
+            success: true,
+            atsType,
+            applicationId: jobApp._id.toString(),
+            status: 'action_required',
+            message: `We opened the ${context.company} application form but your tailored CV wasn't ready to attach, so nothing was submitted. Apply on the employer site, or retry once your documents are ready.`,
+            operatorDetail: resumeUploadFailed || 'Resume PDF buffer unavailable',
+            screeningAnswers,
+            nextStep: `Apply at ${context.jobUrl}`,
+          };
+        }
 
-        const submissionResult = await submitLeverForm(page);
+        await reportAtsStep(jobApp._id.toString(), atsType, 'submitting', context);
+
+        const submissionResult = await handlers.submit(page);
 
         if (submissionResult.hasCAPTCHA) {
           return {
             success: true,
-            atsType: 'lever',
+            atsType,
             applicationId: jobApp._id.toString(),
             status: 'action_required',
             message: `A CAPTCHA is blocking automated submission for ${context.company}. Please complete it manually on the employer\u2019s site.`,
-            operatorDetail: `CAPTCHA appeared during Lever submission (${submissionResult.error})`,
+            operatorDetail: `CAPTCHA appeared during ${atsType} submission (${submissionResult.error})`,
             screeningAnswers,
             nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
           };
@@ -1584,7 +1685,7 @@ export class UnifiedApplyService {
         if (submissionResult.confirmed) {
           return {
             success: true,
-            atsType: 'lever',
+            atsType,
             applicationId: jobApp._id.toString(),
             status: 'applied',
             message: `Application submitted to ${context.company} via ATS.`,
@@ -1596,10 +1697,11 @@ export class UnifiedApplyService {
 
         return {
           success: true,
-          atsType: 'lever',
+          atsType,
           applicationId: jobApp._id.toString(),
           status: 'action_required',
           message: `Automated submission could not be confirmed for ${context.company}. Please verify manually.`,
+          operatorDetail: submissionResult.error,
           screeningAnswers,
           nextStep: `Check ${context.jobUrl} for submission status`,
         };
@@ -1609,8 +1711,25 @@ export class UnifiedApplyService {
         if (browser) try { await browser.close(); } catch { /* ignore */ }
       }
     } catch (error: any) {
-      return this.automationUnavailable('lever', context, jobApp, screeningAnswers, error);
+      return this.automationUnavailable(atsType, context, jobApp, screeningAnswers, error);
     }
+  }
+
+  // ==========================================
+  // LEVER HANDLER
+  // ==========================================
+  private static async applyToLever(
+    userId: string,
+    context: ApplyJobContext,
+    jobApp: any,
+    screeningAnswers: any[]
+  ): Promise<ApplyResult> {
+    const { detectLeverFields, fillLeverFields, submitLeverForm } = await import('./atsPlaywrightService');
+    return this.runPlaywrightAdapter('lever', userId, context, jobApp, screeningAnswers, {
+      detect: detectLeverFields,
+      fill: fillLeverFields,
+      submit: submitLeverForm,
+    });
   }
 
   // ==========================================
@@ -1622,118 +1741,12 @@ export class UnifiedApplyService {
     jobApp: any,
     screeningAnswers: any[]
   ): Promise<ApplyResult> {
-    try {
-      const { detectAshbyFields, fillAshbyFields, submitAshbyForm, detectCAPTCHA } = await import('./atsPlaywrightService');
-
-      let browser: any = null;
-      let ctx: any = null;
-      let page: any = null;
-
-      try {
-        browser = (await acquirePlaywrightBrowser()).browser;
-        ctx = await createStealthContext(browser);
-        page = await ctx.newPage();
-
-        await page.goto(context.jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
-
-        const captchaCheck = await detectCAPTCHA(page);
-        if (captchaCheck.detected) {
-          return {
-            success: true,
-            atsType: 'ashby',
-            applicationId: jobApp._id.toString(),
-            status: 'action_required',
-            message: `CAPTCHA detected on Ashby application (${captchaCheck.type}). Manual completion required.`,
-            screeningAnswers,
-            nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
-          };
-        }
-
-        const detection = await detectAshbyFields(page);
-        if (!detection.formDetected) {
-          return {
-            success: true,
-            atsType: 'ashby',
-            applicationId: jobApp._id.toString(),
-            status: 'action_required',
-            message: `No application form detected at ${context.jobUrl}. The job may have been filled or the URL may be incorrect.`,
-            screeningAnswers,
-            nextStep: 'Verify the application URL and submit manually',
-          };
-        }
-
-        await reportAtsStep(jobApp._id.toString(), 'ashby', 'detected', context, {
-          fields: detection.fields,
-        });
-
-        const { candidateData, fullName } = await assembleCandidateProfile(
-          userId,
-          jobApp._id.toString(),
-          context,
-          jobApp,
-          screeningAnswers
-        );
-        const coverLetter = await resolveCoverLetterAttachment(jobApp._id.toString(), userId, fullName);
-
-        const fillResult = await fillAshbyFields(page, detection.fields, {
-          ...candidateData,
-          coverLetterPdf: coverLetter?.buffer,
-          coverLetterFileName: coverLetter?.fileName,
-        });
-
-        await reportAtsStep(jobApp._id.toString(), 'ashby', 'filled', context, {
-          fields: detection.fields,
-          filledCount: fillResult?.fieldsFilled,
-          skippedNames: (fillResult?.skippedFields || []).map((s: any) => s.name),
-        });
-
-        await reportAtsStep(jobApp._id.toString(), 'ashby', 'submitting', context);
-
-        const submissionResult = await submitAshbyForm(page);
-
-        if (submissionResult.hasCAPTCHA) {
-          return {
-            success: true,
-            atsType: 'ashby',
-            applicationId: jobApp._id.toString(),
-            status: 'action_required',
-            message: `A CAPTCHA is blocking automated submission for ${context.company}. Please complete it manually on the employer\u2019s site.`,
-            operatorDetail: `CAPTCHA appeared during Ashby submission (${submissionResult.error})`,
-            screeningAnswers,
-            nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
-          };
-        }
-
-        if (submissionResult.confirmed) {
-          return {
-            success: true,
-            atsType: 'ashby',
-            applicationId: jobApp._id.toString(),
-            status: 'applied',
-            message: `Application submitted to ${context.company} via ATS.`,
-            screeningAnswers,
-            confirmationId: submissionResult.confirmationId,
-            confirmationUrl: submissionResult.confirmationUrl,
-          };
-        }
-
-        return {
-          success: true,
-          atsType: 'ashby',
-          applicationId: jobApp._id.toString(),
-          status: 'action_required',
-          message: `Automated submission could not be confirmed for ${context.company}. Please verify manually.`,
-          screeningAnswers,
-          nextStep: `Check ${context.jobUrl} for submission status`,
-        };
-      } finally {
-        if (page) try { await page.close(); } catch { /* ignore */ }
-        if (ctx) try { await ctx.close(); } catch { /* ignore */ }
-        if (browser) try { await browser.close(); } catch { /* ignore */ }
-      }
-    } catch (error: any) {
-      return this.automationUnavailable('ashby', context, jobApp, screeningAnswers, error);
-    }
+    const { detectAshbyFields, fillAshbyFields, submitAshbyForm } = await import('./atsPlaywrightService');
+    return this.runPlaywrightAdapter('ashby', userId, context, jobApp, screeningAnswers, {
+      detect: detectAshbyFields,
+      fill: fillAshbyFields,
+      submit: submitAshbyForm,
+    });
   }
 
   // ==========================================
@@ -1745,118 +1758,30 @@ export class UnifiedApplyService {
     jobApp: any,
     screeningAnswers: any[]
   ): Promise<ApplyResult> {
-    try {
-      const { detectWorkableFields, fillWorkableFields, submitWorkableForm, detectCAPTCHA } = await import('./atsPlaywrightService');
+    const { detectWorkableFields, fillWorkableFields, submitWorkableForm } = await import('./atsPlaywrightService');
+    return this.runPlaywrightAdapter('workable', userId, context, jobApp, screeningAnswers, {
+      detect: detectWorkableFields,
+      fill: fillWorkableFields,
+      submit: submitWorkableForm,
+    });
+  }
 
-      let browser: any = null;
-      let ctx: any = null;
-      let page: any = null;
-
-      try {
-        browser = (await acquirePlaywrightBrowser()).browser;
-        ctx = await createStealthContext(browser);
-        page = await ctx.newPage();
-
-        await page.goto(context.jobUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
-
-        const captchaCheck = await detectCAPTCHA(page);
-        if (captchaCheck.detected) {
-          return {
-            success: true,
-            atsType: 'workable',
-            applicationId: jobApp._id.toString(),
-            status: 'action_required',
-            message: `CAPTCHA detected on application (${captchaCheck.type}). Manual completion required.`,
-            screeningAnswers,
-            nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
-          };
-        }
-
-        const detection = await detectWorkableFields(page);
-        if (!detection.formDetected) {
-          return {
-            success: true,
-            atsType: 'workable',
-            applicationId: jobApp._id.toString(),
-            status: 'action_required',
-            message: `No application form detected at ${context.jobUrl}. The job may have been filled or the URL may be incorrect.`,
-            screeningAnswers,
-            nextStep: 'Verify the application URL and submit manually',
-          };
-        }
-
-        await reportAtsStep(jobApp._id.toString(), 'workable', 'detected', context, {
-          fields: detection.fields,
-        });
-
-        const { candidateData, fullName } = await assembleCandidateProfile(
-          userId,
-          jobApp._id.toString(),
-          context,
-          jobApp,
-          screeningAnswers
-        );
-        const coverLetter = await resolveCoverLetterAttachment(jobApp._id.toString(), userId, fullName);
-
-        const fillResult = await fillWorkableFields(page, detection.fields, {
-          ...candidateData,
-          coverLetterPdf: coverLetter?.buffer,
-          coverLetterFileName: coverLetter?.fileName,
-        });
-
-        await reportAtsStep(jobApp._id.toString(), 'workable', 'filled', context, {
-          fields: detection.fields,
-          filledCount: fillResult?.fieldsFilled,
-          skippedNames: (fillResult?.skippedFields || []).map((s: any) => s.name),
-        });
-
-        await reportAtsStep(jobApp._id.toString(), 'workable', 'submitting', context);
-
-        const submissionResult = await submitWorkableForm(page);
-
-        if (submissionResult.hasCAPTCHA) {
-          return {
-            success: true,
-            atsType: 'workable',
-            applicationId: jobApp._id.toString(),
-            status: 'action_required',
-            message: `A CAPTCHA is blocking automated submission for ${context.company}. Please complete it manually on the employer\u2019s site.`,
-            operatorDetail: `CAPTCHA appeared during Workable submission (${submissionResult.error})`,
-            screeningAnswers,
-            nextStep: `Complete CAPTCHA at ${context.jobUrl} and submit manually`,
-          };
-        }
-
-        if (submissionResult.confirmed) {
-          return {
-            success: true,
-            atsType: 'workable',
-            applicationId: jobApp._id.toString(),
-            status: 'applied',
-            message: `Application submitted to ${context.company} via ATS.`,
-            screeningAnswers,
-            confirmationId: submissionResult.confirmationId,
-            confirmationUrl: submissionResult.confirmationUrl,
-          };
-        }
-
-        return {
-          success: true,
-          atsType: 'workable',
-          applicationId: jobApp._id.toString(),
-          status: 'action_required',
-          message: `Automated submission could not be confirmed for ${context.company}. Please verify manually.`,
-          screeningAnswers,
-          nextStep: `Check ${context.jobUrl} for submission status`,
-        };
-      } finally {
-        if (page) try { await page.close(); } catch { /* ignore */ }
-        if (ctx) try { await ctx.close(); } catch { /* ignore */ }
-        if (browser) try { await browser.close(); } catch { /* ignore */ }
-      }
-    } catch (error: any) {
-      return this.automationUnavailable('workable', context, jobApp, screeningAnswers, error);
-    }
+  // ==========================================
+  // PERSONIO / RECRUITEE / BAMBOOHR HANDLER
+  // ==========================================
+  private static async applyToStandardAts(
+    atsType: 'personio' | 'recruitee' | 'bamboohr',
+    userId: string,
+    context: ApplyJobContext,
+    jobApp: any,
+    screeningAnswers: any[]
+  ): Promise<ApplyResult> {
+    const { detectStandardAtsFields, fillStandardAtsFields, submitStandardAtsForm } = await import('./atsPlaywrightService');
+    return this.runPlaywrightAdapter(atsType, userId, context, jobApp, screeningAnswers, {
+      detect: (page) => detectStandardAtsFields(page, atsType),
+      fill: (page, fields, candidateData) => fillStandardAtsFields(page, fields, candidateData, atsType),
+      submit: (page) => submitStandardAtsForm(page, atsType),
+    });
   }
 
   // ==========================================

@@ -14,6 +14,9 @@ export const AUTO_APPLY_SUPPORTED_ATS = [
   'lever',
   'ashby',
   'workable',
+  'personio',
+  'recruitee',
+  'bamboohr',
   'naukri',
   'indeed',
 ] as const;
@@ -42,6 +45,9 @@ export const PLAYWRIGHT_AUTOMATABLE_ATS = [
   'lever',
   'ashby',
   'workable',
+  'personio',
+  'recruitee',
+  'bamboohr',
 ] as const;
 
 export type PlaywrightAutomatableAts = (typeof PLAYWRIGHT_AUTOMATABLE_ATS)[number];
@@ -100,6 +106,11 @@ export type DetectedAts =
   | 'lever'
   | 'ashby'
   | 'workable'
+  | 'personio'
+  | 'recruitee'
+  | 'bamboohr'
+  | 'smartrecruiters'
+  | 'icims'
   | 'workday'
   | 'naukri'
   | 'indeed'
@@ -179,15 +190,18 @@ export function detectAtsFromUrl(url?: string | null): DetectedAts | null {
   if (!url || typeof url !== 'string') return null;
 
   let host = '';
+  let pathname = '';
   let search = '';
   try {
     const parsed = new URL(url);
     host = parsed.hostname.toLowerCase();
+    pathname = parsed.pathname.toLowerCase();
     search = parsed.search.toLowerCase();
   } catch {
     // Not a parseable absolute URL — fall back to substring matching over the raw string.
     const lower = url.toLowerCase();
     host = lower;
+    pathname = lower;
     search = lower;
   }
 
@@ -196,6 +210,11 @@ export function detectAtsFromUrl(url?: string | null): DetectedAts | null {
   if (host.includes('lever.co')) return 'lever';
   if (host.includes('ashbyhq.com')) return 'ashby';
   if (host.includes('workable.com')) return 'workable';
+  if (host.includes('personio.de') || host.includes('personio.com')) return 'personio';
+  if (host.includes('recruitee.com') || /\/o\/[^/]+\/c\/new\/?$/.test(pathname)) return 'recruitee';
+  if (host.includes('bamboohr.com')) return 'bamboohr';
+  if (host.includes('smartrecruiters.com')) return 'smartrecruiters';
+  if (host.includes('icims.com')) return 'icims';
   if (host.includes('myworkdayjobs.com') || host.includes('myworkdaysite.com')) return 'workday';
   if (host.includes('naukri.com')) return 'naukri';
   if (host.includes('indeed.')) return 'indeed';

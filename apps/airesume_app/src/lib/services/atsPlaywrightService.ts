@@ -48,11 +48,18 @@ export interface CandidateData {
   location?: string;
   city?: string;
   country?: string;
+  address?: string;
+  postalCode?: string;
   workAuthorization?: boolean;
   visaSponsorship?: boolean;
   salaryExpectation?: string;
   noticePeriod?: string;
   yearsOfExperience?: string | number;
+  workStartMonth?: string;
+  workStartYear?: string;
+  workEndMonth?: string;
+  workEndYear?: string;
+  isCurrentRole?: boolean;
   resumePdf?: Buffer;
   resumeFileName?: string;
   coverLetterPdf?: Buffer;
@@ -182,6 +189,78 @@ export async function detectCAPTCHA(page: Page): Promise<{ detected: boolean; ty
 }
 
 /**
+ * Wait for a client-rendered ATS form (React/SPA) to hydrate and expose interactive inputs.
+ */
+export async function waitForAtsFormReady(page: Page, timeoutMs = 12_000): Promise<void> {
+  try {
+    await page.waitForSelector(
+      'form input:not([type="hidden"]), form textarea, form select, input[name="_systemfield_name"], input[name="email"], #first_name, #email, input[type="file"]',
+      { timeout: timeoutMs }
+    );
+    await page.waitForTimeout(400);
+  } catch {
+    // Best-effort: caller proceeds to field detection and handles missing forms cleanly
+  }
+}
+
+/**
+ * Upload a PDF buffer using Playwright's auto-retrying Locator API so React re-renders
+ * never fail with "Cannot set input files to detached element".
+ */
+export async function uploadFileToInput(
+  page: Page,
+  selectors: string[],
+  buffer: Buffer | undefined,
+  fileName: string,
+  opts?: { excludeDataUi?: string[] }
+): Promise<{ found: boolean; uploaded: boolean; error?: string }> {
+  if (!buffer) {
+    return { found: false, uploaded: false, error: 'Missing PDF buffer' };
+  }
+
+  const normalizedBuffer = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const excluded = new Set((opts?.excludeDataUi || []).map((v) => v.toLowerCase()));
+
+  for (const selector of selectors) {
+    try {
+      const count = await page.locator(selector).count().catch(() => 0);
+      if (count === 0) continue;
+
+      for (let i = 0; i < count; i++) {
+        const loc = page.locator(selector).nth(i);
+        const meta = await loc
+          .evaluate((el: HTMLElement) => ({
+            tag: el.tagName.toLowerCase(),
+            type: el.getAttribute('type')?.toLowerCase() || '',
+            dataUi: (el.getAttribute('data-ui') || el.getAttribute('data-qa') || '').toLowerCase(),
+            accept: (el.getAttribute('accept') || '').toLowerCase(),
+          }))
+          .catch(() => null);
+
+        if (!meta || meta.tag !== 'input' || meta.type !== 'file') continue;
+        if (meta.dataUi && excluded.has(meta.dataUi)) continue;
+        // Never upload a resume PDF into an image-only avatar uploader
+        if (meta.accept && !meta.accept.includes('pdf') && /image\/|\.(jpg|jpeg|png|gif)/i.test(meta.accept)) {
+          continue;
+        }
+
+        await loc.setInputFiles({
+          name: fileName,
+          mimeType: 'application/pdf',
+          buffer: normalizedBuffer,
+        });
+        await page.waitForTimeout(1500);
+        return { found: true, uploaded: true };
+      }
+    } catch (err: any) {
+      return { found: true, uploaded: false, error: err?.message || String(err) };
+    }
+  }
+
+  return { found: false, uploaded: false };
+}
+
+/**
  * Resolve candidate value for a given field label (deterministic first, then AI-resolved via agy_bridge).
  */
 function resolveCandidateValueForLabel(
@@ -202,10 +281,10 @@ function resolveCandidateValueForLabel(
   }
 
   // 2. Name fields
-  if (/^first\s*name/i.test(lowerLabel) || /given\s*name/i.test(lowerLabel)) {
+  if (/^(legal\s*)?first\s*name/i.test(lowerLabel) || /given\s*name/i.test(lowerLabel)) {
     return candidateData.firstName || '';
   }
-  if (/^last\s*name/i.test(lowerLabel) || /surname/i.test(lowerLabel) || /family\s*name/i.test(lowerLabel)) {
+  if (/^(legal\s*)?last\s*name/i.test(lowerLabel) || /surname/i.test(lowerLabel) || /family\s*name/i.test(lowerLabel)) {
     return candidateData.lastName || '';
   }
   if (/^full\s*name/i.test(lowerLabel) || /^name$/i.test(lowerLabel)) {
@@ -251,11 +330,23 @@ function resolveCandidateValueForLabel(
   if (/government|public official/i.test(lowerLabel)) {
     return 'No';
   }
-  if (/^current\s*(employer|company|organization)$/i.test(lowerLabel)) {
+  if (/^(current\s*)?(employer|company(\s*name)?|organization)$/i.test(lowerLabel)) {
     return candidateData.currentCompany || '';
   }
-  if (/^(current\s*)?(job\s*title|role|position)$/i.test(lowerLabel)) {
+  if (/^(current\s*)?(job\s*title|role|position|title)$/i.test(lowerLabel)) {
     return candidateData.jobTitle || '';
+  }
+  if (/start\s*date\s*month/i.test(lowerLabel) && candidateData.workStartMonth) {
+    return candidateData.workStartMonth;
+  }
+  if (/start\s*date\s*year/i.test(lowerLabel) && candidateData.workStartYear) {
+    return candidateData.workStartYear;
+  }
+  if (/end\s*date\s*month/i.test(lowerLabel) && candidateData.workEndMonth) {
+    return candidateData.workEndMonth;
+  }
+  if (/end\s*date\s*year/i.test(lowerLabel) && candidateData.workEndYear) {
+    return candidateData.workEndYear;
   }
   if (/^(school|university|institution|college)$/i.test(lowerLabel)) {
     return candidateData.school || '';
@@ -268,11 +359,17 @@ function resolveCandidateValueForLabel(
   }
 
   // 8. Location / Residence (never fabricate a default city)
-  if (/country.*reside|residence|current.*country/i.test(lowerLabel)) {
+  if (/^country$|country.*reside|residence|current.*country/i.test(lowerLabel)) {
     return candidateData.country || '';
   }
-  if (/^(location|city|current\s*location|current\s*city)$/i.test(lowerLabel)) {
+  if (/^(location|city|current\s*location|current\s*city|preferred.*location)$/i.test(lowerLabel)) {
     return candidateData.city || candidateData.location || '';
+  }
+  if (/^(street\s*)?address$/i.test(lowerLabel)) {
+    return candidateData.address || candidateData.location || candidateData.city || '';
+  }
+  if (/^(post(al)?\s*code|zip(\s*code)?)$/i.test(lowerLabel)) {
+    return candidateData.postalCode || '';
   }
 
   // 9. EEO / Demographics (Standard compliance fields)
@@ -391,16 +488,17 @@ async function prefetchAiFieldAnswersForPage(
     const extraDescriptors = await page.evaluate(() => {
       const found: Array<{ key: string; label: string; type: string; required: boolean; options?: string[] }> = [];
       const containers = document.querySelectorAll(
-        '.field-wrapper, .field, .application-question, [id^="job_application_answers_attributes"], div[data-ui="field"], div[data-ui="form-field"]'
+        '.field-wrapper, .field, .text-input-wrapper, .select, .application-question, [id^="job_application_answers_attributes"], div[data-ui="field"], div[data-ui="form-field"], div[class*="ashby-application-form-field-entry"], div[class*="fieldEntry"]'
       );
       containers.forEach((c: Element, idx: number) => {
         const lbl = c.querySelector('label, [class*="label"], legend');
         const labelText = (lbl?.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim();
-        if (!labelText) return;
-        const input = c.querySelector('input:not([type="hidden"]):not([type="file"]), textarea, select, [role="combobox"]');
+        if (!labelText || /leave this field blank|do not fill|honeypot/i.test(labelText)) return;
+        const input = c.querySelector('input:not([type="hidden"]):not([type="file"]):not(.iti__search-input), textarea, select, [role="combobox"]');
         if (!input) return;
         const id = input.getAttribute('id') || '';
         const name = input.getAttribute('name') || '';
+        if (/honeypot|nickname_/i.test(id) || /honeypot/i.test(name)) return;
         const key = id ? `#${id}` : name ? `[name="${name}"]` : `wrapper_${idx}`;
         const tag = input.tagName.toLowerCase();
         const type = input.getAttribute('role') === 'combobox'
@@ -467,6 +565,20 @@ async function fillFieldIntelligently(
   const el = await page.$(selector).catch(() => null);
   if (!el) return false;
 
+  const isHoneypot = await el
+    .evaluate((n: HTMLElement) => {
+      const id = (n.id || '').toLowerCase();
+      const name = (n.getAttribute('name') || '').toLowerCase();
+      const ariaHidden = n.getAttribute('aria-hidden') === 'true';
+      const tabIndex = n.getAttribute('tabindex') === '-1';
+      if (id.includes('honeypot') || name.includes('honeypot') || /^nickname_/.test(id)) return true;
+      if (ariaHidden && tabIndex) return true;
+      const lbl = (n.closest('label')?.textContent || '').toLowerCase();
+      return /leave this field blank|do not fill|honeypot/i.test(lbl);
+    })
+    .catch(() => false);
+  if (isHoneypot) return false;
+
   const isVisible = await el.isVisible().catch(() => false);
   if (!isVisible && fieldType !== 'file' && fieldType !== 'radio' && fieldType !== 'checkbox') {
     return false;
@@ -505,7 +617,7 @@ async function fillFieldIntelligently(
         const aiChoice = await answerFormFieldsWithAgy(
           [{ key: 'cb', label, type: 'select', required: isRequired, options: optionTexts }],
           candidateData,
-          15_000
+          35_000
         );
         if (aiChoice.cb) chosenText = matchOptionText(optionTexts, aiChoice.cb);
       }
@@ -592,6 +704,8 @@ async function fillFieldIntelligently(
         if (id) {
           rText += ' ' + (await page.$eval(`label[for="${id}"]`, (l: any) => l.textContent || '').catch(() => ''));
         }
+        const wrappedLabel = await radio.evaluate((r: HTMLElement) => r.closest('label')?.textContent || '').catch(() => '');
+        if (wrappedLabel) rText += ' ' + wrappedLabel;
         rText = rText.trim().toLowerCase();
 
         let shouldCheck = false;
@@ -616,7 +730,15 @@ async function fillFieldIntelligently(
 
   // 3. Checkboxes
   if (effectiveType === 'checkbox') {
-    if (answer === 'true' || answer.toLowerCase() === 'yes' || isRequired || /agree|consent|certify|acknowledge|terms|privacy/i.test(lowerLabel)) {
+    const cbLabel = await el
+      .evaluate((c: HTMLElement) => {
+        const id = c.id;
+        const forLbl = id ? document.querySelector(`label[for="${id}"]`)?.textContent : '';
+        return (forLbl || c.closest('label')?.textContent || '').trim();
+      })
+      .catch(() => '');
+    const effectiveLabel = `${lowerLabel} ${cbLabel.toLowerCase()}`;
+    if (answer === 'true' || answer.toLowerCase() === 'yes' || isRequired || /agree|consent|certify|acknowledge|terms|privacy/i.test(effectiveLabel)) {
       await el.check().catch(async () => await el.click().catch(() => {}));
       return true;
     }
@@ -706,23 +828,32 @@ export async function detectGreenhouseFields(page: Page): Promise<ATSDetectionRe
     }
   }
 
-  // Detect custom questions and compliance fields
+  // Detect custom questions and compliance fields (supports both legacy .field/.field-wrapper and new React .text-input-wrapper/.select/.checkbox)
   try {
     const detectedCustom = await page.evaluate(() => {
       const items: Array<{ id: string; name: string; label: string; type: string; required: boolean; selector: string }> = [];
-      const fieldContainers = document.querySelectorAll('.field-wrapper, .field, [id^="job_application_answers_attributes"], .application-question');
+      const fieldContainers = document.querySelectorAll(
+        '.field-wrapper, .field, [id^="job_application_answers_attributes"], .application-question, .text-input-wrapper, .select, .checkbox'
+      );
 
       fieldContainers.forEach((container) => {
         const labelEl = container.querySelector('label');
         const labelText = (labelEl?.textContent || '').trim().replace(/\s*\*\s*$/, '').trim();
-        const inputEl = container.querySelector('input:not([type="hidden"]), select, textarea');
+        const inputEl = container.querySelector(
+          'input:not([type="hidden"]):not(.iti__search-input):not([class*="requiredInput"]), select, textarea, [role="combobox"]'
+        );
         if (!inputEl) return;
 
         const id = inputEl.getAttribute('id') || '';
         const name = inputEl.getAttribute('name') || '';
         const tagName = inputEl.tagName.toLowerCase();
         const inputType = inputEl.getAttribute('type')?.toLowerCase() || '';
-        const type = tagName === 'select' ? 'select' : (tagName === 'textarea' ? 'textarea' : (inputType || 'text'));
+        const role = inputEl.getAttribute('role')?.toLowerCase() || '';
+        const type = role === 'combobox'
+          ? 'combobox'
+          : tagName === 'select'
+            ? 'select'
+            : (tagName === 'textarea' ? 'textarea' : (inputType || 'text'));
         const required = inputEl.hasAttribute('required') ||
                          inputEl.getAttribute('aria-required') === 'true' ||
                          (labelEl?.textContent || '').includes('*');
@@ -783,7 +914,27 @@ export async function fillGreenhouseFields(
     'input[data-qa="portfolio"]': candidateData.portfolio || '',
   };
 
-  // 1. Standard text fields
+  // 1. Standard text fields (handle intl-tel-input country selector if present before #phone)
+  if (candidateData.country) {
+    try {
+      const itiFlagBtn = await page.$('.iti__selected-country, button.iti__selected-dial-code');
+      if (itiFlagBtn) {
+        await itiFlagBtn.click().catch(() => {});
+        await page.waitForTimeout(250);
+        const searchInp = await page.$('#iti-0__search-input, input.iti__search-input');
+        if (searchInp) {
+          await searchInp.fill(candidateData.country).catch(() => {});
+          await page.waitForTimeout(250);
+          const firstCountry = await page.$('.iti__country-list .iti__country:not([aria-hidden="true"]), .iti__country-list li.iti__country');
+          if (firstCountry) {
+            await firstCountry.click().catch(() => {});
+            await page.waitForTimeout(200);
+          }
+        }
+      }
+    } catch {}
+  }
+
   for (const [sel, val] of Object.entries(standardSelectors)) {
     if (!val) continue;
     try {
@@ -812,22 +963,24 @@ export async function fillGreenhouseFields(
     }
   } catch {}
 
-  // 2.5. Resume File Upload
-  try {
-    const resumeInput = await page.$(
-      '#resume, input[data-qa="resume"], input[name*="resume"], input[type="file"][accept*="pdf"], input[id*="resume"], input[type="file"]'
-    );
-    if (resumeInput && candidateData.resumePdf) {
-      await resumeInput.setInputFiles({
-        name: candidateData.resumeFileName || 'Resume.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.isBuffer(candidateData.resumePdf) ? candidateData.resumePdf : Buffer.from(candidateData.resumePdf),
-      });
-      await page.waitForTimeout(1000);
-      result.fieldsFilled++;
-    }
-  } catch (error: any) {
-    result.errors.push(`Failed to upload resume: ${error.message}`);
+  // 2.5. Resume File Upload (Locator-based so detached React nodes re-query automatically)
+  const resumeUpload = await uploadFileToInput(
+    page,
+    [
+      'input#resume',
+      'input[data-qa="resume"]',
+      'input[name*="resume"]',
+      'input[id*="resume"]',
+      'input[type="file"][accept*="pdf"]',
+      'input[type="file"]',
+    ],
+    candidateData.resumePdf,
+    candidateData.resumeFileName || 'Resume.pdf'
+  );
+  if (resumeUpload.uploaded) {
+    result.fieldsFilled++;
+  } else if (resumeUpload.found && resumeUpload.error) {
+    result.errors.push(`Failed to upload resume: ${resumeUpload.error}`);
   }
 
   // 3. Education Fields (School and Degree)
@@ -896,16 +1049,29 @@ export async function fillGreenhouseFields(
     // Non-fatal education autofill error
   }
 
-  // 4. Scan all field wrappers for custom questions, React-Selects, checkboxes, and text inputs
+  // 4. Scan all field wrappers (both legacy .field/.field-wrapper and new React .text-input-wrapper/.select/.checkbox)
   try {
-    const wrappers = await page.$$('.field-wrapper, .field, [id^="job_application_answers_attributes"], .application-question');
+    const wrappers = await page.$$(
+      '.field-wrapper, .field, [id^="job_application_answers_attributes"], .application-question, .text-input-wrapper, .select, .checkbox'
+    );
+    const handledInputKeys = new Set<string>([
+      'first_name',
+      'last_name',
+      'email',
+      'phone',
+      'candidate-location',
+      'school--0',
+      'degree--0',
+    ]);
 
     for (const wrapper of wrappers) {
       const info = await wrapper.evaluate((el: HTMLElement) => {
         const lbl = el.querySelector('label');
-        const textInput = el.querySelector('input:not([type="hidden"]):not([type="file"]):not([class*="select__input"]):not([type="checkbox"]):not([type="radio"])');
+        const textInput = el.querySelector(
+          'input:not([type="hidden"]):not([type="file"]):not([class*="select__input"]):not([type="checkbox"]):not([type="radio"]):not(.iti__search-input):not([class*="requiredInput"])'
+        );
         const fileInput = el.querySelector('input[type="file"]');
-        const reactSelect = el.querySelector('.select__input, [role="combobox"]');
+        const reactSelect = el.querySelector('.select__input, [role="combobox"]:not(.iti__search-input)');
         const select = el.querySelector('select');
         const checkboxes = Array.from(el.querySelectorAll('input[type="checkbox"]')).map(c => ({
           id: c.id,
@@ -934,11 +1100,12 @@ export async function fillGreenhouseFields(
       if (!info) continue;
       const labelLower = info.label.toLowerCase();
 
-      // Skip file input and standard fields already filled
+      // Skip file input and standard/already-handled fields
       if (info.hasFileInput) continue;
-      if (['first_name', 'last_name', 'email', 'phone'].includes(info.textInputId)) continue;
-      if (['candidate-location', 'school--0', 'degree--0'].includes(info.reactSelectId)) continue;
       if (info.textInputId?.startsWith('school--') || info.textInputId?.startsWith('degree--')) continue;
+      const dedupeKey = info.reactSelectId || info.textInputId || info.selectId || info.textareaId || '';
+      if (dedupeKey && handledInputKeys.has(dedupeKey)) continue;
+      if (dedupeKey) handledInputKeys.add(dedupeKey);
 
       // 3A. React-Select Dropdowns
       if (info.hasReactSelect && info.reactSelectId) {
@@ -965,9 +1132,9 @@ export async function fillGreenhouseFields(
                 chosenIdx = options.findIndex(o => /^yes/i.test(o));
               } else if (/sponsor/i.test(labelLower) || /employed by/i.test(labelLower) || /relative/i.test(labelLower) || /government/i.test(labelLower)) {
                 chosenIdx = options.findIndex(o => /^no/i.test(o));
-              } else if (/country.*reside|residence/i.test(labelLower)) {
+              } else if (/^country$|country.*reside|residence/i.test(labelLower)) {
                 if (candidateData.country) {
-                  chosenIdx = options.findIndex(o => new RegExp(candidateData.country!, 'i').test(o));
+                  chosenIdx = options.findIndex(o => new RegExp(`^${candidateData.country!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(o) || new RegExp(candidateData.country!, 'i').test(o));
                 }
               } else if (/degree/i.test(labelLower)) {
                 chosenIdx = options.findIndex(o => /master|bachelor/i.test(o));
@@ -981,7 +1148,7 @@ export async function fillGreenhouseFields(
               const aiChoice = await answerFormFieldsWithAgy(
                 [{ key: 'sel', label: info.label, type: 'select', required: info.isRequired, options }],
                 candidateData,
-                15_000
+                35_000
               );
               if (aiChoice.sel) {
                 const matched = matchOptionText(options, aiChoice.sel);
@@ -1015,7 +1182,11 @@ export async function fillGreenhouseFields(
           const locRegex = new RegExp(targetLocation, 'i');
           let anyChecked = false;
           for (const cb of info.checkboxes) {
-            if (locRegex.test(cb.label) || /agree|consent|certify|acknowledge/i.test(cb.label)) {
+            if (
+              locRegex.test(cb.label) ||
+              /agree|consent|certify|acknowledge/i.test(cb.label) ||
+              (candidateData.isCurrentRole && /current\s*role/i.test(cb.label))
+            ) {
               const lbl = await wrapper.$(`label[for="${cb.id}"]`);
               if (lbl) {
                 await lbl.click().catch(() => {});
@@ -1099,19 +1270,15 @@ export async function fillGreenhouseFields(
 
 
   // 5. Handle cover letter file upload
-  try {
-    const clInput = await page.$(
-      'input[data-qa="cover_letter"], input[name*="cover"], input[id*="cover"]'
+  if (candidateData.coverLetterPdf) {
+    const clUpload = await uploadFileToInput(
+      page,
+      ['input#cover_letter', 'input[data-qa="cover_letter"]', 'input[name*="cover"]', 'input[id*="cover"]'],
+      candidateData.coverLetterPdf,
+      candidateData.coverLetterFileName || 'Cover-Letter.pdf'
     );
-    if (clInput && candidateData.coverLetterPdf) {
-      await clInput.setInputFiles({
-        name: candidateData.coverLetterFileName || 'Cover-Letter.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.isBuffer(candidateData.coverLetterPdf) ? candidateData.coverLetterPdf : Buffer.from(candidateData.coverLetterPdf),
-      });
-      result.fieldsFilled++;
-    }
-  } catch {}
+    if (clUpload.uploaded) result.fieldsFilled++;
+  }
 
   return result;
 }
@@ -1377,11 +1544,12 @@ export async function detectLeverFields(page: Page): Promise<ATSDetectionResult>
         const id = input.getAttribute('id') || '';
         if (!name && !id) return null;
         const tagName = input.tagName.toLowerCase();
+        const inputType = input.getAttribute('type')?.toLowerCase() || '';
         return {
           name,
-          selector: name ? `[name="${name}"]` : `#${id}`,
-          label: (label.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim(),
-          type: tagName === 'select' ? 'select' : (tagName === 'textarea' ? 'textarea' : input.getAttribute('type') || 'text'),
+          selector: inputType === 'radio' && name ? `input[type="radio"][name="${name}"]` : (name ? `[name="${name}"]` : `#${id}`),
+          label: (label.textContent || '').replace(/\s+/g, ' ').replace(/\s*[\*✱]\s*$/, '').trim(),
+          type: tagName === 'select' ? 'select' : (tagName === 'textarea' ? 'textarea' : inputType || 'text'),
           required: input.hasAttribute('required') || (label.textContent || '').includes('*') || (div.textContent || '').includes('✱'),
         };
       }).filter(Boolean);
@@ -1476,32 +1644,28 @@ export async function fillLeverFields(
     }
   }
 
-  // File uploads
-  try {
-    const resumeInput = await page.$('input[name="resume"]');
-    if (resumeInput && candidateData.resumePdf) {
-      await resumeInput.setInputFiles({
-        name: candidateData.resumeFileName || 'Resume.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.isBuffer(candidateData.resumePdf) ? candidateData.resumePdf : Buffer.from(candidateData.resumePdf),
-      });
-      result.fieldsFilled++;
-    }
-  } catch (error: any) {
-    result.errors.push(`Failed to upload resume: ${error.message}`);
+  // File uploads (Locator-based)
+  const leverResume = await uploadFileToInput(
+    page,
+    ['input[name="resume"]', 'input#resume-upload-input', 'input[type="file"][accept*="pdf"]'],
+    candidateData.resumePdf,
+    candidateData.resumeFileName || 'Resume.pdf'
+  );
+  if (leverResume.uploaded) {
+    result.fieldsFilled++;
+  } else if (leverResume.found && leverResume.error) {
+    result.errors.push(`Failed to upload resume: ${leverResume.error}`);
   }
 
-  try {
-    const coverInput = await page.$('input[name="cover_letter"]');
-    if (coverInput && candidateData.coverLetterPdf) {
-      await coverInput.setInputFiles({
-        name: candidateData.coverLetterFileName || 'Cover-Letter.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.isBuffer(candidateData.coverLetterPdf) ? candidateData.coverLetterPdf : Buffer.from(candidateData.coverLetterPdf),
-      });
-      result.fieldsFilled++;
-    }
-  } catch {}
+  if (candidateData.coverLetterPdf) {
+    const leverCl = await uploadFileToInput(
+      page,
+      ['input[name="cover_letter"]'],
+      candidateData.coverLetterPdf,
+      candidateData.coverLetterFileName || 'Cover-Letter.pdf'
+    );
+    if (leverCl.uploaded) result.fieldsFilled++;
+  }
 
   return result;
 }
@@ -1665,30 +1829,43 @@ export async function detectAshbyFields(page: Page): Promise<ATSDetectionResult>
     } catch {}
   }
 
-  // Detect custom questions
+  // Detect custom questions (including unlabeled/nested Ashby field entries and radio groups)
   try {
-    const customFields = await page.$$eval('div[class*="ashby-application-form-field-entry"], div[class*="field"], div[class*="form-group"], div[class*="question"]', (divs: any[]) => {
-      return divs.map((div: any) => {
-        const label = div.querySelector('label');
-        const input = div.querySelector('input:not([type="hidden"]):not([type="file"]), textarea, select, [role="combobox"]');
-        if (!label || !input) return null;
-        const name = input.getAttribute('name') || '';
-        const id = input.getAttribute('id') || '';
-        if (!name && !id) return null;
-        const tagName = input.tagName.toLowerCase();
-        return {
-          name,
-          selector: id ? `#${id}` : `[name="${name}"]`,
-          label: (label.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim(),
-          type: input.getAttribute('role') === 'combobox'
-            ? 'combobox'
-            : tagName === 'select'
-              ? 'select'
-              : (tagName === 'textarea' ? 'textarea' : input.getAttribute('type') || 'text'),
-          required: input.hasAttribute('required') || (label.textContent || '').includes('*'),
-        };
-      }).filter(Boolean);
-    });
+    const customFields = await page.$$eval(
+      'div[class*="ashby-application-form-field-entry"], div[class*="fieldEntry"], div[class*="field"], div[class*="form-group"], div[class*="question"]',
+      (divs: any[]) => {
+        const seenSelectors = new Set<string>();
+        const out: any[] = [];
+        for (const div of divs) {
+          const label = div.querySelector('label, span[class*="label"], legend');
+          const input = div.querySelector('input:not([type="hidden"]):not([type="file"]), textarea, select, [role="combobox"]');
+          if (!label || !input) continue;
+          const name = input.getAttribute('name') || '';
+          const id = input.getAttribute('id') || '';
+          if (!name && !id) continue;
+          const selector = name && input.getAttribute('type') === 'radio'
+            ? `input[type="radio"][name="${name}"]`
+            : id
+              ? `#${id}`
+              : `[name="${name}"]`;
+          if (seenSelectors.has(selector)) continue;
+          seenSelectors.add(selector);
+          const tagName = input.tagName.toLowerCase();
+          out.push({
+            name,
+            selector,
+            label: (label.textContent || '').replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim(),
+            type: input.getAttribute('role') === 'combobox'
+              ? 'combobox'
+              : tagName === 'select'
+                ? 'select'
+                : (tagName === 'textarea' ? 'textarea' : input.getAttribute('type') || 'text'),
+            required: input.hasAttribute('required') || input.getAttribute('aria-required') === 'true' || (label.textContent || '').includes('*'),
+          });
+        }
+        return out;
+      }
+    );
 
     for (const cf of customFields) {
       if (cf && !fields.find((f) => f.selector === cf.selector || (cf.name && f.selector.includes(cf.name)))) {
@@ -1781,32 +1958,34 @@ export async function fillAshbyFields(
     }
   }
 
-  // File uploads
-  try {
-    const resumeInput = await page.$('input[name="_systemfield_resume"], input[name="resume"], input[type="file"][accept*="pdf"]');
-    if (resumeInput && candidateData.resumePdf) {
-      await resumeInput.setInputFiles({
-        name: candidateData.resumeFileName || 'Resume.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.isBuffer(candidateData.resumePdf) ? candidateData.resumePdf : Buffer.from(candidateData.resumePdf),
-      });
-      result.fieldsFilled++;
-    }
-  } catch (error: any) {
-    result.errors.push(`Failed to upload resume: ${error.message}`);
+  // File uploads (Locator-based)
+  const ashbyResume = await uploadFileToInput(
+    page,
+    [
+      'input[name="_systemfield_resume"]',
+      'input#_systemfield_resume',
+      'input[name="resume"]',
+      'input[type="file"][accept*="pdf"]',
+      'input[type="file"]',
+    ],
+    candidateData.resumePdf,
+    candidateData.resumeFileName || 'Resume.pdf'
+  );
+  if (ashbyResume.uploaded) {
+    result.fieldsFilled++;
+  } else if (ashbyResume.found && ashbyResume.error) {
+    result.errors.push(`Failed to upload resume: ${ashbyResume.error}`);
   }
 
-  try {
-    const coverInput = await page.$('input[name="cover_letter"]');
-    if (coverInput && candidateData.coverLetterPdf) {
-      await coverInput.setInputFiles({
-        name: candidateData.coverLetterFileName || 'Cover-Letter.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.isBuffer(candidateData.coverLetterPdf) ? candidateData.coverLetterPdf : Buffer.from(candidateData.coverLetterPdf),
-      });
-      result.fieldsFilled++;
-    }
-  } catch {}
+  if (candidateData.coverLetterPdf) {
+    const ashbyCl = await uploadFileToInput(
+      page,
+      ['input[name="cover_letter"]'],
+      candidateData.coverLetterPdf,
+      candidateData.coverLetterFileName || 'Cover-Letter.pdf'
+    );
+    if (ashbyCl.uploaded) result.fieldsFilled++;
+  }
 
   return result;
 }
@@ -1945,10 +2124,15 @@ export async function detectWorkableFields(page: Page): Promise<ATSDetectionResu
   }
 
   const workableSelectors: Array<{ name: string; type: string; selector: string; label: string; required: boolean }> = [
-    { name: 'name', type: 'text', selector: 'input[name="name"], input[name="firstname"]', label: 'Full Name', required: true },
+    { name: 'name', type: 'text', selector: 'input[name="name"], input[name="firstname"]', label: 'First Name', required: true },
+    { name: 'lastname', type: 'text', selector: 'input[name="lastname"]', label: 'Last Name', required: false },
     { name: 'email', type: 'email', selector: 'input[name="email"]', label: 'Email', required: true },
     { name: 'phone', type: 'tel', selector: 'input[name="phone"]', label: 'Phone', required: false },
-    { name: 'resume', type: 'file', selector: 'input[name="resume"], input[data-qa="resume"], input[type="file"]', label: 'Resume/CV', required: true },
+    { name: 'address', type: 'text', selector: 'input[name="address"]', label: 'Address', required: false },
+    { name: 'city', type: 'text', selector: 'input[name="city"]', label: 'City', required: false },
+    { name: 'postcode', type: 'text', selector: 'input[name="postcode"]', label: 'Postal Code', required: false },
+    { name: 'country', type: 'text', selector: 'input[name="country"]', label: 'Country', required: false },
+    { name: 'resume', type: 'file', selector: 'input[name="resume"], input[data-ui="resume"], input[data-qa="resume"], input[type="file"][accept*="pdf"]', label: 'Resume/CV', required: true },
     { name: 'cover_letter', type: 'file', selector: 'input[name="cover_letter"], textarea[name="cover_letter"]', label: 'Cover Letter', required: false },
   ];
 
@@ -1968,28 +2152,46 @@ export async function detectWorkableFields(page: Page): Promise<ATSDetectionResu
   }
 
   try {
-    const customFields = await page.$$eval('div[data-ui="form-field"], div.field', (divs: any[]) => {
-      return divs.map((div: any) => {
-        const label = div.querySelector('label');
-        const input = div.querySelector('input, textarea, select');
-        if (!label || !input) return null;
+    const customFields = await page.$$eval('div[data-ui="form-field"], div.field, fieldset', (divs: any[]) => {
+      const seen = new Set<string>();
+      const out: any[] = [];
+      for (const div of divs) {
+        const label = div.querySelector('label, legend, span[id*="label"]');
+        const input = div.querySelector('input:not([type="hidden"]):not([type="file"]), textarea, select, [role="combobox"]');
+        if (!label || !input) continue;
+        const name = input.getAttribute('name') || '';
+        const id = input.getAttribute('id') || '';
+        if (!name && !id) continue;
+        const selector = name && input.getAttribute('type') === 'radio'
+          ? `input[type="radio"][name="${name}"]`
+          : name
+            ? `[name="${name}"]`
+            : `#${id}`;
+        if (seen.has(selector)) continue;
+        seen.add(selector);
         const tagName = input.tagName.toLowerCase();
-        return {
-          name: input.getAttribute('name') || '',
-          label: label.textContent?.trim() || '',
-          type: tagName === 'select' ? 'select' : (tagName === 'textarea' ? 'textarea' : input.getAttribute('type') || 'text'),
-          required: input.hasAttribute('required') || label.textContent?.includes('*'),
-        };
-      }).filter(Boolean);
+        out.push({
+          name: name || id,
+          selector,
+          label: (label.textContent || '').replace(/\s+/g, ' ').replace(/^\*\s*|\s*\*$/g, '').trim(),
+          type: input.getAttribute('role') === 'combobox'
+            ? 'combobox'
+            : tagName === 'select'
+              ? 'select'
+              : (tagName === 'textarea' ? 'textarea' : input.getAttribute('type') || 'text'),
+          required: input.hasAttribute('required') || input.getAttribute('aria-required') === 'true' || (label.textContent || '').includes('*'),
+        });
+      }
+      return out;
     });
 
     for (const cf of customFields) {
-      if (cf && !fields.find((f) => f.selector.includes(cf.name))) {
+      if (cf && !fields.find((f) => f.selector === cf.selector || (cf.name && f.selector.includes(cf.name)))) {
         fields.push({
           name: cf.name,
           type: cf.type,
           required: cf.required,
-          selector: `[name="${cf.name}"]`,
+          selector: cf.selector,
           label: cf.label,
         });
       }
@@ -2025,6 +2227,10 @@ export async function fillWorkableFields(
     'input[name="lastname"]': candidateData.lastName,
     'input[name="email"]': candidateData.email,
     'input[name="phone"]': candidateData.phone,
+    'input[name="address"]': candidateData.address || candidateData.location || candidateData.city,
+    'input[name="city"]': candidateData.city,
+    'input[name="postcode"]': candidateData.postalCode,
+    'input[name="country"]': candidateData.country,
   };
 
   for (const [sel, val] of Object.entries(fieldMap)) {
@@ -2070,32 +2276,30 @@ export async function fillWorkableFields(
     }
   }
 
-  // File uploads
-  try {
-    const resumeInput = await page.$('input[name="resume"], input[data-qa="resume"], input[type="file"]');
-    if (resumeInput && candidateData.resumePdf) {
-      await resumeInput.setInputFiles({
-        name: candidateData.resumeFileName || 'Resume.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.isBuffer(candidateData.resumePdf) ? candidateData.resumePdf : Buffer.from(candidateData.resumePdf),
-      });
-      result.fieldsFilled++;
-    }
-  } catch (error: any) {
-    result.errors.push(`Failed to upload resume: ${error.message}`);
+  // File uploads (explicitly exclude Workable's image-only avatar uploader)
+  const workableResume = await uploadFileToInput(
+    page,
+    ['input[name="resume"]', 'input[data-ui="resume"]', 'input[data-qa="resume"]', 'input[type="file"][accept*="pdf"]', 'input[type="file"]'],
+    candidateData.resumePdf,
+    candidateData.resumeFileName || 'Resume.pdf',
+    { excludeDataUi: ['avatar'] }
+  );
+  if (workableResume.uploaded) {
+    result.fieldsFilled++;
+  } else if (workableResume.found && workableResume.error) {
+    result.errors.push(`Failed to upload resume: ${workableResume.error}`);
   }
 
-  try {
-    const coverInput = await page.$('input[name="cover_letter"]');
-    if (coverInput && candidateData.coverLetterPdf) {
-      await coverInput.setInputFiles({
-        name: candidateData.coverLetterFileName || 'Cover-Letter.pdf',
-        mimeType: 'application/pdf',
-        buffer: Buffer.isBuffer(candidateData.coverLetterPdf) ? candidateData.coverLetterPdf : Buffer.from(candidateData.coverLetterPdf),
-      });
-      result.fieldsFilled++;
-    }
-  } catch {}
+  if (candidateData.coverLetterPdf) {
+    const workableCl = await uploadFileToInput(
+      page,
+      ['input[name="cover_letter"]', 'input[data-ui="cover_letter"]'],
+      candidateData.coverLetterPdf,
+      candidateData.coverLetterFileName || 'Cover-Letter.pdf',
+      { excludeDataUi: ['avatar'] }
+    );
+    if (workableCl.uploaded) result.fieldsFilled++;
+  }
 
   return result;
 }
@@ -2215,6 +2419,304 @@ export async function submitWorkableForm(page: Page): Promise<ATSSubmissionResul
       confirmed: false,
       hasCAPTCHA: false,
       error: error.message,
+      evidence,
+    };
+  }
+}
+
+// ==========================================
+// STANDARD INGESTED ATS ADAPTERS (Personio, Recruitee, BambooHR)
+// ==========================================
+
+export interface StandardAtsConfig {
+  atsType: 'personio' | 'recruitee' | 'bamboohr';
+  resumeSelectors: string[];
+  coverLetterSelectors: string[];
+  submitSelectors: string[];
+}
+
+const STANDARD_ATS_CONFIGS: Record<StandardAtsConfig['atsType'], StandardAtsConfig> = {
+  personio: {
+    atsType: 'personio',
+    resumeSelectors: ['#doc-input-cv', 'input[name="documents.cv"]', 'input[type="file"][accept*="pdf"]', 'input[type="file"]'],
+    coverLetterSelectors: ['#doc-input-cover_letter', 'input[name*="cover"]', 'input[name*="motivation"]'],
+    submitSelectors: ['button[type="submit"]:has-text("Submit")', 'button[type="submit"]', 'input[type="submit"]'],
+  },
+  recruitee: {
+    atsType: 'recruitee',
+    resumeSelectors: ['input[name*="cv"]', 'input[name*="resume"]', 'input[type="file"][accept*="pdf"]', 'input[type="file"]'],
+    coverLetterSelectors: ['input[name*="cover"]'],
+    submitSelectors: ['button[type="submit"]:has-text("Submit")', 'button[type="submit"]', 'input[type="submit"]'],
+  },
+  bamboohr: {
+    atsType: 'bamboohr',
+    resumeSelectors: ['input[name*="resume"]', 'input[type="file"][accept*="pdf"]', 'input[type="file"]'],
+    coverLetterSelectors: ['input[name*="cover"]'],
+    submitSelectors: ['button[type="submit"]:has-text("Submit")', 'button[type="submit"]', 'input[type="submit"]'],
+  },
+};
+
+/**
+ * Detect visible, non-honeypot form fields on standard HTML/SPA ATS pages (Personio, Recruitee, BambooHR).
+ */
+export async function detectStandardAtsFields(
+  page: Page,
+  atsType: StandardAtsConfig['atsType']
+): Promise<ATSDetectionResult> {
+  const captchaResult = await detectCAPTCHA(page);
+  const fields = await page.evaluate(() => {
+    const out: ATSField[] = [];
+    const seen = new Set<string>();
+    const elements = Array.from(
+      document.querySelectorAll('form input:not([type="hidden"]), form select, form textarea, form [role="combobox"]')
+    );
+
+    for (let idx = 0; idx < elements.length; idx++) {
+      const el = elements[idx] as HTMLElement;
+      const id = el.id || '';
+      const name = el.getAttribute('name') || '';
+      const typeAttr = (el.getAttribute('type') || '').toLowerCase();
+      const tag = el.tagName.toLowerCase();
+      const role = (el.getAttribute('role') || '').toLowerCase();
+
+      // Skip honeypots and hidden accessibility traps
+      if (/honeypot|nickname_/i.test(id) || /honeypot/i.test(name)) continue;
+      if (el.getAttribute('aria-hidden') === 'true' && el.getAttribute('tabindex') === '-1') continue;
+
+      const selector =
+        typeAttr === 'radio' && name
+          ? `input[type="radio"][name="${name}"]`
+          : id
+            ? `#${CSS.escape(id)}`
+            : name
+              ? `[name="${CSS.escape(name)}"]`
+              : '';
+      if (!selector || seen.has(selector)) continue;
+      seen.add(selector);
+
+      const container = el.closest('div[class*="field"], div[class*="Field"], div[class*="form"], fieldset, label, p, div');
+      const forLabel = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent : '';
+      const containerLabel = container?.querySelector('label, legend')?.textContent || '';
+      const ariaLabel = el.getAttribute('aria-label') || el.getAttribute('placeholder') || '';
+      const label = (forLabel || containerLabel || ariaLabel || name || id || `field_${idx}`)
+        .replace(/\s+/g, ' ')
+        .replace(/^\*\s*|\s*\*$/g, '')
+        .trim();
+
+      if (/leave this field blank|do not fill|honeypot/i.test(label)) continue;
+
+      const type =
+        role === 'combobox'
+          ? 'combobox'
+          : tag === 'select'
+            ? 'select'
+            : tag === 'textarea'
+              ? 'textarea'
+              : typeAttr || 'text';
+
+      const required =
+        el.hasAttribute('required') ||
+        el.getAttribute('aria-required') === 'true' ||
+        /\*/.test(forLabel || containerLabel || '');
+
+      out.push({
+        name: name || id || `field_${idx}`,
+        type,
+        required,
+        selector,
+        label,
+      });
+    }
+    return out;
+  });
+
+  return {
+    atsType,
+    formDetected: fields.length > 0,
+    fields,
+    hasCAPTCHA: captchaResult.detected,
+    captchaType: captchaResult.type,
+  };
+}
+
+/**
+ * Fill fields and upload CV/cover letter on standard ATS boards (Personio, Recruitee, BambooHR).
+ */
+export async function fillStandardAtsFields(
+  page: Page,
+  fields: ATSField[],
+  candidateData: CandidateData,
+  atsType: StandardAtsConfig['atsType']
+): Promise<ATSFillResult> {
+  const cfg = STANDARD_ATS_CONFIGS[atsType];
+  const result: ATSFillResult = {
+    fieldsFilled: 0,
+    fieldsSkipped: 0,
+    skippedFields: [],
+    errors: [],
+  };
+
+  candidateData = await prefetchAiFieldAnswersForPage(page, fields, candidateData);
+
+  for (const field of fields) {
+    if (field.type === 'file') {
+      result.skippedFields.push({ name: field.name, reason: 'File upload handled separately' });
+      result.fieldsSkipped++;
+      continue;
+    }
+
+    try {
+      const filled = await fillFieldIntelligently(
+        page,
+        field.selector,
+        field.label || field.name,
+        field.required,
+        field.type,
+        candidateData
+      );
+      if (filled) {
+        result.fieldsFilled++;
+      } else if (field.required) {
+        result.errors.push(`Required field "${field.label}" could not be auto-filled`);
+      } else {
+        result.fieldsSkipped++;
+      }
+    } catch (err: any) {
+      if (field.required) {
+        result.errors.push(`Failed to fill "${field.label}": ${err?.message || String(err)}`);
+      }
+    }
+  }
+
+  const resumeUpload = await uploadFileToInput(
+    page,
+    cfg.resumeSelectors,
+    candidateData.resumePdf,
+    candidateData.resumeFileName || 'Resume.pdf'
+  );
+  if (resumeUpload.uploaded) {
+    result.fieldsFilled++;
+  } else if (resumeUpload.found && resumeUpload.error) {
+    result.errors.push(`Failed to upload resume: ${resumeUpload.error}`);
+  }
+
+  if (candidateData.coverLetterPdf) {
+    const clUpload = await uploadFileToInput(
+      page,
+      cfg.coverLetterSelectors,
+      candidateData.coverLetterPdf,
+      candidateData.coverLetterFileName || 'Cover-Letter.pdf'
+    );
+    if (clUpload.uploaded) result.fieldsFilled++;
+  }
+
+  return result;
+}
+
+/**
+ * Submit and verify confirmation on standard ATS boards (Personio, Recruitee, BambooHR).
+ */
+export async function submitStandardAtsForm(
+  page: Page,
+  atsType: StandardAtsConfig['atsType']
+): Promise<ATSSubmissionResult> {
+  const cfg = STANDARD_ATS_CONFIGS[atsType];
+  const evidence: ATSSubmissionResult['evidence'] = {
+    submitButtonClicked: false,
+    navigationOccurred: false,
+    successTextFound: false,
+    confirmationUrlMatched: false,
+  };
+
+  const captchaCheck = await detectCAPTCHA(page);
+  if (captchaCheck.detected) {
+    return {
+      success: false,
+      confirmed: false,
+      hasCAPTCHA: true,
+      error: `CAPTCHA detected (${captchaCheck.type}) — manual intervention required`,
+      evidence,
+    };
+  }
+
+  try {
+    let submitButton: any = null;
+    for (const selector of cfg.submitSelectors) {
+      submitButton = await page.$(selector);
+      if (submitButton) break;
+    }
+
+    if (!submitButton) {
+      return {
+        success: false,
+        confirmed: false,
+        hasCAPTCHA: false,
+        error: 'Submit button not found',
+        evidence,
+      };
+    }
+
+    await submitButton.click();
+    evidence.submitButtonClicked = true;
+
+    try {
+      await page.waitForNavigation({ timeout: 10000 });
+      evidence.navigationOccurred = true;
+    } catch {}
+
+    await page.waitForTimeout(3000);
+
+    const text = ((await page.textContent('body')) || '').toLowerCase();
+    const url = page.url().toLowerCase();
+    const successPhrases = [
+      'thank you for applying',
+      'thank you for your application',
+      'application submitted',
+      'we have received your application',
+      'your application has been submitted',
+      'your application has been received',
+      'application received',
+      'thanks for applying',
+      'vielen dank für ihre bewerbung',
+    ];
+    evidence.successTextFound = successPhrases.some((phrase) => text.includes(phrase));
+    evidence.confirmationUrlMatched =
+      url.includes('/thank') || url.includes('/success') || url.includes('/submitted') || url.includes('/confirmation');
+
+    if (evidence.successTextFound || evidence.confirmationUrlMatched) {
+      return {
+        success: true,
+        confirmed: true,
+        confirmationUrl: page.url(),
+        hasCAPTCHA: false,
+        evidence,
+      };
+    }
+
+    const postSubmitCaptcha = await detectCAPTCHA(page);
+    if (postSubmitCaptcha.detected) {
+      return {
+        success: false,
+        confirmed: false,
+        hasCAPTCHA: true,
+        error: `CAPTCHA appeared after submission attempt (${postSubmitCaptcha.type})`,
+        evidence,
+      };
+    }
+
+    return {
+      success: false,
+      confirmed: false,
+      confirmationUrl: page.url(),
+      hasCAPTCHA: false,
+      evidence,
+    };
+  } catch (error: any) {
+    return {
+      success: false,
+      confirmed: false,
+      hasCAPTCHA: false,
+      error: error?.message || String(error),
       evidence,
     };
   }

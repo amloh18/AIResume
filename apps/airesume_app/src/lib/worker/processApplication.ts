@@ -182,15 +182,21 @@ export async function processApplication(ctx: ProcessContext): Promise<ProcessRe
         const jobId = jobApplication.jobId;
         if (jobId && mongoose.Types.ObjectId.isValid(String(jobId))) {
           const Job = (await import('@/models/Job')).default;
-          const listing = await Job.findById(jobId)
-            .select('applyUrl source.applicationUrl')
-            .lean();
+          const listing = (await Job.findById(jobId)
+            .select('applyUrl source.applicationUrl source.primary atsType')
+            .lean()) as any;
           if (listing) {
             const listingUrl = resolveApplyUrl(listing);
             if (listingUrl) {
               resolvedJobUrl = listingUrl;
               const detected = detectAtsFromUrl(listingUrl);
-              if (detected) resolvedAtsType = detected;
+              if (detected) {
+                resolvedAtsType = detected;
+              } else if (listing.atsType && listing.atsType !== 'unknown') {
+                resolvedAtsType = listing.atsType;
+              } else if (typeof listing.source?.primary === 'string' && listing.source.primary !== 'feashliaa') {
+                resolvedAtsType = listing.source.primary;
+              }
             }
           }
         }

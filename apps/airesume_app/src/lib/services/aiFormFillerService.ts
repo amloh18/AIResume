@@ -107,7 +107,7 @@ export function matchOptionText(options: string[], answer: string): string | nul
 export async function answerFormFieldsWithAgy(
   fields: FormFieldPromptDescriptor[],
   candidate: CandidateFormContext,
-  timeoutMs = 25_000
+  timeoutMs = 45_000
 ): Promise<Record<string, string>> {
   if (!fields.length || !isGatewayConfigured()) {
     return {};

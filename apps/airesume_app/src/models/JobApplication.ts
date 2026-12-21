@@ -74,7 +74,7 @@ export interface IJobApplication extends Document {
   tags: string[];
   source?: JobApplicationSource;
   sourceUrl?: string;
-  atsType?: 'greenhouse' | 'lever' | 'workable' | 'naukri' | 'indeed' | 'adzuna' | 'ashby' | 'workday' | 'unknown';
+  atsType?: 'greenhouse' | 'lever' | 'workable' | 'personio' | 'recruitee' | 'bamboohr' | 'smartrecruiters' | 'icims' | 'naukri' | 'indeed' | 'adzuna' | 'ashby' | 'workday' | 'unknown';
   atsScore?: number;
   isArchived: boolean;
   // Phase 4: Intelligence & Automation fields
@@ -403,7 +403,7 @@ const jobApplicationSchema = new Schema<IJobApplication>({
   },
   atsType: {
     type: String,
-    enum: ['greenhouse', 'lever', 'workable', 'naukri', 'indeed', 'adzuna', 'ashby', 'workday', 'unknown'],
+    enum: ['greenhouse', 'lever', 'workable', 'personio', 'recruitee', 'bamboohr', 'smartrecruiters', 'icims', 'naukri', 'indeed', 'adzuna', 'ashby', 'workday', 'unknown'],
     default: 'unknown',
   },
   atsScore: {
