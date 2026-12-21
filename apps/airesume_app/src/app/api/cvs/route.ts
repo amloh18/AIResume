@@ -316,12 +316,17 @@ export async function GET(request: NextRequest) {
               location: cv.cvData.basics.location,
               summary: cv.cvData.basics.summary
             } : undefined,
-            // Include work array for completion calculation (include all entries but limit fields per entry)
+            // Include work array for completion calculation & profile audit (include all entries)
             work: Array.isArray(cv.cvData.work) ? cv.cvData.work.map((w: any) => ({
               name: w.name,
+              company: w.company,
               position: w.position,
+              title: w.title,
               startDate: w.startDate,
-              summary: w.summary
+              endDate: w.endDate,
+              summary: w.summary,
+              highlights: w.highlights,
+              bullets: w.bullets,
             })) : undefined,
             // Include education array for completion calculation (include all entries but limit fields)
             education: Array.isArray(cv.cvData.education) ? cv.cvData.education.map((e: any) => ({

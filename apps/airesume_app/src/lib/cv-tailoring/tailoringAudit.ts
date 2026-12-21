@@ -35,7 +35,11 @@ export interface TailoringAuditReport {
 export function auditCvForJob(cvData: any, job: any): TailoringAuditReport {
   const issues: TailoringIssue[] = [];
 
-  const rawCv = cvData || {};
+  // Accept either inner `cvData` or a wrapped CV document (`{ _id, cvData, ... }`)
+  const rawCv =
+    cvData && typeof cvData === 'object' && cvData.cvData && typeof cvData.cvData === 'object'
+      ? cvData.cvData
+      : cvData || {};
   const work = Array.isArray(rawCv.work) ? rawCv.work : (rawCv.experience || []);
   const education = Array.isArray(rawCv.education) ? rawCv.education : [];
   const skills = Array.isArray(rawCv.skills)

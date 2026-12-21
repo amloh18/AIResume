@@ -1189,14 +1189,16 @@ function ProfileAnalyticsPanel() {
   const hasMeasuredScore = score > 0;
   const breakdownIsReview = !!report;
 
+  const masterProfileCvData = masterProfile?.cvData || masterProfile || null;
+
   const masterAttentionIssues = useMemo(() => {
-    if (!masterProfile) return [];
+    if (!masterProfileCvData) return [];
     try {
-      return auditCvForJob(masterProfile, null).issues || [];
+      return auditCvForJob(masterProfileCvData, null).issues || [];
     } catch {
       return [];
     }
-  }, [masterProfile]);
+  }, [masterProfileCvData]);
 
   const metricIcons = [<Layers key="f" size={13} />, <Target key="k" size={13} />, <FileText key="r" size={13} />, <Zap key="i" size={13} />, <Award key="s" size={13} />];
 
@@ -1335,7 +1337,7 @@ function ProfileAnalyticsPanel() {
             {masterAttentionIssues.length > 0 && (
               <TailoringIssuesPanel
                 job={null}
-                masterCv={masterProfile}
+                masterCv={masterProfileCvData}
                 masterCvId={cvId(masterProfile)}
                 compact={true}
               />
