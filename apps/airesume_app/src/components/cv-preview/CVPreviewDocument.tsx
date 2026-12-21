@@ -193,23 +193,31 @@ export default function CVPreviewDocument({
   return (
     <div
       ref={containerRef}
-      className={`w-full overflow-hidden ${className}`}
-      style={contentHeight > 0 ? { height: contentHeight * scale } : undefined}
+      className={`w-full overflow-x-hidden ${className}`}
+      style={contentHeight > 0 ? { height: Math.ceil(contentHeight * scale) } : undefined}
     >
       <div
-        ref={contentRef}
-        className="origin-top-left"
+        className="mx-auto"
         style={{
-          width: CV_SNAPSHOT_A4_WIDTH,
-          transform: `scale(${scale})`,
+          width: Math.round(CV_SNAPSHOT_A4_WIDTH * scale),
+          height: contentHeight > 0 ? Math.ceil(contentHeight * scale) : undefined,
         }}
       >
-        <CVBuilderProAdapter
-          cvData={previewData}
-          template={resolvedTemplate}
-          theme={theme}
-          readOnly={true}
-        />
+        <div
+          ref={contentRef}
+          className="origin-top-left"
+          style={{
+            width: CV_SNAPSHOT_A4_WIDTH,
+            transform: `scale(${scale})`,
+          }}
+        >
+          <CVBuilderProAdapter
+            cvData={previewData}
+            template={resolvedTemplate}
+            theme={theme}
+            readOnly={true}
+          />
+        </div>
       </div>
     </div>
   );

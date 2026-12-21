@@ -2356,7 +2356,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
       const scale = Number.isFinite(appliedScale) && appliedScale > 0 ? appliedScale : zoomRef.current / 100;
       const H = layoutMetrics.pageHeightPx;
       const M = layoutMetrics.pageMarginPx || 40;
-      const usableHeight = H - 2 * M;
+      const usableHeight = Math.max(200, H - 2 * M - 16);
 
       // 1. Measure all rendered snippet/unit heights from the DOM
       const unitHeights: Record<string, number> = {};
@@ -2386,6 +2386,18 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
               }
             }
           });
+
+          // Fold trailing container padding below the last entry so list sections
+          // don't overflow the page bottom by a few pixels.
+          const lastEntry = entryElements[entryElements.length - 1];
+          const lastEntryId = lastEntry?.getAttribute('data-entry-id');
+          if (lastEntry && lastEntryId) {
+            const trailing = Math.max(0, (blockEl.getBoundingClientRect().bottom - lastEntry.getBoundingClientRect().bottom) / scale);
+            if (trailing > 0 && trailing < 60) {
+              const lastUnitId = `${blockId}_entry_${lastEntryId}`;
+              unitHeights[lastUnitId] = (unitHeights[lastUnitId] || 0) + trailing;
+            }
+          }
 
           const headerUnitId = `${blockId}_header`;
           if (hasVisibleHeader) {
@@ -2797,6 +2809,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
 
     function refreshObserved() {
       if (!resizeObserver || !docElement) return;
+      resizeObserver.observe(docElement);
       docElement.querySelectorAll('[data-block-id], .cv-item').forEach((node) => {
         resizeObserver.observe(node);
       });
@@ -3214,7 +3227,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
           return (
             <div 
               key={pageIdx} 
-              className="cv-page shadow-2xl relative bg-white flex flex-col" 
+              className={`cv-page shadow-2xl relative bg-white flex flex-col ${readOnly ? 'overflow-hidden' : ''}`}
               style={{ 
                 width: 'var(--cv-page-width)', 
                 height: 'var(--cv-page-height)', 

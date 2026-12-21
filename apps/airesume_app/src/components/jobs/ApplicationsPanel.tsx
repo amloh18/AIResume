@@ -834,6 +834,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
   };
 
   const kpiMetrics = [
+    usageMetric,
     {
       label: 'Total Applications',
       value: String(stats.total),
@@ -869,7 +870,6 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
       trend: stats.strongMatches > 0 ? `${stats.strongMatches} jobs ≥ 70%` : 'No matches scored',
       trendUp: stats.strongMatches > 0,
     },
-    usageMetric,
   ];
 
   return (
