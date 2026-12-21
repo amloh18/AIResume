@@ -77,8 +77,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Resolve region from existing subscription
-    const region: Region = (user.subscription.purchaseRegion as Region) || 'ROW';
+    // Resolve region from existing subscription (handles both 'IN'/'ROW' and legacy country codes like 'GB'/'US')
+    const region: Region = detectRegion(user.subscription.purchaseRegion);
 
     // Resolve target price server-side
     const targetPrice = resolveStripePrice(targetPlan as PlanKey, targetInterval as BillingInterval, region);

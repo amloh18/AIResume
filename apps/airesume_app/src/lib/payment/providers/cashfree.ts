@@ -132,7 +132,10 @@ export class CashfreeProvider implements IPaymentProvider {
     }
 
     try {
-      const region = (params.metadata?.region as Region) || detectRegion(params.metadata?.billingCountry);
+      const region: Region = detectRegion(
+        (params.metadata?.region as string | undefined) ||
+          (params.metadata?.billingCountry as string | undefined)
+      );
       const { amount, currency, canonicalPlan, canonicalInterval } = this.resolvePrice(
         params.planKey,
         params.billingCycle,

@@ -126,10 +126,11 @@ export const DISPLAY_PRICES: Record<Region, Record<PlanKey, Partial<Record<Billi
 export function resolveStripePrice(
   plan: PlanKey,
   interval: BillingInterval,
-  region: Region = 'ROW'
+  region: Region | string = 'ROW'
 ): PriceEntry | null {
   if (plan === 'free') return null;
-  return STRIPE_PRICE_MAP[region]?.[plan]?.[interval] ?? null;
+  const normalizedRegion = detectRegion(region);
+  return STRIPE_PRICE_MAP[normalizedRegion]?.[plan]?.[interval] ?? null;
 }
 
 /**
@@ -151,12 +152,13 @@ export function resolvePriceToPlan(priceId: string): { plan: PlanKey; interval: 
 }
 
 /**
- * Detect region from country code.
- * India = IN, everything else = ROW.
+ * Detect region from country code or region token.
+ * India ('IN' / 'INDIA') = IN, everything else ('GB', 'US', 'ROW', etc.) = ROW.
  */
 export function detectRegion(countryCode?: string): Region {
   if (!countryCode) return 'ROW';
-  return countryCode.toUpperCase() === 'IN' ? 'IN' : 'ROW';
+  const normalized = countryCode.trim().toUpperCase();
+  return normalized === 'IN' || normalized === 'INDIA' ? 'IN' : 'ROW';
 }
 
 // ─── Launch Trial ────────────────────────────────────────────────────────────

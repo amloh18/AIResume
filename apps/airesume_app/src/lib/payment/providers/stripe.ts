@@ -79,8 +79,11 @@ export class StripeProvider implements IPaymentProvider {
 
       const canonicalPlanKey = `${plan.plan}_${plan.interval}`;
 
-      // Detect region from metadata or default to ROW
-      const region = (params.metadata?.region as Region) || detectRegion(params.metadata?.billingCountry);
+      // Detect canonical pricing region ('IN' | 'ROW') from region or billing country code (e.g. 'GB' -> 'ROW')
+      const region: Region = detectRegion(
+        (params.metadata?.region as string | undefined) ||
+          (params.metadata?.billingCountry as string | undefined)
+      );
 
       // Resolve the canonical Stripe Price server-side
       const priceEntry = resolveStripePrice(plan.plan, plan.interval, region);

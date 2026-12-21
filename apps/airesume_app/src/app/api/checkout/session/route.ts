@@ -7,6 +7,7 @@ import User from '@/models/User';
 import { getActivePaymentProvider, getActiveProviderName } from '@/lib/payment/paymentProvider';
 import { detectUserRegion } from '@/lib/services/regionDetectionService';
 import subscriptionService from '@/lib/services/subscriptionService';
+import { detectRegion } from '@/lib/billing/stripe-price-map';
 import Coupon from '@/models/Coupon';
 import DiscountCode from '@/models/DiscountCode';
 
@@ -145,8 +146,23 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const finalInterval =
+      interval ||
+      (String(planKey).includes('yearly')
+        ? 'yearly'
+        : String(planKey).includes('quarterly')
+          ? 'quarterly'
+          : 'monthly');
+
+    const normalizedPlanKey =
+      planKey === 'starter' || planKey === 'focused'
+        ? `${planKey}_${finalInterval === 'yearly' ? 'yearly' : 'monthly'}`
+        : planKey === 'pro'
+          ? `focused_${finalInterval === 'yearly' ? 'yearly' : 'monthly'}`
+          : planKey;
+
     const PricingPlan = await getAdminPricingPlan();
-    let plan: any = await PricingPlan.findOne({ key: planKey, status: 'active' }).lean();
+    let plan: any = await PricingPlan.findOne({ key: normalizedPlanKey, status: 'active' }).lean();
 
     if (!plan) {
       // Fallback to canonical plan definitions so checkout doesn't 404 if PricingPlan isn't seeded
@@ -156,7 +172,7 @@ export async function POST(request: NextRequest) {
         focused_monthly: { _id: 'focused_monthly', key: 'focused_monthly', name: 'Focused Monthly', price_monthly: 9.99, status: 'active' },
         focused_yearly: { _id: 'focused_yearly', key: 'focused_yearly', name: 'Focused Yearly', price_yearly: 79.99, status: 'active' },
       };
-      plan = fallbackPlans[planKey] || null;
+      plan = fallbackPlans[normalizedPlanKey] || null;
     }
 
     if (!plan) {
@@ -171,12 +187,11 @@ export async function POST(request: NextRequest) {
     const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || undefined;
     const regionInfo = await detectUserRegion(ip);
 
-    if (planKey === 'free') {
+    if (normalizedPlanKey === 'free') {
       return NextResponse.json({ success: true, message: 'Free plan activated', planKey: 'free' });
     }
 
     const requestOrigin = request.nextUrl.origin;
-    const finalInterval = interval || (planKey.includes('monthly') ? 'monthly' : planKey.includes('yearly') ? 'yearly' : 'quarterly');
 
     return await handleProPlanPayment(plan, user, finalInterval, billingDetails, returnUrl, regionInfo, couponDiscount, requestOrigin);
 
@@ -303,7 +318,8 @@ async function handleProPlanPayment(
       couponCode: couponDiscount?.code,
       metadata: {
         planId: String(plan._id || plan.key),
-        region: countryCode,
+        region: detectRegion(countryCode),
+        billingCountry: countryCode,
         prorationCreditApplied: prorationCredit.toString(),
         transitionType: transition.type,
       },
