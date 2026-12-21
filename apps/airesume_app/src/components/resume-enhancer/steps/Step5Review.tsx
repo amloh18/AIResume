@@ -1443,7 +1443,7 @@ export default function Step5Review({ onSave }: { onSave?: () => Promise<void> }
                 if (typeof window !== 'undefined') {
                   sessionStorage.setItem('masterCVCreated', 'true');
                 }
-                router.push('/editor');
+                router.push('/dashboard/jobs?tab=docs');
               } catch (err) {
                 console.error('Failed to save CV:', err);
                 toast.error('Failed to save CV. Please try again.');
