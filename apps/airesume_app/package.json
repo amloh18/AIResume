@@ -48,8 +48,6 @@
     "verify:apply-copy": "npx tsx --require ./scripts/server-only-shim.js tests/verify-apply-copy.ts",
     "verify:role-relevance": "npx tsx --require ./scripts/server-only-shim.js tests/verify-role-relevance.ts",
     "verify:public-access": "npm run verify:public-jobs && npm run verify:public-route-policy",
-    "build:worker": "node scripts/build-worker.mjs",
-    "worker": "node scripts/build-worker.mjs && node dist/worker.mjs",
     "admin:list": "npx tsx scripts/list-admins.ts",
     "admin:setup": "npx tsx scripts/setup-production-admin.ts"
   },

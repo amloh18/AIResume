@@ -72,57 +72,7 @@ const read = (relative: string) => fs.readFileSync(path.join(ROOT, relative), 'u
 }
 
 // ---------------------------------------------------------------------------
-// 3. The application must record which documents it used.
-// ---------------------------------------------------------------------------
-{
-  const source = read('src/lib/services/unifiedApplyService.ts');
-
-  assert.ok(
-    /documentLink\.coverLetterId = String\(docResult\.coverLetterId\)/.test(source),
-    'the application must record coverLetterId when documents become ready'
-  );
-  assert.ok(
-    /documentLink\.cvId = String\(docResult\.cvId\)/.test(source),
-    'the application must record cvId when documents become ready'
-  );
-  ok('JobApplication records the cvId and coverLetterId it was prepared with');
-}
-
-// ---------------------------------------------------------------------------
-// 4. The letter must reach the ATS form.
-//
-// Four flows (Greenhouse, Lever, Ashby, Workable). A partial wiring would mean
-// the letter silently disappears on some ATS types only.
-// ---------------------------------------------------------------------------
-{
-  const source = read('src/lib/services/unifiedApplyService.ts');
-  const resolverCalls = (source.match(/resolveCoverLetterAttachment\(/g) || []).length;
-  const pdfPasses = (source.match(/coverLetterPdf: coverLetter\?\.buffer/g) || []).length;
-
-  assert.ok(
-    resolverCalls >= 5,
-    `the resolver must be defined and used in all four ATS flows (saw ${resolverCalls})`
-  );
-  assert.equal(pdfPasses, 4, `all four ATS flows must pass coverLetterPdf (saw ${pdfPasses})`);
-  ok('all four ATS flows resolve and pass the cover letter');
-}
-
-// ---------------------------------------------------------------------------
-// 5. The ATS filler must still accept the letter, or step 4 is passing into a void.
-// ---------------------------------------------------------------------------
-{
-  const source = read('src/lib/services/atsPlaywrightService.ts');
-
-  assert.ok(source.includes('coverLetterPdf?: Buffer'), 'the ATS filler must accept coverLetterPdf');
-  assert.ok(
-    source.includes('coverLetterFileName?: string'),
-    'the ATS filler must accept coverLetterFileName'
-  );
-  ok('the ATS filler still accepts the cover letter attachment');
-}
-
-// ---------------------------------------------------------------------------
-// 6. The download route and the automation must share one renderer.
+// 3. The download route must use the shared renderer.
 //
 // Two copies drift: the candidate downloads one letter and the employer receives
 // another.

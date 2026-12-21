@@ -1,10 +1,9 @@
-# BuildAIResume — production image (two build targets)
+# BuildAIResume — production image (Next.js web tier)
 #
-#   docker build --target runner .        the Next.js web tier              (serves HTTP, runs no loops)
-#   docker build --target worker .        the background-worker tier        (no HTTP, runs the loops)
+#   docker build --target runner .        the Next.js web tier (default)
 #
-# They share the dependency and build stages, so the expensive part is built once. `runner` is the
-# Dockerfile default, so an existing build configuration that does not pass `--target` is unaffected.
+# Background workers (job ingestion, Playwright ATS automation, email delivery, reconciliation)
+# run from the separate private `resumebuilder-worker` repository.
 #
 # Build context is the REPOSITORY ROOT (`.`), not `apps/airesume_app`. The app's sources are read from
 # `apps/airesume_app/` and are installed there; the *runtime* stages then flatten the app back to `/app` so the
@@ -71,15 +70,6 @@ RUN npm ci --legacy-peer-deps
 RUN node -e "const req=['next','react','mongoose','mammoth','tesseract.js'];const missing=req.filter(p=>{try{require.resolve(p);return false}catch{return true}});if(missing.length){console.error('FATAL: required dependencies missing after npm ci: '+missing.join(', '));process.exit(1)}console.log('OK required dependencies present: '+req.join(', '))"
 
 # ── source ─────────────────────────────────────────────────────────────────────
-# node_modules plus the working tree, with nothing built from them. `builder` and `worker-bundle`
-# are now siblings that both start here.
-#
-# `worker-bundle` used to be `FROM builder`, and the `worker` target copies only `node_modules`,
-# `package.json` and `dist/` — never `.next`. So every worker image paid for the full Next.js build
-# and then discarded it. That was merely wasteful while one Dockerfile produced one image, but
-# Dokploy runs with `cleanCache = t`, so every build is cold and two images share nothing: a second
-# Dokploy application for the worker would have run the 4 GB-heap Next.js build twice per deploy, on
-# a 4-core / 7 GB box. Splitting the stage is what makes that second application cheap.
 FROM base AS source
 WORKDIR /app
 COPY --from=deps /app/apps/airesume_app/node_modules ./apps/airesume_app/node_modules
@@ -109,62 +99,6 @@ RUN npm run build
 #
 # Placed after `npm run build` so it does not invalidate the expensive `deps`/`npm ci` layers.
 RUN date -u +%Y-%m-%dT%H:%M:%SZ > /app/.build-time
-
-# ── worker bundle ──────────────────────────────────────────────────────────────
-# esbuild bundles src/workers/entry.ts into dist/worker.mjs. The build script verifies that every
-# external specifier in the output resolves under plain Node, so an unresolvable import fails the
-# image build instead of the deploy.
-FROM source AS worker-bundle
-WORKDIR /app/apps/airesume_app
-# Re-declared because this stage no longer inherits `builder`'s ENV block, and the bundle must be
-# built for production. `npm run build:worker` is esbuild over `src/workers/entry.ts` and needs
-# neither `.next` nor the Next.js runtime. `scripts/build-worker.mjs` derives its project root from
-# its own location (`apps/airesume_app/scripts/`), so it needs no path overrides here.
-ENV NODE_ENV=production
-RUN npm run build:worker
-
-# ── worker ─────────────────────────────────────────────────────────────────────
-# The background loops: email delivery, inbound mail ingestion, the application queue and the
-# reconciliation watchdog. Separate container so redeploying the web tier cannot interrupt them.
-#
-# No `public/` and no `.next/`: nothing in the worker reads them (templates and copy live in the bundle).
-FROM base AS worker
-WORKDIR /app
-
-ENV NODE_ENV=production
-ENV WORKER_ROLE=worker
-ENV WORKER_HEALTH_PORT=8791
-
-# Same version truth as `builder`, for the same reason: `/health` on :8791 reports it, so an operator
-# can tell a *stale* worker (old commit, still answering) from a current one. Without it the only
-# signal that the worker was not redeployed is a missing feature or a behaviour change.
-ARG GIT_COMMIT=unknown
-ENV GIT_COMMIT=${GIT_COMMIT}
-
-RUN groupadd --system --gid 1001 nodejs && \
-    useradd --system --uid 1001 nextjs
-
-# Everything comes from `source`, not `builder` — so Docker never schedules the Next.js build for
-# this target. That is the whole point of the split above.
-COPY --from=source --chown=nextjs:nodejs /app/apps/airesume_app/node_modules ./node_modules
-COPY --from=source --chown=nextjs:nodejs /app/apps/airesume_app/package.json ./package.json
-COPY --from=worker-bundle --chown=nextjs:nodejs /app/apps/airesume_app/dist ./dist
-
-# Same build identity as `runner`, for the same reason — see the note there. Written while still root,
-# then handed to `nextjs` so the unprivileged process can read it.
-RUN date -u +%Y-%m-%dT%H:%M:%SZ > /app/.build-time && chown nextjs:nodejs /app/.build-time
-
-USER nextjs
-# Internal health port only. Do not publish it; the web service reaches it on the Docker network.
-EXPOSE 8791
-
-# Node's global fetch is available in 22.x, so this needs no curl in the image.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD node -e "fetch('http://127.0.0.1:'+(process.env.WORKER_HEALTH_PORT||8791)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-
-# SIGTERM reaches the entrypoint, which stops each loop, waits out WORKER_SHUTDOWN_GRACE_MS and closes
-# MongoDB. Give Docker more than that before SIGKILL: `--stop-timeout 30` (Dokploy: Stop grace period).
-CMD ["node", "dist/worker.mjs"]
 
 # ── runner ─────────────────────────────────────────────────────────────────────
 FROM base AS runner

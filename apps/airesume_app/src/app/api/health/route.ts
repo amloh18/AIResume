@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getConnection } from '@/lib/database';
 import { validateEnvironment } from '@/lib/env-validation';
-import { resolveWorkerRole, getWorkerPlan, getEnabledLoops } from '@/workers/roles';
-import { resolveBuildTime } from '@/workers/health';
+import { resolveBuildTime, getWebWorkerInfo } from '@/lib/worker-health';
 
 /**
  * Health endpoint.
@@ -217,13 +216,7 @@ function getBuildInfo(): { commit: string; version: string; buildTime: string } 
  * was intended) and a deployment where *no* tier runs them (both reporting `web`).
  */
 function getWorkerInfo(): { role: string; loops: string[]; warning?: string } {
-  const { role, warning } = resolveWorkerRole();
-  const plan = getWorkerPlan(role);
-  return {
-    role,
-    loops: getEnabledLoops(plan),
-    ...(warning ? { warning } : {}),
-  };
+  return getWebWorkerInfo();
 }
 
 const CACHE_HEADERS = {

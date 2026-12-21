@@ -3,8 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getConnection } from '@/lib/database/connection-manager';
 import { ingestForUser } from '@/services/emailIngestionService';
-import { getWorkerPlan, resolveWorkerRole } from '@/workers/roles';
-import { getWorkerHealthUrl, probeWorkerHealth } from '@/workers/health';
+import { getWorkerHealthUrl, probeWorkerHealth } from '@/lib/worker-health';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,13 +55,12 @@ export async function GET(request: NextRequest) {
     // The polling loop now lives in the worker service, so local state alone would always report
     // "not running" here. Report which process owns the loop, and ask the worker for its live status
     // when this one does not run it. `remote: null` means "unconfigured or unreachable", never "fine".
-    const { role } = resolveWorkerRole();
-    const runsInThisProcess = getWorkerPlan(role).emailIngestion;
+    const runsInThisProcess = false;
     const remote = status.isRunning ? null : await probeWorkerHealth(getWorkerHealthUrl());
 
     return NextResponse.json({
       success: true,
-      data: { ...status, workerRole: role, runsInThisProcess, remote },
+      data: { ...status, workerRole: 'web', runsInThisProcess, remote },
     });
   } catch (error: any) {
     console.error('Communications sync GET error:', error);
