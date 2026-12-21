@@ -362,7 +362,7 @@ export interface ProgressInput {
 }
 
 /** Park reasons that mean "the user must act", split the way the badge splits them. */
-const MAYBE_ALREADY_SUBMITTED = /no confirmation evidence|needs manual verification/i;
+const MAYBE_ALREADY_SUBMITTED = /no confirmation evidence|needs manual verification|could not be confirmed|could not be verified/i;
 const AWAITING_APPROVAL = /awaiting (your )?approval|approval before submission|held for your approval/i;
 const MANUAL_HALT = /manual|not automatable|captcha|no application form/i;
 

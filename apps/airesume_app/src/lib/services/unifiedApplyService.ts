@@ -1542,6 +1542,8 @@ export class UnifiedApplyService {
       initialUrl = `${cleanUrl}/application`;
     } else if ((atsType === 'workable' || atsType === 'personio') && cleanUrl && !/\/apply$/i.test(cleanUrl)) {
       initialUrl = `${cleanUrl}/apply`;
+    } else if (atsType === 'recruitee' && cleanUrl && /\/o\/[^/]+$/i.test(cleanUrl)) {
+      initialUrl = `${cleanUrl}/c/new`;
     }
 
     await page.goto(initialUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -1692,6 +1694,20 @@ export class UnifiedApplyService {
             screeningAnswers,
             confirmationId: submissionResult.confirmationId,
             confirmationUrl: submissionResult.confirmationUrl,
+          };
+        }
+
+        if (typeof submissionResult.error === 'string' && submissionResult.error.startsWith('Validation errors:')) {
+          const summary = submissionResult.error.replace(/^Validation errors:\s*/i, '');
+          return {
+            success: true,
+            atsType,
+            applicationId: jobApp._id.toString(),
+            status: 'action_required',
+            message: `Validation errors on ${context.company}'s form prevented submission: ${summary}`,
+            operatorDetail: submissionResult.error,
+            screeningAnswers,
+            nextStep: `Complete required fields at ${context.jobUrl} and submit manually`,
           };
         }
 

@@ -68,7 +68,7 @@ export interface AutomationActionResult {
  * re-running automation risks a duplicate submission. Mirrors the badge rule
  * in application-status-badge.ts ("Needs your action", no approve offered).
  */
-const MAYBE_ALREADY_SUBMITTED_REASONS = /no confirmation evidence|needs manual verification/i;
+const MAYBE_ALREADY_SUBMITTED_REASONS = /no confirmation evidence|needs manual verification|could not be confirmed|could not be verified/i;
 
 const VALID_ACTIONS: AutomationAction[] = ['approve', 'dismiss', 'retry', 'submit_code'];
 

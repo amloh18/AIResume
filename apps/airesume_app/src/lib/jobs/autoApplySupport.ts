@@ -211,7 +211,7 @@ export function detectAtsFromUrl(url?: string | null): DetectedAts | null {
   if (host.includes('ashbyhq.com')) return 'ashby';
   if (host.includes('workable.com')) return 'workable';
   if (host.includes('personio.de') || host.includes('personio.com')) return 'personio';
-  if (host.includes('recruitee.com') || /\/o\/[^/]+\/c\/new\/?$/.test(pathname)) return 'recruitee';
+  if (host.includes('recruitee.com') || /\/(?:o|positions)\/[^/]+\/c\/new\/?$/.test(pathname)) return 'recruitee';
   if (host.includes('bamboohr.com')) return 'bamboohr';
   if (host.includes('smartrecruiters.com')) return 'smartrecruiters';
   if (host.includes('icims.com')) return 'icims';

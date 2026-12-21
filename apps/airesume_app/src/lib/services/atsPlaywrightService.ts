@@ -287,7 +287,7 @@ function resolveCandidateValueForLabel(
   if (/^(legal\s*)?last\s*name/i.test(lowerLabel) || /surname/i.test(lowerLabel) || /family\s*name/i.test(lowerLabel)) {
     return candidateData.lastName || '';
   }
-  if (/^full\s*name/i.test(lowerLabel) || /^name$/i.test(lowerLabel)) {
+  if (/\bfull\s*name\b/i.test(lowerLabel) || /\byour\s*name\b/i.test(lowerLabel) || /^name$/i.test(lowerLabel)) {
     return candidateData.fullName || `${candidateData.firstName || ''} ${candidateData.lastName || ''}`.trim();
   }
 
@@ -321,7 +321,7 @@ function resolveCandidateValueForLabel(
   }
 
   // 7. Employment history & compliance questions
-  if (/employed by|worked for|previous.*employee/i.test(lowerLabel)) {
+  if (/employed by|worked\s+(?:for|at)|previous.*employee/i.test(lowerLabel)) {
     return 'No';
   }
   if (/relative|family.*employed|conflict of interest/i.test(lowerLabel)) {
@@ -359,7 +359,7 @@ function resolveCandidateValueForLabel(
   }
 
   // 8. Location / Residence (never fabricate a default city)
-  if (/^country$|country.*reside|residence|current.*country/i.test(lowerLabel)) {
+  if (/^country$|country.*reside|country.*live|residence|current.*country/i.test(lowerLabel)) {
     return candidateData.country || '';
   }
   if (/^(location|city|current\s*location|current\s*city|preferred.*location)$/i.test(lowerLabel)) {
@@ -452,6 +452,14 @@ async function prefetchAiFieldAnswersForPage(
             opts = Array.from((el as HTMLSelectElement).options || [])
               .map((o) => o.text.trim())
               .filter(Boolean);
+          } else if (el.getAttribute?.('role') === 'combobox') {
+            const pairedId = el.getAttribute?.('data-form-field-input-id');
+            const pairedSelect = pairedId ? document.getElementById(pairedId) : null;
+            if (pairedSelect && pairedSelect.tagName?.toLowerCase() === 'select') {
+              opts = Array.from((pairedSelect as HTMLSelectElement).options || [])
+                .map((o) => o.text.trim())
+                .filter((t) => Boolean(t) && !/^select(\s+an?\s+option)?$/i.test(t));
+            }
           } else if (el.getAttribute?.('type') === 'radio') {
             const name = el.getAttribute('name');
             if (name) {
@@ -625,8 +633,11 @@ async function fillFieldIntelligently(
       if (chosenText) {
         const optEls = await page.$$('[role="listbox"] [role="option"], [role="option"], .select__option, [class*="select__option"]');
         for (const optEl of optEls) {
+          const isOptVisible = await optEl.isVisible().catch(() => true);
+          if (!isOptVisible) continue;
           const txt = ((await optEl.textContent().catch(() => '')) || '').trim();
           if (txt === chosenText) {
+            await optEl.scrollIntoViewIfNeeded().catch(() => {});
             await optEl.click().catch(() => {});
             await page.waitForTimeout(250);
             return true;
@@ -638,6 +649,7 @@ async function fillFieldIntelligently(
         await page.keyboard.press('Enter').catch(() => {});
         return true;
       }
+      await page.keyboard.press('Escape').catch(() => {});
     } catch {}
     return false;
   }
@@ -2483,22 +2495,54 @@ export async function detectStandardAtsFields(
       if (/honeypot|nickname_/i.test(id) || /honeypot/i.test(name)) continue;
       if (el.getAttribute('aria-hidden') === 'true' && el.getAttribute('tabindex') === '-1') continue;
 
-      const selector =
+      const dataFormFieldId = el.getAttribute('data-form-field-input-id') || '';
+      const ariaLabelledBy = el.getAttribute('aria-labelledby') || '';
+      let selector =
         typeAttr === 'radio' && name
           ? `input[type="radio"][name="${name}"]`
           : id
             ? `#${CSS.escape(id)}`
             : name
               ? `[name="${CSS.escape(name)}"]`
-              : '';
-      if (!selector || seen.has(selector)) continue;
+              : dataFormFieldId
+                ? `[role="${CSS.escape(role)}"][data-form-field-input-id="${CSS.escape(dataFormFieldId)}"]`
+                : ariaLabelledBy
+                  ? `[role="${CSS.escape(role)}"][aria-labelledby="${CSS.escape(ariaLabelledBy)}"]`
+                  : '';
+      if (!selector) {
+        el.setAttribute('data-ats-field-idx', String(idx));
+        selector = `[data-ats-field-idx="${idx}"]`;
+      }
+      if (seen.has(selector)) continue;
       seen.add(selector);
 
       const container = el.closest('div[class*="field"], div[class*="Field"], div[class*="form"], fieldset, label, p, div');
       const forLabel = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent : '';
+      const labelledByText = ariaLabelledBy
+        ? ariaLabelledBy
+            .trim()
+            .split(/\s+/)
+            .map((lid) => document.getElementById(lid)?.textContent || '')
+            .join(' ')
+            .trim()
+        : '';
+      const fieldsetLegend = el.closest('fieldset')?.querySelector('legend')?.textContent || '';
+      const radioGroupLabelledBy = el.closest('[role="radiogroup"]')?.getAttribute('aria-labelledby') || '';
+      const radioGroupLabel = radioGroupLabelledBy
+        ? radioGroupLabelledBy
+            .trim()
+            .split(/\s+/)
+            .map((lid) => document.getElementById(lid)?.textContent || '')
+            .join(' ')
+            .trim()
+        : '';
       const containerLabel = container?.querySelector('label, legend')?.textContent || '';
       const ariaLabel = el.getAttribute('aria-label') || el.getAttribute('placeholder') || '';
-      const label = (forLabel || containerLabel || ariaLabel || name || id || `field_${idx}`)
+      const rawLabel =
+        typeAttr === 'radio'
+          ? fieldsetLegend || radioGroupLabel || containerLabel || ariaLabel || forLabel || name || id || `field_${idx}`
+          : forLabel || labelledByText || containerLabel || ariaLabel || name || id || `field_${idx}`;
+      const label = rawLabel
         .replace(/\s+/g, ' ')
         .replace(/^\*\s*|\s*\*$/g, '')
         .trim();
@@ -2517,7 +2561,8 @@ export async function detectStandardAtsFields(
       const required =
         el.hasAttribute('required') ||
         el.getAttribute('aria-required') === 'true' ||
-        /\*/.test(forLabel || containerLabel || '');
+        el.closest('[role="radiogroup"], fieldset')?.getAttribute('aria-required') === 'true' ||
+        /\*/.test(rawLabel);
 
       out.push({
         name: name || id || `field_${idx}`,
@@ -2671,13 +2716,18 @@ export async function submitStandardAtsForm(
     const successPhrases = [
       'thank you for applying',
       'thank you for your application',
+      'thanks for your application',
       'application submitted',
       'we have received your application',
+      'we received your application',
       'your application has been submitted',
       'your application has been received',
+      'your application has been sent',
+      'application has been sent',
       'application received',
       'thanks for applying',
       'vielen dank für ihre bewerbung',
+      'bedankt voor je sollicitatie',
     ];
     evidence.successTextFound = successPhrases.some((phrase) => text.includes(phrase));
     evidence.confirmationUrlMatched =
@@ -2704,11 +2754,59 @@ export async function submitStandardAtsForm(
       };
     }
 
+    const validationInfo = await page
+      .evaluate(() => {
+        const invalidLabels: string[] = [];
+        const seen = new Set<string>();
+        const invalids = Array.from(
+          document.querySelectorAll('form [aria-invalid="true"], form :invalid')
+        );
+        for (const el of invalids) {
+          const id = el.id || '';
+          const labelledBy = el.getAttribute('aria-labelledby') || '';
+          const lbl =
+            (id ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent : '') ||
+            (labelledBy
+              ? labelledBy
+                  .trim()
+                  .split(/\s+/)
+                  .map((lid) => document.getElementById(lid)?.textContent || '')
+                  .join(' ')
+              : '') ||
+            el.closest('fieldset')?.querySelector('legend')?.textContent ||
+            el.getAttribute('name') ||
+            '';
+          const clean = lbl.replace(/\s+/g, ' ').replace(/\s*\*\s*$/, '').trim();
+          if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            invalidLabels.push(clean);
+          }
+        }
+        const alerts = Array.from(
+          document.querySelectorAll('form [role="alert"], form [class*="error" i]')
+        )
+          .map((a) => (a.textContent || '').replace(/\s+/g, ' ').trim())
+          .filter((t) => t.length > 0 && t.length <= 120);
+        return {
+          invalidLabels: invalidLabels.slice(0, 6),
+          alerts: Array.from(new Set(alerts)).slice(0, 4),
+        };
+      })
+      .catch(() => ({ invalidLabels: [] as string[], alerts: [] as string[] }));
+
+    const errorDetail =
+      validationInfo.invalidLabels.length > 0
+        ? `Validation errors: ${validationInfo.invalidLabels.join(', ')}`
+        : validationInfo.alerts.length > 0
+          ? `Validation errors: ${validationInfo.alerts.join('; ')}`
+          : 'No confirmation text or redirect detected after submit';
+
     return {
       success: false,
       confirmed: false,
       confirmationUrl: page.url(),
       hasCAPTCHA: false,
+      error: errorDetail,
       evidence,
     };
   } catch (error: any) {
