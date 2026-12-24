@@ -42,11 +42,16 @@ const SENIORITY_PREFIXES = [
   'lead',
   'staff',
   'principal',
+  'distinguished',
+  'fellow',
   'chief',
   'head of',
   'director of',
   'vp of',
   'vp',
+  'executive',
+  'managing',
+  'founding',
   'junior',
   'jr',
   'jr.',
@@ -54,11 +59,36 @@ const SENIORITY_PREFIXES = [
   'entry level',
   'entry',
   'trainee',
+  'apprentice',
+  'intern',
   'associate',
   'assistant',
   'mid',
   'mid level',
   'intermediate',
+  'experienced',
+  'specialist',
+  'global',
+  'regional',
+  'remote',
+  'hybrid',
+  'contract',
+  'freelance',
+  'b2b',
+  'enterprise',
+  'growth',
+  'platform',
+  'product',
+  'technical',
+  'digital',
+  'cloud',
+  'mobile',
+  'web',
+  'core',
+  'applied',
+  'research',
+  'ai',
+  'ml',
 ];
 
 /**
@@ -105,7 +135,18 @@ export function collectRolePhrases(
   for (const role of targetRoles) {
     add(role);
     const cleaned = stripWorkplaceFromRole(role);
-    if (cleaned) add(cleaned);
+    if (cleaned) {
+      add(cleaned);
+      // Handle compound titles like "QA / Automation Engineer" or "Mobile Developer (iOS/Android)"
+      const withoutParens = cleaned.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+      if (withoutParens) add(withoutParens);
+      if (cleaned.includes('/')) {
+        for (const part of cleaned.split('/')) {
+          const trimmedPart = part.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+          if (trimmedPart.length >= MIN_PHRASE_LENGTH) add(trimmedPart);
+        }
+      }
+    }
   }
 
   const families = new Set<string>();
@@ -234,18 +275,25 @@ export function buildRoleRelevanceFallbackClause(
   roleFamilies: string[] = [],
   expandedSkills?: string[]
 ): Record<string, any> | null {
-  const pattern = buildRoleTitlePattern(targetRoles, roleFamilies);
+  const phrases = collectRolePhrases(targetRoles, roleFamilies);
   const skillVariants =
     expandedSkills && expandedSkills.length > 0
       ? expandSkillCaseVariants(expandedSkills, 28)
       : [];
 
-  if (!pattern && skillVariants.length === 0) return null;
+  if (phrases.length === 0 && skillVariants.length === 0) return null;
 
   const branches: Record<string, any>[] = [];
-  if (pattern) {
-    branches.push({ normalizedTitle: { $regex: pattern, $options: 'i' } });
-    branches.push({ title: { $regex: pattern, $options: 'i' } });
+  if (phrases.length > 0) {
+    // Word-boundary unanchored pattern catches titles with trailing or comma-separated qualifiers
+    // such as "Engineer, Software" or "Remote - Senior Data Analyst"
+    const boundaryPattern = `(?:^|\\b)(?:${phrases.map(escapeRegex).join('|')})(?:\\b|$)`;
+    branches.push({ normalizedTitle: { $regex: boundaryPattern, $options: 'i' } });
+    branches.push({ title: { $regex: boundaryPattern, $options: 'i' } });
+  }
+  const famVariants = resolveFamilyVariants(targetRoles, roleFamilies);
+  if (skillVariants.length > 0 && famVariants.length > 0) {
+    branches.push({ roleFamily: { $in: famVariants } });
   }
   if (skillVariants.length > 0) {
     branches.push({ skills: { $in: skillVariants } });

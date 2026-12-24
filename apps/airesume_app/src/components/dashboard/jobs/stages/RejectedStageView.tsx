@@ -49,8 +49,8 @@ const RejectedStageView: React.FC<RejectedStageViewProps> = ({
     e.stopPropagation();
     if (!onJobStatusUpdate) return;
     try {
-      // Archive = move the job out of the active pipeline (withdrawn status)
-      await onJobStatusUpdate(job.id || job._id, 'withdrawn');
+      // Archive = move the job into archived state
+      await onJobStatusUpdate(job.id || job._id, 'archived');
       toast.success('Job archived');
     } catch (error) {
       console.error('Error archiving job:', error);

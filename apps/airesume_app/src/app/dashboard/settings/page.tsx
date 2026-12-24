@@ -1828,7 +1828,9 @@ const SecurityAndNotifications = ({ user }: { user: User }) => {
                 {emailSyncConnected && (
                   <div className="text-small text-emerald-600 dark:text-emerald-400 font-semibold mt-2 flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    Connected to {emailSyncAddress} ({emailSyncProvider.toUpperCase()})
+                    {emailSyncProvider?.toLowerCase() === 'stalwart' || /@(morigrid|buildairesume)\.com$/i.test(emailSyncAddress)
+                      ? 'Application Inbox Connected'
+                      : `Connected to ${emailSyncAddress} (${emailSyncProvider.toUpperCase()})`}
                   </div>
                 )}
               </div>

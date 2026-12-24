@@ -67,7 +67,8 @@ interface JobApplication {
     | "offer"
     | "rejected"
     | "accepted"
-    | "withdrawn";
+    | "withdrawn"
+    | "archived";
   location?: string;
   salary?: {
     min?: number;

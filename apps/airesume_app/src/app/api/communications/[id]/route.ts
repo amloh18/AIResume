@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getConnection } from '@/lib/database/connection-manager';
 import { Communication } from '@/models/Communication';
+import { mixedIdFilter } from '@/lib/utils/mixed-id';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function GET(
     const { id } = await params;
     const communication = await Communication.findOne({
       _id: id,
-      userId: session.user.id,
+      userId: mixedIdFilter(session.user.id),
     }).lean();
 
     if (!communication) {
@@ -50,7 +51,7 @@ export async function PATCH(
 
     const communication = await Communication.findOne({
       _id: id,
-      userId: session.user.id,
+      userId: mixedIdFilter(session.user.id),
     });
 
     if (!communication) {

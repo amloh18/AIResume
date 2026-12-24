@@ -192,14 +192,18 @@ export function scoreJobForCandidate(
   const rawJobTitle = (job.normalizedTitle || job.title || '').trim();
   const jobTitleNorm = rawJobTitle.toLowerCase();
   inScope.role = jobTitleNorm.length > 0;
-  const jobRoleFamily = job.roleFamily || resolveRoleFamily(job.title || '');
+  const rawJobFamily = job.roleFamily ? String(job.roleFamily).toUpperCase() : null;
+  const resolvedJobFamily =
+    (rawJobFamily && ROLE_TAXONOMY[rawJobFamily] ? rawJobFamily : null) ||
+    resolveRoleFamily(job.title || '') ||
+    rawJobFamily;
 
   const userRoleFamilies = (profile.roleFamilies.length > 0
     ? profile.roleFamilies
     : profile.targetRoles.map((r) => resolveRoleFamily(r)).filter((f): f is string => !!f)
   ).map((f) => f.toUpperCase());
 
-  const jobFamilyUpper = jobRoleFamily ? jobRoleFamily.toUpperCase() : null;
+  const jobFamilyUpper = resolvedJobFamily ? resolvedJobFamily.toUpperCase() : null;
 
   // Check 1: Exact or direct target title match
   let exactTitleMatched = false;
@@ -223,10 +227,12 @@ export function scoreJobForCandidate(
       reasons.push(`Same role family: ${family?.label || jobFamilyUpper}`);
       familyMatched = true;
     } else {
-      // Related / adjacent family check
+      // Related / adjacent family check — resolve human-readable adjacent titles
+      // (e.g. "DevOps Engineer") to their family ID ("DEVOPS") before comparing.
       const family = ROLE_TAXONOMY[jobFamilyUpper as keyof typeof ROLE_TAXONOMY];
       const isRelated = family?.adjacent?.some((adj) => {
-        const adjUpper = adj.toUpperCase();
+        const adjResolved = resolveRoleFamily(adj);
+        const adjUpper = (adjResolved || adj).toUpperCase();
         return userRoleFamilies.includes(adjUpper);
       });
 

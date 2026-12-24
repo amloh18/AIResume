@@ -159,6 +159,11 @@ const TRACKER_STAGE_META: Record<string, { label: string; dot: string; chip: str
     dot: 'bg-gray-500',
     chip: 'text-gray-700 dark:text-gray-300 bg-gray-500/15 border-gray-500/25',
   },
+  archived: {
+    label: 'Archived',
+    dot: 'bg-slate-500',
+    chip: 'text-slate-700 dark:text-slate-300 bg-slate-500/15 border-slate-500/25',
+  },
 };
 
 function trackerStageMeta(status?: string) {

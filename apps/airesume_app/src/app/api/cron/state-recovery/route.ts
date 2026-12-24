@@ -2,6 +2,7 @@ import { runCron } from '@/lib/cron/runCron';
 import { log } from '@/lib/structured-logger';
 import { NextRequest, NextResponse } from 'next/server';
 import stateRecoveryService from '@/lib/services/stateRecoveryService';
+import { autoArchiveStaleAppliedJobs } from '@/lib/services/autoArchiveAppliedJobsService';
 
 /**
  * State Recovery Cron Route
@@ -27,6 +28,12 @@ export async function GET(request: NextRequest) {
       // Run state recovery
       const result = await stateRecoveryService.runRecovery();
 
+      // Auto-archive applications older than 30 days in Applied stage
+      const archiveSweep = await autoArchiveStaleAppliedJobs().catch((err) => {
+        log.warn('⚠️ Auto-archive sweep in state-recovery skipped:', { error: err?.message });
+        return { archivedCount: 0, archivedIds: [] };
+      });
+
       // Prepare response
       const response = {
         success: true,
@@ -35,6 +42,7 @@ export async function GET(request: NextRequest) {
           checked: result.checked,
           issuesFound: result.issuesFound,
           issuesFixed: result.issuesFixed,
+          autoArchivedCount: archiveSweep.archivedCount,
           issuesRequiringManualIntervention: result.issuesRequiringManualIntervention,
           summary: result.summary,
           issues: result.issues.map(issue => ({

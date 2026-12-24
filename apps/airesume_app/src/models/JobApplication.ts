@@ -30,7 +30,7 @@ export interface IJobApplication extends Document {
     deadline?: Date;
     status?: string;
   };
-  status: 'saved' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn';
+  status: 'saved' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn' | 'archived';
   priority: 'low' | 'medium' | 'high';
   applicationDate?: Date;
   deadline?: Date;
@@ -77,6 +77,14 @@ export interface IJobApplication extends Document {
   atsType?: 'greenhouse' | 'lever' | 'workable' | 'personio' | 'recruitee' | 'bamboohr' | 'smartrecruiters' | 'icims' | 'naukri' | 'indeed' | 'adzuna' | 'ashby' | 'workday' | 'unknown';
   atsScore?: number;
   isArchived: boolean;
+  archivedAt?: Date;
+  archiveReason?: string;
+  statusHistory?: Array<{
+    status: string;
+    changedAt: Date;
+    previousStatus?: string;
+    notes?: string;
+  }>;
   // Phase 4: Intelligence & Automation fields
   matchScore?: number; // 0-100, job-specific match score (NULL for draft jobs)
   trustScore?: number; // 0-100, trust score derived from ghost-risk + transparency signals
@@ -300,7 +308,7 @@ const jobApplicationSchema = new Schema<IJobApplication>({
   },
   status: {
     type: String,
-    enum: ['draft', 'saved', 'created', 'applied', 'screening', 'interview', 'offer', 'rejected', 'accepted', 'withdrawn'],
+    enum: ['draft', 'saved', 'created', 'applied', 'screening', 'interview', 'offer', 'rejected', 'accepted', 'withdrawn', 'archived'],
     default: 'created',
     required: true
   },
@@ -516,10 +524,24 @@ const jobApplicationSchema = new Schema<IJobApplication>({
     type: Boolean,
     default: false
   },
+  archivedAt: {
+    type: Date,
+    required: false
+  },
+  archiveReason: {
+    type: String,
+    trim: true
+  },
+  statusHistory: [{
+    status: { type: String, required: true },
+    changedAt: { type: Date, default: Date.now },
+    previousStatus: { type: String },
+    notes: { type: String },
+  }],
   // ── State Machine fields ──────────────────────────────────────────
   currentStage: {
     type: String,
-    enum: ['saved', 'staging', 'applied', 'interview', 'offer', 'rejected'],
+    enum: ['saved', 'staging', 'applied', 'interview', 'offer', 'rejected', 'archived'],
     default: 'saved',
     index: true,
   },
@@ -609,6 +631,7 @@ const jobApplicationSchema = new Schema<IJobApplication>({
 // Indexes for better query performance
 jobApplicationSchema.index({ userId: 1 }); // Primary index for user queries
 jobApplicationSchema.index({ userId: 1, status: 1 });
+jobApplicationSchema.index({ userId: 1, status: 1, appliedAt: 1 });
 jobApplicationSchema.index({ userId: 1, applicationDate: -1 });
 jobApplicationSchema.index({ userId: 1, company: 1 });
 jobApplicationSchema.index({ userId: 1, isArchived: 1 });

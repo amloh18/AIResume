@@ -33,10 +33,10 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
   SOFTWARE_ENGINEERING: {
     id: 'SOFTWARE_ENGINEERING',
     label: 'Software Engineering',
-    primary: p('Software Engineer', 'Software Developer', 'Full Stack Developer', 'Full Stack Engineer'),
-    related: p('Application Developer', 'Systems Developer', 'Platform Engineer', 'Web Developer'),
+    primary: p('Software Engineer', 'Software Developer', 'Full Stack Developer', 'Full Stack Engineer', 'Software Development Engineer'),
+    related: p('Application Developer', 'Systems Developer', 'Platform Engineer', 'Web Developer', 'Member of Technical Staff', 'Founding Engineer'),
     adjacent: p('DevOps Engineer', 'Site Reliability Engineer', 'Data Engineer'),
-    keywords: p('developer', 'programmer', 'coder', 'swe', 'fullstack', 'full-stack'),
+    keywords: p('developer', 'programmer', 'coder', 'swe', 'sde', 'fullstack', 'full-stack'),
     skills: ['JavaScript', 'TypeScript', 'Python', 'Java', 'Go', 'React', 'Node.js', 'SQL'],
     category: 'engineering',
   },
@@ -44,7 +44,7 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'FRONTEND',
     label: 'Frontend Engineering',
     primary: p('Frontend Engineer', 'Frontend Developer', 'UI Engineer', 'React Developer', 'Web Developer'),
-    related: p('Front-End Engineer', 'Front-End Developer', 'JavaScript Developer', 'Vue Developer', 'Angular Developer'),
+    related: p('Front-End Engineer', 'Front-End Developer', 'JavaScript Developer', 'Vue Developer', 'Angular Developer', 'Next.js Developer', 'React.js Developer', 'Frontend Lead'),
     adjacent: p('Full Stack Developer', 'UI/UX Developer', 'Mobile Developer'),
     keywords: p('frontend', 'front-end', 'react', 'vue', 'angular', 'svelte', 'ui', 'css', 'html'),
     skills: ['React', 'Vue', 'Angular', 'TypeScript', 'JavaScript', 'HTML', 'CSS', 'Tailwind CSS', 'Next.js'],
@@ -54,7 +54,7 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'BACKEND',
     label: 'Backend Engineering',
     primary: p('Backend Engineer', 'Backend Developer', 'Server-Side Developer', 'API Engineer'),
-    related: p('Back-End Engineer', 'Back-End Developer', 'Systems Programmer', 'Java Developer', 'Python Developer', 'Go Developer'),
+    related: p('Back-End Engineer', 'Back-End Developer', 'Systems Programmer', 'Java Developer', 'Python Developer', 'Go Developer', 'Node.js Developer', 'Backend Lead'),
     adjacent: p('Full Stack Developer', 'Platform Engineer', 'Data Engineer'),
     keywords: p('backend', 'back-end', 'api', 'server', 'microservices', 'rest', 'grpc'),
     skills: ['Node.js', 'Python', 'Java', 'Go', 'Rust', 'PostgreSQL', 'MongoDB', 'Redis', 'Docker'],
@@ -64,7 +64,7 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'FULLSTACK',
     label: 'Full Stack Development',
     primary: p('Full Stack Developer', 'Full Stack Engineer', 'Full-Stack Developer', 'Full-Stack Engineer'),
-    related: p('Software Engineer', 'Web Developer', 'Application Developer'),
+    related: p('Software Engineer', 'Web Developer', 'Application Developer', 'MERN Stack Developer', 'Full Stack Lead'),
     adjacent: p('Frontend Developer', 'Backend Developer'),
     keywords: p('full stack', 'fullstack', 'full-stack', 'fullstack developer', 'generalist'),
     skills: ['JavaScript', 'TypeScript', 'React', 'Node.js', 'PostgreSQL', 'MongoDB', 'Docker'],
@@ -74,7 +74,7 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'DEVOPS',
     label: 'DevOps / Cloud / SRE',
     primary: p('DevOps Engineer', 'Site Reliability Engineer', 'SRE', 'Platform Engineer', 'Cloud Engineer'),
-    related: p('Infrastructure Engineer', 'Systems Engineer', 'Release Engineer', 'Cloud Architect'),
+    related: p('Infrastructure Engineer', 'Systems Engineer', 'Release Engineer', 'Cloud Architect', 'DevSecOps Engineer', 'Cloud Infrastructure Engineer'),
     adjacent: p('Security Engineer', 'Data Engineer', 'Backend Engineer'),
     keywords: p('devops', 'sre', 'reliability', 'infrastructure', 'cloud', 'aws', 'azure', 'gcp', 'kubernetes', 'terraform'),
     skills: ['AWS', 'Azure', 'GCP', 'Kubernetes', 'Docker', 'Terraform', 'CI/CD', 'Linux', 'Python', 'Bash'],
@@ -84,7 +84,7 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'MOBILE',
     label: 'Mobile Development',
     primary: p('Mobile Developer', 'iOS Developer', 'Android Developer', 'React Native Developer', 'Flutter Developer'),
-    related: p('Mobile Engineer', 'iOS Engineer', 'Android Engineer', 'Cross-Platform Developer'),
+    related: p('Mobile Engineer', 'iOS Engineer', 'Android Engineer', 'Cross-Platform Developer', 'Swift Developer', 'Kotlin Developer'),
     adjacent: p('Frontend Developer', 'Software Engineer'),
     keywords: p('mobile', 'ios', 'android', 'react native', 'flutter', 'swift', 'kotlin', 'xamarin'),
     skills: ['Swift', 'Kotlin', 'React Native', 'Flutter', 'iOS', 'Android', 'TypeScript', 'Dart'],
@@ -94,10 +94,40 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'QA',
     label: 'Quality Assurance',
     primary: p('QA Engineer', 'Quality Assurance Engineer', 'Test Engineer', 'SDET', 'QA Analyst'),
-    related: p('Automation Engineer', 'QA Lead', 'Software Development Engineer in Test', 'Performance Tester'),
+    related: p('Automation Engineer', 'QA Automation Engineer', 'Quality Engineer', 'QA Lead', 'Software Development Engineer in Test', 'Performance Tester'),
     adjacent: p('DevOps Engineer', 'Software Engineer'),
     keywords: p('qa', 'quality assurance', 'testing', 'sdet', 'automation', 'test engineer', 'regression'),
     skills: ['Selenium', 'Cypress', 'Playwright', 'Jest', 'pytest', 'Postman', 'JIRA', 'Test Automation'],
+    category: 'engineering',
+  },
+  ENGINEERING_MANAGEMENT: {
+    id: 'ENGINEERING_MANAGEMENT',
+    label: 'Engineering Management',
+    primary: p('Engineering Manager', 'Technical Lead', 'Tech Lead', 'Head of Engineering'),
+    related: p('Software Development Manager', 'Director of Engineering', 'VP of Engineering', 'Software Architect'),
+    adjacent: p('Software Engineer', 'Product Manager', 'Project Manager'),
+    keywords: p('engineering manager', 'tech lead', 'technical lead', 'vp of engineering', 'director of engineering'),
+    skills: ['System Design', 'Agile', 'Leadership', 'Architecture', 'Mentoring', 'CI/CD'],
+    category: 'engineering',
+  },
+  SOLUTIONS_ARCHITECT: {
+    id: 'SOLUTIONS_ARCHITECT',
+    label: 'Solutions Architecture',
+    primary: p('Solutions Architect', 'Cloud Architect', 'Enterprise Architect', 'Technical Architect'),
+    related: p('Principal Architect', 'System Architect', 'Pre-Sales Architect'),
+    adjacent: p('DevOps Engineer', 'Backend Engineer', 'Software Engineer'),
+    keywords: p('solutions architect', 'cloud architect', 'enterprise architect', 'technical architect'),
+    skills: ['AWS', 'Azure', 'GCP', 'System Design', 'Kubernetes', 'Microservices', 'Security'],
+    category: 'engineering',
+  },
+  SYSADMIN: {
+    id: 'SYSADMIN',
+    label: 'Systems Administration',
+    primary: p('System Administrator', 'Systems Administrator', 'SysAdmin', 'IT Manager'),
+    related: p('Linux Administrator', 'Windows Administrator', 'IT Infrastructure Engineer'),
+    adjacent: p('DevOps Engineer', 'Network Engineer', 'IT Support'),
+    keywords: p('sysadmin', 'system administrator', 'systems administrator', 'linux administrator'),
+    skills: ['Linux', 'Windows Server', 'Active Directory', 'Networking', 'Bash', 'AWS', 'VMware'],
     category: 'engineering',
   },
   SECURITY: {
@@ -136,7 +166,7 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'DATA_ANALYTICS',
     label: 'Data Analytics',
     primary: p('Data Analyst', 'Business Intelligence Analyst', 'BI Analyst', 'Reporting Analyst'),
-    related: p('Analytics Analyst', 'Product Analyst', 'Business Analyst', 'Operations Analyst'),
+    related: p('Analytics Analyst', 'Product Analyst', 'Business Analyst', 'Operations Analyst', 'BI Developer', 'Power BI Developer', 'Tableau Developer', 'SQL Analyst'),
     adjacent: p('Data Scientist', 'Data Engineer', 'Product Manager'),
     keywords: p('data analyst', 'business analyst', 'bi analyst', 'reporting', 'analytics', 'dashboard'),
     skills: ['SQL', 'Excel', 'Tableau', 'Power BI', 'Looker', 'Python', 'R', 'Google Analytics'],
@@ -145,10 +175,10 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
   ML_ENGINEERING: {
     id: 'ML_ENGINEERING',
     label: 'Machine Learning Engineering',
-    primary: p('Machine Learning Engineer', 'ML Engineer', 'AI Engineer'),
-    related: p('Deep Learning Engineer', 'NLP Engineer', 'Computer Vision Engineer'),
+    primary: p('Machine Learning Engineer', 'ML Engineer', 'AI Engineer', 'AI/ML Engineer'),
+    related: p('Deep Learning Engineer', 'NLP Engineer', 'Computer Vision Engineer', 'GenAI Engineer', 'LLM Engineer', 'Applied AI Engineer', 'AI Software Engineer'),
     adjacent: p('Data Scientist', 'Data Engineer', 'Backend Engineer'),
-    keywords: p('machine learning', 'ml', 'ai', 'deep learning', 'nlp', 'computer vision', 'mlops'),
+    keywords: p('machine learning', 'ml', 'ai', 'deep learning', 'nlp', 'computer vision', 'mlops', 'llm', 'genai'),
     skills: ['Python', 'TensorFlow', 'PyTorch', 'Scikit-learn', 'MLflow', 'Kubeflow', 'Docker', 'Kubernetes'],
     category: 'data',
   },
@@ -158,9 +188,9 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'PRODUCT_MANAGEMENT',
     label: 'Product Management',
     primary: p('Product Manager', 'Senior Product Manager', 'Staff Product Manager', 'Product Owner'),
-    related: p('Technical Product Manager', 'Group Product Manager', 'Product Lead', 'Director of Product'),
+    related: p('Technical Product Manager', 'Group Product Manager', 'Product Lead', 'Director of Product', 'Associate Product Manager', 'AI Product Manager', 'Growth Product Manager', 'Platform Product Manager'),
     adjacent: p('Project Manager', 'UX Designer', 'Engineering Manager'),
-    keywords: p('product manager', 'product owner', 'pm', 'product lead', 'product strategy', 'roadmap'),
+    keywords: p('product manager', 'product owner', 'pm', 'apm', 'product lead', 'product strategy', 'roadmap', 'product'),
     skills: ['Roadmapping', 'User Research', 'Data Analysis', 'A/B Testing', 'SQL', 'JIRA', 'Figma'],
     category: 'product',
   },
@@ -179,10 +209,10 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
   UX_DESIGN: {
     id: 'UX_DESIGN',
     label: 'UX Design',
-    primary: p('UX Designer', 'User Experience Designer', 'UX Researcher', 'Interaction Designer'),
-    related: p('UX/UI Designer', 'User Interface Designer', 'Usability Analyst'),
+    primary: p('UX Designer', 'User Experience Designer', 'UX Researcher', 'Interaction Designer', 'UI/UX Designer'),
+    related: p('UX/UI Designer', 'UI UX Designer', 'User Interface Designer', 'Product Designer', 'Usability Analyst'),
     adjacent: p('Product Designer', 'UI Designer', 'Product Manager'),
-    keywords: p('ux', 'user experience', 'usability', 'wireframe', 'prototype', 'user research'),
+    keywords: p('ux', 'ui/ux', 'ux/ui', 'user experience', 'usability', 'wireframe', 'prototype', 'user research'),
     skills: ['Figma', 'Sketch', 'Adobe XD', 'User Research', 'Wireframing', 'Prototyping', 'Usability Testing'],
     category: 'design',
   },
@@ -190,7 +220,7 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'UI_DESIGN',
     label: 'UI Design',
     primary: p('UI Designer', 'Visual Designer', 'User Interface Designer'),
-    related: p('Graphic Designer', 'Digital Designer', 'Brand Designer'),
+    related: p('Graphic Designer', 'Digital Designer', 'Brand Designer', 'UI/UX Designer', 'UX/UI Designer'),
     adjacent: p('UX Designer', 'Product Designer', 'Frontend Developer'),
     keywords: p('ui', 'visual design', 'graphic design', 'interface', 'brand', 'layout'),
     skills: ['Figma', 'Photoshop', 'Illustrator', 'Sketch', 'Adobe XD', 'CSS', 'Design Systems'],
@@ -200,7 +230,7 @@ export const ROLE_TAXONOMY: Record<string, RoleFamily> = {
     id: 'PRODUCT_DESIGN',
     label: 'Product Design',
     primary: p('Product Designer', 'Senior Product Designer', 'Design Lead'),
-    related: p('UX/UI Designer', 'UX Designer', 'UI Designer'),
+    related: p('UX/UI Designer', 'UI/UX Designer', 'UX Designer', 'UI Designer', 'Design Manager'),
     adjacent: p('Product Manager', 'Frontend Developer'),
     keywords: p('product designer', 'design lead', 'head of design'),
     skills: ['Figma', 'User Research', 'Prototyping', 'Design Systems', 'Interaction Design', 'CSS'],
@@ -522,7 +552,15 @@ function splitRoleWords(value: string): string[] {
 }
 
 export function resolveRoleFamily(title: string): string | null {
-  const normalized = title.toLowerCase().trim();
+  const normalized = String(title || '')
+    .replace(/\((?:remote|hybrid|on-?site|worldwide|global)[^)]*\)/gi, '')
+    .replace(/\b(?:remote|hybrid|on-?site)\b/gi, '')
+    .replace(/[\s·\-–|/]+$/g, '')
+    .replace(/^[\s·\-–|/]+/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return null;
   const lookup = buildLookup();
 
   // Exact match

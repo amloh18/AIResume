@@ -319,7 +319,28 @@ async function enqueueAutoApply(request: NextRequest) {
       jobApp.currentStage === 'interview' ||
       jobApp.status === 'interview';
 
+    // Check if tailored documents already exist for this application so we can meter immediately.
+    const { ApplicationJourney } = await import('@/models');
+    const existingJourneyWithDocs = await ApplicationJourney.findOne({
+      jobId: jobApp._id.toString(),
+      $or: [{ cvId: { $exists: true, $ne: null } }, { coverLetterId: { $exists: true, $ne: null } }],
+    })
+      .select('_id cvId coverLetterId')
+      .lean() as any;
+    const hasExistingDocs = Boolean(
+      existingJourneyWithDocs?.cvId ||
+      existingJourneyWithDocs?.coverLetterId ||
+      (jobApp as any).cvId ||
+      (jobApp as any).coverLetterId
+    );
+
     if (alreadySubmitted) {
+      if (hasExistingDocs) {
+        await AutoApplyQuotaService.consumeForApplication(auth.userId, {
+          applicationId: jobApp._id.toString(),
+          journeyId: existingJourneyWithDocs?._id ? String(existingJourneyWithDocs._id) : undefined,
+        }).catch(() => {});
+      }
       await AutoApplyQuotaService.releaseReservation(
         reservation.reservationId!,
         'already_applied'
@@ -359,6 +380,13 @@ async function enqueueAutoApply(request: NextRequest) {
     }).select('_id status');
 
     if (activeQueueItem) {
+      if (hasExistingDocs) {
+        await AutoApplyQuotaService.consumeForApplication(auth.userId, {
+          applicationId: jobApp._id.toString(),
+          journeyId: existingJourneyWithDocs?._id ? String(existingJourneyWithDocs._id) : undefined,
+          queueItemId: activeQueueItem._id.toString(),
+        }).catch(() => {});
+      }
       // The job is already queued (and holds its own slot) — this request's hold is a duplicate.
       await AutoApplyQuotaService.releaseReservation(
         reservation.reservationId!,
@@ -380,6 +408,8 @@ async function enqueueAutoApply(request: NextRequest) {
     const idempotencyKey = `${auth.userId}_${jobApp._id}_${submitBucket}`;
 
     let queueItem;
+    let quotaCharged = false;
+    let latestUsage = reservation.usage;
     try {
       queueItem = await ApplicationQueue.create({
         applicationId: jobApp._id,
@@ -408,13 +438,32 @@ async function enqueueAutoApply(request: NextRequest) {
       */
       await JobApplication.findByIdAndUpdate(jobApp._id, { internalStatus: 'queued' });
 
-      // Link the hold to what it pays for; the worker consumes it once the tailored
-      // documents exist. Consuming here charged users for applications that were queued
-      // but never produced anything (skipped, failed, or still waiting).
+      // Link the hold to what it pays for; if documents already exist for this job,
+      // consume the held slot immediately so quota reflects the created docs without waiting on worker.
       await AutoApplyQuotaService.linkReservation(reservation.reservationId!, {
         applicationId: jobApp._id.toString(),
+        journeyId: existingJourneyWithDocs?._id ? String(existingJourneyWithDocs._id) : undefined,
         queueItemId: queueItem._id.toString(),
       });
+
+      if (hasExistingDocs) {
+        const consumeRes = await AutoApplyQuotaService.consumeForApplication(auth.userId, {
+          applicationId: jobApp._id.toString(),
+          journeyId: existingJourneyWithDocs?._id ? String(existingJourneyWithDocs._id) : undefined,
+          queueItemId: queueItem._id.toString(),
+          reservationId: reservation.reservationId,
+        });
+        quotaCharged = consumeRes.consumed;
+        if (quotaCharged) {
+          const refreshed = await AutoApplyQuotaService.getUsage(auth.userId);
+          latestUsage = {
+            used: refreshed.consumed,
+            reserved: refreshed.reserved,
+            limit: latestUsage?.limit ?? 10,
+            remaining: latestUsage?.remaining ?? null,
+          };
+        }
+      }
     } catch (queueErr: any) {
       // Duplicate key ⇒ a concurrent request won the race and already
       // enqueued this application. That is the desired outcome, not an error.
@@ -453,12 +502,10 @@ async function enqueueAutoApply(request: NextRequest) {
       matchScore: decision.matchScore,
       riskLevel: decision.risk?.riskLevel,
       message: `Application queued for ${decision.mode} processing`,
-      // The slot is held now and charged when the tailored documents are generated,
-      // not on this request — say so, so the UI copy can match the real rule.
-      quotaCharged: false,
-      quotaChargedOn: 'documents_created',
+      quotaCharged,
+      quotaChargedOn: quotaCharged ? 'existing_documents' : 'documents_created',
       warnings: decision.warnings,
-      usage: reservation.usage,
+      usage: latestUsage,
     }, { status: 200 });
 
   } catch (error: any) {

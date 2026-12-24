@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getConnection } from '@/lib/database/connection-manager';
 import { Communication } from '@/models/Communication';
+import { mixedIdFilter } from '@/lib/utils/mixed-id';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,10 +20,11 @@ export async function GET(
 
     const { threadId } = await params;
     const userId = session.user.id;
+    const userFilter = mixedIdFilter(userId);
 
     // 1. Try direct threadId match
     let communications = await Communication.find({
-      userId,
+      userId: userFilter,
       threadId,
     })
       .sort({ receivedAt: 1 })
@@ -32,7 +34,7 @@ export async function GET(
     if (!communications || communications.length <= 1) {
       let targetComm: any = null;
       try {
-        targetComm = await Communication.findOne({ _id: threadId, userId }).lean();
+        targetComm = await Communication.findOne({ _id: threadId, userId: userFilter }).lean();
       } catch {
         // Not a valid ObjectId or not found
       }
@@ -61,7 +63,7 @@ export async function GET(
         }
 
         const related = await Communication.find({
-          userId,
+          userId: userFilter,
           $or: queryOr,
         })
           .sort({ receivedAt: 1 })

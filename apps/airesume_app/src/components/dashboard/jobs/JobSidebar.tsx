@@ -10,6 +10,7 @@ import { authenticatedFetch, authenticatedFetchWithUserId } from '@/lib/utils/ap
 // this stays a diamond, not a cycle. If `CommsPanel` ever needs `JobSidebar`, extract
 // `EmailDetail` into its own module rather than importing it back.
 import { EmailDetail, type Communication } from '@/components/dashboard/jobs/CommsPanel';
+import JobSidebarCommsTab from '@/components/dashboard/jobs/JobSidebarCommsTab';
 import { readSessionCache, writeSessionCache } from '@/lib/utils/session-cache';
 import {
   commsCacheUserId,
@@ -38,6 +39,7 @@ import { useUserData } from '@/lib/hooks/useUserData';
 import { useJobInsights, useJobFallbacks, formatJobDate, formatJobSalary, formatJobUrl } from '@/hooks/useJobInsights';
 import { CVJourney } from '@/types/cv';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { clearSidebarUrlParams } from '@/lib/utils/sidebar-url';
 import { useCreditExhaustionHandler } from '@/hooks/useCreditExhaustionHandler';
 import { useUpgradePopupTrigger } from '@/lib/hooks/useUpgradePopupTrigger';
@@ -75,7 +77,7 @@ interface JobApplication {
   jobTitle: string;
   title?: string; // For compatibility
   company: string;
-  status: 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn';
+  status: 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn' | 'archived';
   jobDescription?: string;
   description?: string; // For compatibility
   location?: string;
@@ -138,6 +140,7 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
   const userPlanKey = userData?.currentPlanKey || userData?.subscription?.planKey || 'free';
   const isPremiumUser = ['focused_monthly', 'focused_yearly', 'focused_monthly', 'focused_quarterly', 'focused_yearly', 'focused_yearly', 'pro'].includes(userPlanKey);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const handleCloseSidebar = useCallback(() => {
     clearSidebarUrlParams(router);
     onClose();
@@ -932,14 +935,8 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
     return '';
   };
 
-  // Get user email — prefer Stalwart/application sender email, not CV data
+  // Get user email — avoid exposing internal Stalwart mailbox address
   const getUserEmail = () => {
-    if ((user as any)?.stalwartEmail) {
-      return (user as any).stalwartEmail;
-    }
-    if (process.env.NEXT_PUBLIC_APPLICATION_SENDER_EMAIL) {
-      return process.env.NEXT_PUBLIC_APPLICATION_SENDER_EMAIL;
-    }
     if (user?.email) {
       return user.email;
     }
@@ -1372,7 +1369,7 @@ ${userName}`
       which is exactly the wrong story. These four flags re-label the current
       node so the timeline tells the truth about where submission stopped.
     */
-    const stageIsOpen = !['applied', 'interview', 'offer', 'rejected', 'withdrawn'].includes(
+    const stageIsOpen = !['applied', 'interview', 'offer', 'rejected', 'withdrawn', 'archived'].includes(
       job.status || ''
     );
     const isApprovalHold =
@@ -1555,6 +1552,7 @@ ${userName}`
     journeyDocuments.hasCoverLetter,
   ]);
   const terminalStageLabel = useMemo(() => {
+    if (job.status === 'archived') return 'Archived';
     if (job.status === 'withdrawn') return 'Withdrawn';
     return null;
   }, [job.status]);
@@ -1885,6 +1883,7 @@ ${userName}`
         if (!res.ok) throw new Error(data.error || 'Failed to submit verification code');
 
         toast.success('Verification code submitted! Submitting application now...');
+        queryClient.invalidateQueries({ queryKey: ['entitlements'] });
         window.dispatchEvent(new CustomEvent('jobUpdated', { detail: { jobId: applicationId } }));
         onRefresh?.();
       } catch (err: any) {
@@ -1910,6 +1909,7 @@ ${userName}`
           ? ` Estimated completion ${formatQueueEta(data.etaSeconds)}.`
           : '';
       toast.success(`${data.message || 'Done'}${eta}`);
+      queryClient.invalidateQueries({ queryKey: ['entitlements'] });
       /*
         Broadcast the state change so the shared progress cache refetches now,
         rather than waiting up to one poll interval. `useApplicationProgress`
@@ -2008,12 +2008,14 @@ ${userName}`
         to do this; the branch it described was never written.
       */
       if (applyData?.status === 'already_applied') {
+        queryClient.invalidateQueries({ queryKey: ['entitlements'] });
         toast(applyData.message || 'You have already applied to this job.', { icon: 'ℹ️' });
         onRefresh?.();
         return;
       }
 
       if (applyData?.status === 'already_queued') {
+        queryClient.invalidateQueries({ queryKey: ['entitlements'] });
         toast.success('This application is already queued for processing.');
         onRefresh?.();
         return;
@@ -2026,6 +2028,7 @@ ${userName}`
       }
 
       if (applyData?.status === 'queued') {
+        queryClient.invalidateQueries({ queryKey: ['entitlements'] });
         toast.success(applyData.message || 'Application queued for processing.');
         onRefresh?.();
         return;
@@ -2037,6 +2040,7 @@ ${userName}`
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: 'applied' }),
         });
+        queryClient.invalidateQueries({ queryKey: ['entitlements'] });
         toast.success(applyData.message || 'Applied successfully!');
         onRefresh?.();
         return;
@@ -2370,13 +2374,16 @@ ${userName}`
         return;
       }
 
+      const currentlyArchived = job.status === 'archived' || Boolean(job.isArchived);
+      const nextArchived = !currentlyArchived;
       const response = await authenticatedFetchWithUserId(`/api/jobs/${jobId}`, user.id, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          isArchived: !job.isArchived
+          status: nextArchived ? 'archived' : 'applied',
+          isArchived: nextArchived
         }),
       });
 
@@ -2389,11 +2396,12 @@ ${userName}`
       const updatedJob = result.job || result;
       if (updatedJob) {
         job.isArchived = updatedJob.isArchived;
+        if (updatedJob.status) job.status = updatedJob.status;
       }
 
-      toast.success(job.isArchived ? 'Job archived successfully!' : 'Job unarchived successfully!');
+      toast.success(nextArchived ? 'Job archived successfully!' : 'Job restored to Applied stage!');
       // Dispatch jobUpdated event to sync saved state across components
-      window.dispatchEvent(new CustomEvent('jobUpdated', { detail: { jobId, isArchived: job.isArchived } }));
+      window.dispatchEvent(new CustomEvent('jobUpdated', { detail: { jobId, isArchived: job.isArchived, status: job.status } }));
       onRefresh();
 
     } catch (error) {
@@ -3203,12 +3211,16 @@ ${userName}`
       };
     }
 
-    // Rejected / Withdrawn / Closed
+    // Rejected / Withdrawn / Archived
     return {
-      badgeText: stage === 'withdrawn' ? 'Withdrawn' : 'Application Closed',
-      badgeClasses: 'bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800/40',
-      toneClasses: 'border-rose-200/80 bg-gradient-to-b from-rose-50/30 to-white dark:border-rose-500/20 dark:from-rose-950/20 dark:to-[#131810]',
-      title: stage === 'withdrawn' ? 'Application Withdrawn' : 'Application Archived',
+      badgeText: stage === 'archived' ? 'Archived' : stage === 'withdrawn' ? 'Withdrawn' : 'Application Closed',
+      badgeClasses: stage === 'archived'
+        ? 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300 border border-slate-200 dark:border-white/15'
+        : 'bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800/40',
+      toneClasses: stage === 'archived'
+        ? 'border-slate-200/80 bg-gradient-to-b from-slate-50/40 to-white dark:border-white/10 dark:from-white/[0.03] dark:to-[#131810]'
+        : 'border-rose-200/80 bg-gradient-to-b from-rose-50/30 to-white dark:border-rose-500/20 dark:from-rose-950/20 dark:to-[#131810]',
+      title: stage === 'archived' ? 'Application Archived' : stage === 'withdrawn' ? 'Application Withdrawn' : 'Application Closed',
       description: 'This application has been closed. All notes and tailored documents remain saved in your history for future opportunities.',
       primaryAction: {
         label: 'View Archived Notes',
@@ -4559,7 +4571,7 @@ ${userName}`
                   </motion.div>
                 )}
 
-                {/* Tab 3: Communication — Thread View */}
+                {/* Tab 3: Communication — Job Email & Thread Workspace */}
                 {activeTab === 'communication' && (
                   <motion.div
                     key="tab-communication"
@@ -4568,110 +4580,16 @@ ${userName}`
                     transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                     className="space-y-3"
                   >
-                    {/* This job's real thread, rendered with the Comms tab's own reading pane.
-                        It used to be synthesised from `job.status` — a fake recruiter message
-                        plus a generic drafted email — which contradicted the actual messages
-                        whenever there were any, and showed a reassuring "your application has
-                        been received" to a job with no reply at all. */}
-                    <div className="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-white/5 overflow-hidden flex flex-col max-h-[68vh]">
-                      <div className="px-4 py-2 border-b border-gray-200 dark:border-white/10 flex items-center justify-between gap-2 bg-gray-50/70 dark:bg-white/[0.02] shrink-0">
-                        <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 truncate">
-                          {commsAssignedEmail ? `Mailbox: ${commsAssignedEmail}` : 'Live Email Thread'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void fetchCommsThread(true)}
-                          disabled={commsSyncing || commsLoading}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-gray-700 dark:text-gray-200 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/10 transition disabled:opacity-50"
-                          title="Fetch latest live emails from mail server"
-                        >
-                          <RefreshCw className={`w-3 h-3 ${commsSyncing ? 'animate-spin' : ''}`} />
-                          <span>{commsSyncing ? 'Syncing...' : 'Sync'}</span>
-                        </button>
-                      </div>
-                      {commsLoading ? (
-                        <div className="p-6 space-y-5 animate-pulse" aria-busy="true">
-                          <div className="space-y-2">
-                            <div className="w-3/4 h-5 rounded bg-gray-200 dark:bg-white/10" />
-                            <div className="w-1/2 h-3.5 rounded bg-gray-200 dark:bg-white/10" />
-                          </div>
-                          <div className="space-y-2.5 pt-4 border-t border-gray-200 dark:border-white/10">
-                            <div className="w-full h-3.5 rounded bg-gray-200 dark:bg-white/10" />
-                            <div className="w-full h-3.5 rounded bg-gray-200 dark:bg-white/10" />
-                            <div className="w-4/5 h-3.5 rounded bg-gray-200 dark:bg-white/10" />
-                          </div>
-                        </div>
-                      ) : selectedComm ? (
-                        <EmailDetail
-                          communication={selectedComm}
-                          allCommunications={commsThread}
-                          jobs={commsJobs}
-                          assignedEmail={commsAssignedEmail}
-                          candidateName={getUserName()}
-                          onToggleStar={() =>
-                            handleToggleCommsStar(selectedComm._id, selectedComm.isStarred)
-                          }
-                          onSetReadState={(isRead) =>
-                            handleSetCommsReadState(selectedComm._id, isRead)
-                          }
-                          onThreadUpdated={() => fetchCommsThread(false)}
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center p-8 text-center">
-                          <div className="w-12 h-12 rounded-2xl bg-gray-100 dark:bg-white/5 flex items-center justify-center mb-3">
-                            <Mail className="w-6 h-6 text-gray-400 dark:text-gray-500 opacity-70" />
-                          </div>
-                          <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
-                            No messages yet
-                          </p>
-                          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 max-w-sm">
-                            {commsError
-                              ? commsError
-                              : `Nothing has arrived from ${job.company} for this application yet. Recruiter replies show up here automatically once they reach your application email.`}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => void fetchCommsThread(true)}
-                            disabled={commsSyncing}
-                            className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#013f2e] dark:bg-[#36D39B] dark:text-gray-950 hover:opacity-90 transition disabled:opacity-50"
-                          >
-                            <RefreshCw className={`w-3.5 h-3.5 ${commsSyncing ? 'animate-spin' : ''}`} />
-                            <span>{commsSyncing ? 'Syncing Inbox...' : 'Sync Live Emails'}</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Quick Actions */}
-                    <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 block mb-3">Quick Actions</span>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          onClick={() => handleOpenEmail(0)}
-                          className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/[0.03] transition text-left"
-                        >
-                          <Mail className="w-3.5 h-3.5 text-[#013f2e] dark:text-emerald-400 shrink-0" />
-                          <div>
-                            <span className="text-[10px] font-bold text-gray-800 dark:text-gray-200 block">Email Recruiter</span>
-                            <span className="text-[9px] text-gray-400 dark:text-gray-500">Open in mail client</span>
-                          </div>
-                        </button>
-                        <button
-                          onClick={() => {
-                            onClose();
-                            window.dispatchEvent(new CustomEvent('navigate-to-comms'));
-                            router.push('/dashboard/jobs?tab=comms');
-                          }}
-                          className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/[0.03] transition text-left"
-                        >
-                          <Inbox className="w-3.5 h-3.5 text-[#013f2e] dark:text-emerald-400 shrink-0" />
-                          <div>
-                            <span className="text-[10px] font-bold text-gray-800 dark:text-gray-200 block">Inbox</span>
-                            <span className="text-[9px] text-gray-400 dark:text-gray-500">View all threads</span>
-                          </div>
-                        </button>
-                      </div>
-                    </div>
+                    <JobSidebarCommsTab
+                      job={job}
+                      userId={user?.id}
+                      candidateName={getUserName()}
+                      onOpenCommsTab={() => {
+                        handleCloseSidebar();
+                        window.dispatchEvent(new CustomEvent('navigate-to-comms'));
+                        router.push(`/dashboard/jobs?tab=comms&jobId=${encodeURIComponent(String(job._id || job.id || ''))}`);
+                      }}
+                    />
                   </motion.div>
                 )}
 

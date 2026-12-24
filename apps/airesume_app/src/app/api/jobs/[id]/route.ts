@@ -270,23 +270,52 @@ export async function PUT(
       }
     }
 
-    // Track status changes
-    if (body.status && body.status !== currentJob?.status) {
-      if (!currentJob.statusHistory) {
-        currentJob.statusHistory = [];
-      }
-      currentJob.statusHistory.push({
-        status: body.status,
-        changedAt: new Date(),
-        previousStatus: currentJob.status
-      });
+    // Normalize 'archive' alias to 'archived'
+    if (body.status === 'archive') {
+      body.status = 'archived';
     }
 
     // Prepare update data with proper date conversion
-    const updateData = {
+    const updateData: Record<string, any> = {
       ...body,
       updatedAt: new Date()
     };
+
+    // Keep isArchived, archivedAt, and status synchronized
+    if (body.status === 'archived') {
+      updateData.isArchived = true;
+      if (!currentJob?.archivedAt) {
+        updateData.archivedAt = new Date();
+      }
+    } else if (body.status && currentJob?.status === 'archived' && body.status !== 'archived') {
+      updateData.isArchived = false;
+      updateData.archivedAt = null;
+      updateData.archiveReason = null;
+    } else if (typeof body.isArchived === 'boolean' && !body.status) {
+      if (body.isArchived) {
+        updateData.status = 'archived';
+        updateData.archivedAt = new Date();
+        body.status = 'archived';
+      } else if (currentJob?.status === 'archived') {
+        const previousNonArchived = Array.isArray(currentJob.statusHistory)
+          ? [...currentJob.statusHistory].reverse().find((h: any) => h?.status && h.status !== 'archived')?.status
+          : undefined;
+        const restoredStatus = previousNonArchived || 'applied';
+        updateData.status = restoredStatus;
+        updateData.archivedAt = null;
+        updateData.archiveReason = null;
+        body.status = restoredStatus;
+      }
+    }
+
+    const statusChangeEntry =
+      body.status && body.status !== currentJob?.status
+        ? {
+            status: body.status,
+            changedAt: new Date(),
+            previousStatus: currentJob?.status,
+          }
+        : null;
 
     // Remove immutable/system fields to prevent MongoServerError or schema violations
     delete updateData.id;
@@ -337,7 +366,7 @@ export async function PUT(
     }
 
     // VALIDATION: Prevent invalid status transitions
-    const validStatuses = ['draft', 'saved', 'created', 'applied', 'screening', 'interview', 'offer', 'rejected', 'accepted', 'withdrawn'];
+    const validStatuses = ['draft', 'saved', 'created', 'applied', 'screening', 'interview', 'offer', 'rejected', 'accepted', 'withdrawn', 'archived'];
     const newStatus = body.status;
     if (newStatus && !validStatuses.includes(newStatus)) {
       return NextResponse.json(
@@ -667,12 +696,15 @@ export async function PUT(
     } else {
       // For non-saved-to-created updates, update job normally
       // Use normalizedUserId to match the initial findOne query
+      const nonSavedUpdate = statusChangeEntry
+        ? { ...updateData, $push: { statusHistory: statusChangeEntry } }
+        : updateData;
       job = await JobApplication.findOneAndUpdate(
         {
           _id: new mongoose.Types.ObjectId(resolvedParams.id),
           userId: userFilter
         },
-        updateData,
+        nonSavedUpdate,
         { new: true }
       );
 
@@ -951,6 +983,24 @@ export async function PUT(
 
         if (updatedJourneys.modifiedCount > 0) {
           console.log(`✅ Bidirectional sync: Marked ${updatedJourneys.modifiedCount} journeys as completed for job ${resolvedParams.id}`);
+        }
+
+        // Meter Auto-Apply quota if tailored documents already exist for this applied job (idempotent).
+        try {
+          const existingJourney = await ApplicationJourney.findOne({
+            jobId: resolvedParams.id,
+            userId: userId,
+          }).select('_id cvId coverLetterId').lean() as any;
+
+          if (existingJourney?.cvId || existingJourney?.coverLetterId || (job as any)?.cvId || (job as any)?.coverLetterId) {
+            const { AutoApplyQuotaService } = await import('@/lib/services/autoApplyQuotaService');
+            await AutoApplyQuotaService.consumeForApplication(userId, {
+              applicationId: job._id.toString(),
+              journeyId: existingJourney?._id ? String(existingJourney._id) : undefined,
+            });
+          }
+        } catch (quotaErr) {
+          console.warn('⚠️ Job Update API - Failed to meter quota on applied transition (non-critical):', quotaErr);
         }
 
         // Send notification when job is applied

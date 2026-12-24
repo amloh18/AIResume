@@ -69,6 +69,7 @@ const BASE_GROUPS: Array<{ statuses: string[] } & BaseGroup> = [
   },
   { statuses: ['offer', 'accepted'], label: 'Offer', tone: 'emerald', icon: 'check' },
   { statuses: ['rejected'], label: 'Rejected', tone: 'rose', icon: 'x' },
+  { statuses: ['archived', 'withdrawn'], label: 'Archived', tone: 'neutral', icon: 'none' },
   // In-flight fallback for created/staging while a run is actually live.
   { statuses: ['created', 'staging'], label: 'Submitting', tone: 'amber', icon: 'clock' },
   { statuses: ['draft'], label: 'Draft', tone: 'neutral', icon: 'none' },

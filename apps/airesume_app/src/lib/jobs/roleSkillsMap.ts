@@ -149,6 +149,93 @@ export const ROLE_FAMILY_EXTENDED_SKILLS: Record<string, string[]> = {
     'Figma', 'Design Systems', 'User Research', 'Prototyping', 'Wireframing',
     'Usability Testing', 'Accessibility', 'Adobe XD', 'Sketch', 'Interaction Design',
   ],
+  UX_DESIGN: [
+    'Figma', 'User Research', 'Prototyping', 'Wireframing', 'Usability Testing',
+    'Information Architecture', 'Accessibility', 'Design Systems', 'Adobe XD', 'Sketch',
+  ],
+  UI_DESIGN: [
+    'Figma', 'Design Systems', 'Sketch', 'Adobe XD', 'Photoshop', 'Illustrator',
+    'CSS', 'Typography', 'Prototyping', 'Interaction Design',
+  ],
+  PRODUCT_DESIGN: [
+    'Figma', 'Design Systems', 'User Research', 'Prototyping', 'Wireframing',
+    'Interaction Design', 'Usability Testing', 'Product Strategy', 'A/B Testing',
+  ],
+  DATA_PLATFORM: [
+    'Spark', 'Kafka', 'Airflow', 'Snowflake', 'Databricks', 'AWS', 'Python', 'SQL', 'dbt', 'Terraform',
+  ],
+  ENGINEERING_MANAGEMENT: [
+    'System Design', 'Architecture', 'Agile', 'Scrum', 'CI/CD', 'TypeScript', 'Python', 'AWS', 'Microservices',
+  ],
+  SOLUTIONS_ARCHITECT: [
+    'AWS', 'Azure', 'GCP', 'System Design', 'Microservices', 'Kubernetes', 'Terraform', 'Security', 'REST API',
+  ],
+  SYSADMIN: [
+    'Linux', 'Windows Server', 'Active Directory', 'Networking', 'Bash', 'AWS', 'VMware', 'Docker',
+  ],
+  DIGITAL_MARKETING: [
+    'Google Ads', 'Facebook Ads', 'SEO', 'Google Analytics', 'HubSpot', 'Email Marketing', 'CRM',
+  ],
+  CONTENT_MARKETING: [
+    'SEO', 'WordPress', 'Copywriting', 'Content Strategy', 'Google Analytics', 'Editorial',
+  ],
+  SEO: [
+    'Google Search Console', 'Ahrefs', 'SEMrush', 'Screaming Frog', 'Google Analytics', 'Technical SEO',
+  ],
+  GROWTH_MARKETING: [
+    'A/B Testing', 'SQL', 'Google Analytics', 'Mixpanel', 'Amplitude', 'HubSpot', 'Python',
+  ],
+  SALES: [
+    'Salesforce', 'CRM', 'Pipeline Management', 'HubSpot', 'B2B Sales', 'Negotiation',
+  ],
+  ACCOUNT_EXECUTIVE: [
+    'Salesforce', 'CRM', 'Enterprise Sales', 'Account Management', 'Contract Negotiation',
+  ],
+  CUSTOMER_SUCCESS: [
+    'Salesforce', 'Intercom', 'Zendesk', 'Onboarding', 'Account Management', 'CRM',
+  ],
+  CUSTOMER_SUPPORT: [
+    'Zendesk', 'Intercom', 'Freshdesk', 'Ticketing', 'Troubleshooting',
+  ],
+  OPERATIONS: [
+    'Excel', 'SQL', 'Process Improvement', 'Six Sigma', 'Supply Chain', 'KPIs',
+  ],
+  FINANCE: [
+    'Excel', 'Financial Modeling', 'SQL', 'SAP', 'Oracle', 'GAAP', 'IFRS', 'Forecasting',
+  ],
+  ACCOUNTING: [
+    'QuickBooks', 'SAP', 'Excel', 'GAAP', 'IFRS', 'Audit', 'Tax Preparation',
+  ],
+  HR: [
+    'HRIS', 'Workday', 'BambooHR', 'Employee Relations', 'Compliance', 'Talent Management',
+  ],
+  RECRUITING: [
+    'LinkedIn Recruiter', 'Greenhouse', 'Lever', 'ATS', 'Boolean Search', 'Technical Recruiting',
+  ],
+  IT_SUPPORT: [
+    'Active Directory', 'Microsoft 365', 'Windows', 'Networking', 'TCP/IP', 'DNS', 'ServiceNow',
+  ],
+  DESKTOP_SUPPORT: [
+    'Windows', 'macOS', 'Active Directory', 'SCCM', 'Hardware Troubleshooting',
+  ],
+  SERVICE_DESK: [
+    'ITIL', 'ServiceNow', 'JIRA Service Desk', 'Incident Management', 'Active Directory',
+  ],
+  NETWORK_SUPPORT: [
+    'Cisco', 'Firewall', 'TCP/IP', 'DNS', 'VPN', 'MPLS', 'LAN', 'WAN',
+  ],
+  EMBEDDED_SYSTEMS: [
+    'C', 'C++', 'Rust', 'RTOS', 'ARM', 'Linux', 'SPI', 'I2C', 'UART',
+  ],
+  GAME_DEVELOPMENT: [
+    'Unity', 'Unreal Engine', 'C#', 'C++', 'Python', 'Graphics Programming',
+  ],
+  TECHNICAL_WRITER: [
+    'Markdown', 'Git', 'API Documentation', 'Confluence', 'OpenAPI',
+  ],
+  DEVELOPER_ADVOCATE: [
+    'JavaScript', 'Python', 'Technical Writing', 'Public Speaking', 'REST API',
+  ],
   PROJECT_MANAGEMENT: [
     'Agile', 'Scrum', 'JIRA', 'Confluence', 'Risk Management', 'Roadmapping',
     'PMP', 'Stakeholder Management', 'Budgeting', 'Kanban', 'Asana',
@@ -396,6 +483,41 @@ export async function getDynamicRoleSkillsMap(db: Db): Promise<DynamicRoleSkills
 const CANONICAL_CASE_BY_LOWER = new Map<string, string>(
   CANONICAL_SKILLS_LIST.map((s) => [s.toLowerCase(), s])
 );
+
+/**
+ * Broad cross-discipline tokens that cause excessive false positives when used in
+ * MongoDB `$in` skill queries (e.g. matching "Git" or "Agile" pulls unrelated roles).
+ * They remain valid for scoring in `deterministicScoring.ts`.
+ */
+const GENERIC_QUERY_SKILLS = new Set<string>([
+  'git',
+  'agile',
+  'scrum',
+  'jira',
+  'confluence',
+  'communication',
+  'problem solving',
+  'leadership',
+  'teamwork',
+  'mentoring',
+  'stakeholder management',
+  'prioritization',
+  'reporting',
+  'kpis',
+  'okrs',
+  'onboarding',
+  'negotiation',
+]);
+
+/**
+ * Filters a skill list for MongoDB `$in` filtering, keeping domain-specific skills
+ * first and falling back to the cleaned list only when nothing specific exists.
+ */
+export function filterSpecificSkillsForQuery(skills: string[]): string[] {
+  const cleaned = cleanSkillList(skills);
+  const specific = cleaned.filter((s) => !GENERIC_QUERY_SKILLS.has(s.toLowerCase()));
+  return specific.length > 0 ? specific : cleaned;
+}
 
 /**
  * Generates common casing variants for indexed MongoDB `$in` queries on `skills` / `keywords`

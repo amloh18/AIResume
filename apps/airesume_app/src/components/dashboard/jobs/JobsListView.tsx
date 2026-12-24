@@ -33,7 +33,7 @@ interface JobApplication {
   jobTitle: string;
   title?: string;
   company: string;
-  status: 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn';
+  status: 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn' | 'archived';
   /** Live pipeline state — decides Submitting vs Awaiting approval vs Apply manually. */
   internalStatus?: string;
   /** Reason of the latest APPLICATION_REQUIRES_REVIEW event (hover text + label split). */

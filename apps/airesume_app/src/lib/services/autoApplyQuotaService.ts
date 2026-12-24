@@ -251,12 +251,12 @@ export class AutoApplyQuotaService {
       }),
     ]);
 
-    // For free plan, also track lifetime usage
+    // For free plan, also track lifetime usage (consumed + active reservations, matching checkQuota)
     let lifetimeUsed: number | undefined;
     if (plan === 'free') {
       lifetimeUsed = await AutoApplyReservation.countDocuments({
         userId: new mongoose.Types.ObjectId(userId),
-        status: 'consumed',
+        status: { $in: ['consumed', 'reserved'] },
       });
     }
 

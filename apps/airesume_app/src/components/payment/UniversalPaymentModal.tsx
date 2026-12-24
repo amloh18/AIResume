@@ -1062,7 +1062,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.98 }}
               transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-              className="relative flex flex-col tablet:flex-row bg-[var(--bg-primary)] text-[var(--text-primary)] w-full h-full sm:h-[min(680px,90vh)] sm:max-w-[1040px] sm:rounded-[28px] border border-[var(--border-primary)] shadow-2xl overflow-hidden overscroll-contain"
+              className="relative flex flex-col tablet:flex-row bg-[var(--bg-primary)] text-[var(--text-primary)] w-full h-full sm:h-[min(748px,94vh)] sm:max-w-[min(1144px,95vw)] sm:rounded-[28px] border border-[var(--border-primary)] shadow-2xl overflow-hidden overscroll-contain"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Close Button */}

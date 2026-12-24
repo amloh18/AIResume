@@ -133,7 +133,16 @@ export async function POST(request: NextRequest) {
 
     const currentItemId = subscription.items.data[0].id;
 
-    // Update the subscription with the new price
+    // Resolve or create a valid active Stripe Price ID for this account
+    const { resolveOrCreateStripePriceId } = await import('@/lib/payment/stripe-price-resolver');
+    const resolvedPriceId = await resolveOrCreateStripePriceId(stripe, {
+      plan: targetPlan as PlanKey,
+      interval: targetInterval as BillingInterval,
+      region,
+      priceEntry: targetPrice,
+    });
+
+    // Update the subscription with the resolved price
     // Use safe proration behavior
     let updatedSubscription: Stripe.Subscription;
     try {
@@ -141,7 +150,7 @@ export async function POST(request: NextRequest) {
         items: [
           {
             id: currentItemId,
-            price: targetPrice.priceId,
+            price: resolvedPriceId,
           },
         ],
         proration_behavior: 'create_prorations',

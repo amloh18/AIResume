@@ -26,6 +26,7 @@ export const SnippetPreviewFrame = ({
   design,
   height,
   align = 'top',
+  backgroundColor,
 }: {
   children: React.ReactNode;
   scale?: number;
@@ -41,6 +42,8 @@ export const SnippetPreviewFrame = ({
   height?: number;
   /** Where to place a snippet shorter than a fixed sheet. */
   align?: 'top' | 'center';
+  /** Optional sheet background override (e.g. dark sidebar preview). */
+  backgroundColor?: string;
 }) => {
   const innerRef = useRef<HTMLDivElement>(null);
   const [measuredHeight, setMeasuredHeight] = useState(140);
@@ -80,7 +83,10 @@ export const SnippetPreviewFrame = ({
     : 0;
 
   return (
-    <div className="relative w-full overflow-hidden bg-[#f8fafc]" style={{ height: frameHeight }}>
+    <div
+      className="relative w-full overflow-hidden bg-[#f8fafc]"
+      style={{ height: frameHeight, ...(backgroundColor ? { backgroundColor } : {}) }}
+    >
       <style dangerouslySetInnerHTML={{ __html: DOCUMENT_TYPOGRAPHY_CSS }} />
       <div
         ref={innerRef}

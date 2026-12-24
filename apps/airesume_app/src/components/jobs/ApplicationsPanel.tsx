@@ -28,6 +28,7 @@ import { formatResetLabel } from '@/lib/utils/reset-countdown';
 import { useUnifiedAuth, getUserIdForAPI } from '@/lib/hooks/useUnifiedAuth';
 import { useUserData } from '@/lib/hooks/useUserData';
 import { useEntitlements } from '@/lib/hooks/useEntitlements';
+import { useQueryClient } from '@tanstack/react-query';
 import toast from '@/lib/hot-toast';
 import { CVJourney } from '@/types/cv';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
@@ -61,7 +62,7 @@ interface JobApplication {
   jobTitle: string;
   title?: string;
   company: string;
-  status: 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn';
+  status: 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn' | 'archived';
   jobDescription?: string;
   description?: string;
   location?: string;
@@ -110,6 +111,7 @@ interface ApplicationsPanelProps {
 export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsPanelProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
   const { user } = useUnifiedAuth();
   const { userData } = useUserData();
   const { getAutoApplyUsage } = useEntitlements();
@@ -189,7 +191,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
 
   useEffect(() => {
     if (stageParam) {
-      if (['draft', 'created', 'applied', 'screening', 'interview', 'offer', 'rejected', 'accepted', 'withdrawn'].includes(stageParam)) {
+      if (['draft', 'created', 'applied', 'screening', 'interview', 'offer', 'rejected', 'accepted', 'withdrawn', 'archived'].includes(stageParam)) {
         setFilterStatus(stageParam);
         setZoomedStage(stageParam);
       }
@@ -361,6 +363,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
     const offer = jobs.filter((j) => ['offer', 'accepted'].includes(j.status)).length;
     const pending = jobs.filter((j) => ['created', 'draft'].includes(j.status)).length;
     const rejected = jobs.filter((j) => ['rejected'].includes(j.status)).length;
+    const archived = jobs.filter((j) => j.status === 'archived').length;
 
     const jobsThisWeek = jobs.filter((j) => {
       const t = new Date(j.createdAt || j.updatedAt).getTime();
@@ -413,6 +416,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
       offer,
       pending,
       rejected,
+      archived,
       avgScore,
       strongMatches,
       successRate,
@@ -485,6 +489,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
       interview: [] as JobApplication[],
       offer: [] as JobApplication[],
       rejected: [] as JobApplication[],
+      archived: [] as JobApplication[],
     };
 
     filteredJobs.forEach(job => {
@@ -495,6 +500,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
       else if (['interview', 'screening', 'assessment', 'phone_screen', 'technical_test'].includes(status)) grouped.interview.push(job);
       else if (['offer', 'accepted'].includes(status)) grouped.offer.push(job);
       else if (status === 'rejected') grouped.rejected.push(job);
+      else if (status === 'archived') grouped.archived.push(job);
       else grouped.saved.push(job);
     });
 
@@ -689,6 +695,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
           ? ` Estimated completion ${formatQueueEta(data.etaSeconds)}.`
           : '';
       toast.success(`${data.message || 'Done'}${eta}`, { id: toastId });
+      queryClient.invalidateQueries({ queryKey: ['entitlements'] });
       window.dispatchEvent(new CustomEvent('jobUpdated', { detail: { jobId } }));
       loadData();
     } catch (err: any) {
@@ -1004,6 +1011,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
               { id: 'interview', label: 'Interviewing', count: stats.interview },
               { id: 'offer', label: 'Offers', count: stats.offer },
               { id: 'rejected', label: 'Declined', count: stats.rejected },
+              { id: 'archived', label: 'Archived', count: stats.archived },
             ].map((tab) => (
               <Pill
                 key={tab.id}

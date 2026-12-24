@@ -10,6 +10,7 @@ import { AnalysisHighlightOverlay } from './components/AnalysisHighlightOverlay'
 import { TemplateLibraryGrid } from './components/TemplateLibraryGrid';
 import { JSONSidebarViewer } from './components/JSONSidebarViewer';
 import { SnippetPreviewFrame } from './components/SnippetPreviewFrame';
+import { SectionTemplateCarouselOverlay } from './components/SectionTemplateCarouselOverlay';
 import ListEntry from './components/ListEntry';
 import { generateId, setNestedValue, getNestedValue, escapeRegExp } from './helpers';
 import {
@@ -1042,7 +1043,7 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
       const detail = (e as CustomEvent).detail;
       if (detail === 'sections') {
         setActiveSidebar('sections');
-        setReplacingSnippet((prev: any) => prev || { zoneId: pickAddTargetZone(zonesRef.current || {}, activeTemplate?.type), isAdd: true });
+        setReplacingSnippet((prev: any) => (prev?.isAdd ? prev : { zoneId: pickAddTargetZone(zonesRef.current || {}, activeTemplate?.type), isAdd: true }));
       } else {
         setActiveSidebar(detail);
         setReplacingSnippet(null);
@@ -1054,10 +1055,11 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
       setActiveSidebar(null);
       setReplacingSnippet(null);
     };
-    const handleCloseUtility = () => {
+    const handleCloseUtility = (e: Event) => {
+      const keepReplacing = Boolean((e as CustomEvent)?.detail?.keepReplacing);
       setActiveSidebar(null);
       setIsTemplateModalOpen(false);
-      setReplacingSnippet(null);
+      if (!keepReplacing) setReplacingSnippet(null);
     };
     const handleOpenMori = () => {
       setActiveSidebar(null);
@@ -1078,6 +1080,7 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
     window.addEventListener('open-templates', handleOpenTemplates);
     window.addEventListener('close-utility-panel', handleCloseUtility);
     window.addEventListener('open-mori-chat', handleOpenMori);
+    window.addEventListener('open-analysis-panel', handleOpenMori);
     window.addEventListener('canvas-zoom-in', handleZoomIn);
     window.addEventListener('canvas-zoom-out', handleZoomOut);
     window.addEventListener('canvas-toggle-page-size', handleTogglePageSize);
@@ -1086,6 +1089,7 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
       window.removeEventListener('open-templates', handleOpenTemplates);
       window.removeEventListener('close-utility-panel', handleCloseUtility);
       window.removeEventListener('open-mori-chat', handleOpenMori);
+      window.removeEventListener('open-analysis-panel', handleOpenMori);
       window.removeEventListener('canvas-zoom-in', handleZoomIn);
       window.removeEventListener('canvas-zoom-out', handleZoomOut);
       window.removeEventListener('canvas-toggle-page-size', handleTogglePageSize);
@@ -1106,7 +1110,7 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
-      if (target.closest('.no-print, [data-mori-selection-bar], [data-mori-ask-bar], [role="dialog"], [data-radix-popper-content-wrapper], [data-canvas-toolrail], [data-section-rail], .entry-controls')) return;
+      if (target.closest('.no-print, [data-mori-selection-bar], [data-mori-ask-bar], [role="dialog"], [data-radix-popper-content-wrapper], [data-canvas-toolrail], [data-section-rail], [data-section-carousel-overlay], .entry-controls')) return;
 
       const activeId = selectedBlockIdRef.current;
       if (activeId) {
@@ -2119,8 +2123,10 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
 
   const handleReplaceClick = (zoneId: string, index: number, currentType: string) => {
     const category = SNIPPETS[currentType]?.category;
+    setActiveSidebar(null);
+    setIsTemplateModalOpen(false);
+    window.dispatchEvent(new CustomEvent('close-utility-panel', { detail: { keepReplacing: true } }));
     setReplacingSnippet({ zoneId: bareCanvasZoneId(zoneId), index, currentType, category, isAdd: false });
-    window.dispatchEvent(new CustomEvent('set-builder-sidebar', { detail: 'sections' }));
   };
   /**
    * Open the section catalogue, or add a KNOWN style immediately.
@@ -2234,26 +2240,26 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
 
   const executeReplaceOrAdd = (newType: string, customContext?: any) => {
     const addContext = customContext || replacingSnippet;
-    if (!addContext || layoutWriteLock.current) return;
-    layoutWriteLock.current = true;
-    const isTabletOrBigger = typeof window !== 'undefined' && window.innerWidth >= 768;
-
-    if (!isTabletOrBigger) {
-      setReplacingSnippet(null);
-    }
+    if (!addContext) return;
+    if (addContext.isAdd && layoutWriteLock.current) return;
+    if (addContext.isAdd) layoutWriteLock.current = true;
 
     const snippetDef = SNIPPETS[newType];
     const targetZoneId = bareCanvasZoneId(addContext.zoneId);
-    const newBlock: any = { id: generateId(), type: newType };
     const newZones = legacyHybridOrders(cloneZoneMap(zonesRef.current));
     if (!newZones[targetZoneId]) newZones[targetZoneId] = [];
+
+    const list = [...newZones[targetZoneId]];
+    const existingBlock = !addContext.isAdd && typeof addContext.index === 'number' ? list[addContext.index] : null;
+    // Preserve block id on in-place style replacement so selection & overlay anchoring stay stable
+    const newBlock: any = { id: existingBlock?.id || generateId(), type: newType };
+
     // In the hybrid flow a new section always takes the next slot *after* the
     // last one, so adding a full-width section after a 2-column row keeps the
     // 2-column row above it (single → 2-col → single).
     if (activeTemplate?.type === 'hybrid-split') {
       newBlock.order = nextHybridOrder(newZones);
     }
-    const list = [...newZones[targetZoneId]];
     const allBlocks = Object.values(newZones).flat();
 
     if (addContext.isAdd) {
@@ -2266,15 +2272,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
         ? Math.max(0, Math.min(addContext.insertIndex, list.length))
         : list.length;
       list.splice(insertAt, 0, newBlock);
-      if (isTabletOrBigger) {
-        setReplacingSnippet({
-          zoneId: targetZoneId,
-          index: insertAt,
-          currentType: newType,
-          category: snippetDef?.category,
-          isAdd: false,
-        });
-      }
+      setReplacingSnippet(null);
     } else if (typeof addContext.index === 'number' && list[addContext.index]) {
       // Replacing a section in place keeps its slot, so a replaced section never
       // jumps position in the hybrid flow.
@@ -2282,9 +2280,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
         newBlock.order = list[addContext.index].order;
       }
       list[addContext.index] = newBlock;
-      if (isTabletOrBigger) {
-        setReplacingSnippet((prev: any) => (prev ? { ...prev, currentType: newType } : null));
-      }
+      setReplacingSnippet((prev: any) => (prev ? { ...prev, currentType: newType } : null));
     } else {
       layoutWriteLock.current = false;
       return;
@@ -3418,6 +3414,20 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
             )}
           </div>
 
+          {!readOnly && replacingSnippet && !replacingSnippet.isAdd && (
+            <SectionTemplateCarouselOverlay
+              replacingSnippet={replacingSnippet}
+              zones={zones}
+              cvData={cvData}
+              design={design}
+              activeTemplate={activeTemplate}
+              isDarkUI={isDarkUI}
+              workspaceRef={workspaceRef}
+              onSelectSnippet={(snippetId) => executeReplaceOrAdd(snippetId, replacingSnippet)}
+              onClose={() => setReplacingSnippet(null)}
+            />
+          )}
+
           {!readOnly && (
             <div data-canvas-page-controls className="absolute bottom-4 left-3 right-3 md:bottom-6 md:left-auto md:right-6 z-[40] flex flex-wrap justify-end items-center gap-1.5 md:gap-2 pointer-events-none">
               {/* Page Count and Size Info */}
@@ -3883,8 +3893,8 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
         return createPortal(content, portalTarget);
       })()}
 
-      {/* REPLACE / ADD SNIPPET PANEL */}
-      {!readOnly && (activeSidebar === 'sections' || replacingSnippet) && (() => {
+      {/* ADD SECTION PANEL (new sections stay in the sidebar; style changes use the preview overlay) */}
+      {!readOnly && (activeSidebar === 'sections' || replacingSnippet?.isAdd) && (() => {
         const portalTarget = utilityPortal || (typeof document !== 'undefined' ? document.getElementById('builder-utility-panel-portal') : null);
         if (!portalTarget) return null;
 

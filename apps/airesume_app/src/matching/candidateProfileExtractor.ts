@@ -12,6 +12,7 @@
 
 import { Db, ObjectId } from 'mongodb';
 import { resolveRoleFamily } from '@/lib/taxonomy/roleTaxonomy';
+import { masterCVFilter } from '@/lib/cv/master-cv';
 import {
   deriveRemoteOnly,
   deriveWorkplacePreference,
@@ -91,18 +92,34 @@ export async function extractCandidateProfile(db: Db, userId: string): Promise<C
     // Collection might not exist
   }
 
-  // ── Extract skills from Profile CV ──────────────────────────────────────
+  // ── Extract skills & fallback role from Profile CV ──────────────────────
   const cvSkills: string[] = [];
+  const cvFallbackRoles: string[] = [];
   try {
-    const masterCv = await cvsColl.findOne({
-      $or: [
-        { userId: user?._id || userId, 'metadata.isMaster': true },
-        { userId: String(user?._id || userId), isMaster: true },
-        { userId: user?._id || userId, isMaster: true },
-      ],
-    });
+    const ownerConditions: any[] = [{ userId: String(user?._id || userId) }, { userId: userId }];
+    if (user?._id) ownerConditions.push({ userId: user._id });
+    if (userObjId) ownerConditions.push({ userId: userObjId });
+
+    const masterCv = await cvsColl.findOne(masterCVFilter({ $or: ownerConditions }));
 
     if (masterCv) {
+      // Fallback role title from Master CV if JobSearchProfile has no targetRoles
+      const cvData = masterCv.cvData || masterCv;
+      const candidateTitles = [
+        cvData?.basics?.label,
+        cvData?.personalInfo?.jobTitle,
+        cvData?.personalInfo?.title,
+        cvData?.work?.[0]?.position,
+        cvData?.experience?.[0]?.title,
+        cvData?.experience?.[0]?.position,
+      ];
+      for (const t of candidateTitles) {
+        if (typeof t === 'string' && t.trim().length >= 2) {
+          cvFallbackRoles.push(t.trim());
+          break;
+        }
+      }
+
       // Skills section — supports both unified { category, skills[] } and legacy { name, keywords[] }
       const skillsSource = masterCv.cvData?.skills || masterCv.skills || [];
       if (skillsSource && Array.isArray(skillsSource)) {
@@ -123,15 +140,23 @@ export async function extractCandidateProfile(db: Db, userId: string): Promise<C
         }
       }
 
-      // Also extract from work experience (if available)
-      if (masterCv.work && Array.isArray(masterCv.work)) {
-        for (const exp of masterCv.work) {
-          if (exp.highlights && Array.isArray(exp.highlights)) {
-            for (const h of exp.highlights) {
-              // Extract tech terms from highlights
-              const techTerms = extractTechTerms(h);
-              cvSkills.push(...techTerms);
+      // Also extract from work experience (unified cvData.work / cvData.experience and legacy masterCv.work)
+      const workEntries = cvData?.work || cvData?.experience || masterCv.work || [];
+      if (Array.isArray(workEntries)) {
+        for (const exp of workEntries) {
+          const highlights = exp?.highlights || exp?.bullets || [];
+          if (Array.isArray(highlights)) {
+            for (const h of highlights) {
+              if (typeof h === 'string') {
+                cvSkills.push(...extractTechTerms(h));
+              }
             }
+          }
+          if (typeof exp?.summary === 'string') {
+            cvSkills.push(...extractTechTerms(exp.summary));
+          }
+          if (typeof exp?.description === 'string') {
+            cvSkills.push(...extractTechTerms(exp.description));
           }
         }
       }
@@ -142,8 +167,19 @@ export async function extractCandidateProfile(db: Db, userId: string): Promise<C
 
   // ── Build profile from canonical or legacy source ──────────────────────
   if (profile) {
-    // Canonical JobSearchProfile
-    const targetRoles = profile.targetRoles || [];
+    // Canonical JobSearchProfile — if targetRoles is empty, fall back to onboarding / CV title
+    const onboardingFallback = (user as any)?.onboarding?.target_roles;
+    const rawTargetRoles =
+      Array.isArray(profile.targetRoles) && profile.targetRoles.length > 0
+        ? profile.targetRoles
+        : Array.isArray(onboardingFallback) && onboardingFallback.length > 0
+          ? onboardingFallback
+          : cvFallbackRoles.length > 0
+            ? cvFallbackRoles
+            : user?.headline
+              ? [user.headline]
+              : [];
+    const targetRoles = rawTargetRoles.filter((r: any) => typeof r === 'string' && r.trim().length > 0);
     const roleFamilies = targetRoles
       .map((r: string) => resolveRoleFamily(r))
       .filter((f: string | null): f is string => !!f);
@@ -163,6 +199,8 @@ export async function extractCandidateProfile(db: Db, userId: string): Promise<C
     const remoteOnly = deriveRemoteOnly(workplaceTypes, profile.remoteOnly === true);
     const workplacePreference = deriveWorkplacePreference(workplaceTypes);
 
+    const profileSkills = Array.isArray(profile.skills) ? profile.skills : [];
+
     return {
       userId,
       targetRoles,
@@ -174,7 +212,7 @@ export async function extractCandidateProfile(db: Db, userId: string): Promise<C
       experienceYears: profile.experienceYears || 0,
       minSalary: profile.minSalary || 0,
       salaryCurrency: profile.salaryCurrency || 'GBP',
-      skills: Array.from(new Set([...cvSkills])),
+      skills: Array.from(new Set([...cvSkills, ...profileSkills])),
       needsVisaSponsorship: false,
       preferredIndustries: [],
       hardConstraints: {
@@ -199,6 +237,7 @@ export async function extractCandidateProfile(db: Db, userId: string): Promise<C
   const targetRoles =
     (Array.isArray(onboarding.target_roles) && onboarding.target_roles.length > 0 ? onboarding.target_roles : null)
     || (Array.isArray(autoApplyPrefs.targetRoles) && autoApplyPrefs.targetRoles.length > 0 ? autoApplyPrefs.targetRoles : null)
+    || (cvFallbackRoles.length > 0 ? cvFallbackRoles : null)
     || (user?.headline ? [user.headline] : ['Software Engineer']);
   const roleFamilies = targetRoles
     .map((r: string) => resolveRoleFamily(r))

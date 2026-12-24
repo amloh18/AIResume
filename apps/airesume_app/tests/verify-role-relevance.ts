@@ -216,6 +216,56 @@ async function main() {
     JSON.stringify(__internal.buildSort('salary', 'desc')) === '{"salary.max":-1,"salary.min":-1}'
   );
 
+  // ── Country & Macro-Region Filtering ────────────────────────────────────
+  section('country & macro-region filtering');
+
+  const { buildLocationAndCountryFilter } = await import('../src/lib/search/candidateRetrieval');
+
+  const indiaClauses = buildLocationAndCountryFilter({ limit: 20, countryFilter: ['India'] });
+  const indiaJson = JSON.stringify(indiaClauses);
+  check('India filter includes IN countryCode', indiaJson.includes('"IN"'));
+  const indiaRegexPattern = indiaClauses[0].$or.find((c: any) => c.country?.$regex)?.country?.$regex;
+  const indiaGeneratedRx = new RegExp(indiaRegexPattern, 'i');
+  check('India generated regex matches "India" and does not match "Indiana"', indiaGeneratedRx.test('India') && !indiaGeneratedRx.test('Indiana') && !indiaGeneratedRx.test('Indianapolis, Indiana'));
+
+  const indiaRegexMatch = new RegExp('(?:^|\\b)India(?:\\b|$)', 'i');
+  check('India boundary regex matches "Bengaluru, India"', indiaRegexMatch.test('Bengaluru, India'));
+  check('India boundary regex does not match "Indianapolis, Indiana"', !indiaRegexMatch.test('Indianapolis, Indiana'));
+
+  const europeClauses = buildLocationAndCountryFilter({ limit: 20, countryFilter: ['Europe'] });
+  const europeJson = JSON.stringify(europeClauses);
+  check('Europe macro-region expands to member countries (GB, DE, FR)', europeJson.includes('"GB"') && europeJson.includes('"DE"') && europeJson.includes('"FR"'));
+
+  const ukClauses = buildLocationAndCountryFilter({ limit: 20, countryFilter: ['United Kingdom'] });
+  const ukJson = JSON.stringify(ukClauses);
+  check('United Kingdom includes UK and GB aliases', ukJson.includes('"GB"') && ukJson.includes('"UK"'));
+
+  const worldwideClauses = buildLocationAndCountryFilter({ limit: 20, countryFilter: ['Worldwide / Remote'], remoteOnly: false });
+  check('Worldwide / Remote without remoteOnly imposes no country restriction', worldwideClauses.length === 0);
+
+  const onsiteWithRemoteProfile = __internal.buildFilterClauses({
+    ...baseOpts,
+    workplaceTypes: ['onsite'],
+    remoteOnly: false,
+  }, null);
+  check(
+    'explicit onsite filter overrides profile remoteOnly constraint',
+    !JSON.stringify(onsiteWithRemoteProfile).includes('"location.remote":true')
+  );
+
+  // ── Title Mapping & Compound Roles ──────────────────────────────────────
+  section('title mapping & compound roles');
+
+  const { resolveRoleFamily } = await import('../src/lib/taxonomy/roleTaxonomy');
+  check('Product (Remote) resolves to PRODUCT_MANAGEMENT', resolveRoleFamily('Product (Remote)') === 'PRODUCT_MANAGEMENT');
+  check('Engineering Manager resolves to ENGINEERING_MANAGEMENT', resolveRoleFamily('Engineering Manager') === 'ENGINEERING_MANAGEMENT');
+  check('UI/UX Designer resolves cleanly', resolveRoleFamily('UI/UX Designer') === 'UX_DESIGN');
+  check('SDE II resolves to SOFTWARE_ENGINEERING', resolveRoleFamily('SDE II') === 'SOFTWARE_ENGINEERING');
+
+  const qaPattern = buildRoleTitlePattern(['QA / Automation Engineer'], []);
+  check('QA / Automation Engineer matches Automation Engineer', !!qaPattern && matches(qaPattern, 'senior automation engineer'));
+  check('Founding Software Engineer matches Software Engineer pattern', matches(pattern!, 'founding software engineer'));
+
   // ── Summary ──────────────────────────────────────────────────────────────
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);

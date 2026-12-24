@@ -85,7 +85,18 @@ export async function POST(request: NextRequest) {
       freshJourney.status = 'ready';
       freshJourney.metadata.updatedAt = new Date();
       await freshJourney.save();
-      
+
+      // Ensure Auto-Apply quota is metered for the already-created documents (idempotent).
+      try {
+        const { AutoApplyQuotaService } = await import('@/lib/services/autoApplyQuotaService');
+        await AutoApplyQuotaService.consumeForApplication(userId, {
+          applicationId: String(freshJourney.jobId),
+          journeyId: String(freshJourney._id),
+        });
+      } catch (quotaErr) {
+        console.warn('⚠️ Journey Documents API - Failed to meter existing docs:', quotaErr);
+      }
+
       return NextResponse.json({
         success: true,
         message: 'Documents already exist',

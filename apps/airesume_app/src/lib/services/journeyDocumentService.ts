@@ -250,6 +250,18 @@ export async function createJourneyDocuments(
         freshJourney.metadata.updatedAt = new Date();
         await freshJourney.save();
 
+        try {
+          const { AutoApplyQuotaService } = await import('@/lib/services/autoApplyQuotaService');
+          await AutoApplyQuotaService.consumeForApplication(userId, {
+            applicationId: String(freshJourney.jobId),
+            journeyId: String(freshJourney._id),
+          });
+        } catch (quotaErr) {
+          log.warn('⚠️ Journey Document Service - Failed to meter Auto-Apply quota on existing docs', {
+            error: (quotaErr as Error).message,
+          });
+        }
+
         return {
           success: true,
           cvId: freshJourney.cvId,
@@ -1058,6 +1070,25 @@ export async function createJourneyDocuments(
         fallbackCreated: usedFallbackContent,
       },
     });
+
+    // Meter one Auto-Apply slot now that tailored documents exist for this application.
+    try {
+      const { AutoApplyQuotaService } = await import('@/lib/services/autoApplyQuotaService');
+      const quotaResult = await AutoApplyQuotaService.consumeForApplication(userId, {
+        applicationId: String(currentJourney.jobId),
+        journeyId: String(currentJourney._id),
+      });
+      if (!quotaResult.consumed) {
+        log.warn('⚠️ Journey Document Service - Auto-Apply quota not consumed after doc creation', {
+          journeyId,
+          reason: quotaResult.reason,
+        });
+      }
+    } catch (quotaErr) {
+      log.warn('⚠️ Journey Document Service - Quota consume call errored', {
+        error: (quotaErr as Error).message,
+      });
+    }
 
     // Send notification that documents are ready
     try {

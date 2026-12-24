@@ -55,7 +55,7 @@ interface Job {
   jobDescription?: string;
   notes?: string;
   priority?: 'low' | 'medium' | 'high';
-  status?: 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn';
+  status?: 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn' | 'archived';
   deadline?: string;
   applicationDate?: string;
   sponsorship?: 'yes' | 'no' | 'unknown';
@@ -502,7 +502,7 @@ const EditJobSidebar: React.FC<EditJobSidebarProps> = ({
         jobDescription: '',
         notes: '',
         priority: 'medium' as 'low' | 'medium' | 'high',
-        status: 'created' as 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn',
+        status: 'created' as 'draft' | 'created' | 'applied' | 'screening' | 'interview' | 'offer' | 'rejected' | 'accepted' | 'withdrawn' | 'archived',
         deadline: getDateString(15), // Default to 15 days from now
         sponsorship: 'unknown' as 'yes' | 'no' | 'unknown',
         tags: [],

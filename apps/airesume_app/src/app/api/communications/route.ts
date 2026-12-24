@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getConnection } from '@/lib/database/connection-manager';
 import { Communication } from '@/models/Communication';
+import { mixedIdFilter } from '@/lib/utils/mixed-id';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,7 +43,8 @@ export async function GET(request: NextRequest) {
       return variants;
     };
 
-    const query: Record<string, any> = { userId };
+    const userFilter = mixedIdFilter(userId);
+    const query: Record<string, any> = { userId: userFilter };
     if (jobId) query.jobId = { $in: idVariants(jobId) };
     if (applicationId) query.applicationId = { $in: idVariants(applicationId) };
     if (direction) query.direction = direction;
@@ -56,7 +58,7 @@ export async function GET(request: NextRequest) {
         .limit(limit)
         .lean(),
       Communication.countDocuments(query),
-      Communication.countDocuments({ userId, isRead: false, direction: 'inbound' }),
+      Communication.countDocuments({ userId: userFilter, isRead: false, direction: 'inbound' }),
     ]);
 
     return NextResponse.json({

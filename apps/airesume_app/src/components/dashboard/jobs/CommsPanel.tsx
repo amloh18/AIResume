@@ -75,6 +75,7 @@ export interface Communication {
   htmlBody?: string;
   senderEmail: string;
   senderName?: string;
+  replyTo?: string;
   recipients: Array<{ email: string; name?: string; type: string }>;
   jobId?: string;
   applicationId?: string;
@@ -215,14 +216,22 @@ const CLASSIFICATION_CONFIG: Record<
 // CommsPanel Component
 // ============================================================================
 
-export default function CommsPanel({ metrics }: { metrics?: any }) {
+export default function CommsPanel({ metrics, initialJobId }: { metrics?: any; initialJobId?: string }) {
   const { data: session } = useSession();
 
   const [communications, setCommunications] = useState<Communication[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  const [filter, setFilter] = useState<CommsFilter>({});
+  const [filter, setFilter] = useState<CommsFilter>(() =>
+    initialJobId ? { jobId: initialJobId } : {}
+  );
+
+  useEffect(() => {
+    if (initialJobId) {
+      setFilter((prev) => (prev.jobId === initialJobId ? prev : { ...prev, jobId: initialJobId }));
+    }
+  }, [initialJobId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedComm, setSelectedComm] = useState<Communication | null>(null);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
@@ -488,7 +497,7 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
           setEmailStatus(data.status || 'active');
           setActionNotice({
             type: 'success',
-            message: `Application email created: ${data.assignedEmail}`,
+            message: 'Application inbox activated and ready.',
           });
           setTimeout(() => setActionNotice(null), 5000);
         }
@@ -702,7 +711,7 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
       setDirectionTab('outbound');
       setActionNotice({
         type: 'success',
-        message: `Email sent from ${assignedEmail || 'your application address'}`,
+        message: 'Email sent from your application inbox',
       });
       setTimeout(() => setActionNotice(null), 4000);
     } catch (error) {
@@ -744,6 +753,18 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
     }, {} as Record<string, number>);
   }, [communications]);
 
+  // Auto-select first matching message when deep-linked via ?tab=comms&jobId=...
+  useEffect(() => {
+    if (initialJobId && !composing && !selectedComm && filteredCommunications.length > 0) {
+      const match =
+        filteredCommunications.find((c) => String(c.jobId) === String(initialJobId)) ||
+        filteredCommunications[0];
+      if (match) {
+        setSelectedComm(match);
+      }
+    }
+  }, [initialJobId, composing, selectedComm, filteredCommunications]);
+
   // 1. Loading Skeleton while checking account status
   if (emailStatus === 'checking') {
     return (
@@ -771,7 +792,7 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
             {/* Step badge */}
             <div className={`${chipTone('emerald', 'md')} font-semibold`}>
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Step 1 • Dedicated Application Email</span>
+              <span>Step 1 • Application Inbox</span>
             </div>
 
             {/* Icon with subtle aura */}
@@ -782,20 +803,12 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
             {/* Heading & description */}
             <div className="space-y-2">
               <h2 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white tracking-tight">
-                Create your dedicated application email
+                Activate your application inbox
               </h2>
               <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 max-w-lg mx-auto leading-relaxed">
-                Generate a private email address linked directly to your applications. Interview invites, recruiter communications, and status updates sync automatically into this inbox.
+                Enable your private application inbox linked directly to your tracked applications. Interview invites, recruiter communications, and status updates sync automatically here.
               </p>
             </div>
-
-            {/* Suggested address preview */}
-            {suggestedEmail && (
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-gray-200 dark:border-white/10 text-xs text-gray-600 dark:text-gray-300 font-mono">
-                <span className="text-gray-400 dark:text-gray-500 font-sans">Suggested address:</span>
-                <span className="font-semibold text-gray-900 dark:text-white">{suggestedEmail}</span>
-              </div>
-            )}
 
             {/* Benefits 3-column grid */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full text-left my-1">
@@ -840,12 +853,12 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
                 {generatingEmail ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Creating Application Email...</span>
+                    <span>Activating Application Inbox...</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4" />
-                    <span>Create Application Email</span>
+                    <span>Activate Application Inbox</span>
                   </>
                 )}
               </button>
@@ -943,28 +956,17 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
             </div>
           )}
 
-          {/* Assigned Email Pill (When linked) */}
+          {/* Application Inbox Active Status Pill (without exposing internal mailbox address) */}
           {assignedEmail && (
             <div className="hidden sm:flex items-center gap-2 pl-3 border-l border-gray-200 dark:border-white/10">
               <div
                 className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white dark:bg-[#1a230f] border border-gray-200 dark:border-emerald-800/40 text-xs text-gray-700 dark:text-gray-300 shadow-2xs"
-                title="Dedicated application email for recruiter communications"
+                title="Application inbox active for recruiter communications"
               >
                 <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="font-mono text-gray-900 dark:text-white font-medium">
-                  {assignedEmail}
+                <span className="text-gray-900 dark:text-white font-medium">
+                  Inbox Connected
                 </span>
-                <button
-                  onClick={handleCopyEmail}
-                  className="p-1 text-gray-400 hover:text-gray-700 dark:hover:text-white transition-colors"
-                  title="Copy assigned email"
-                >
-                  {copiedEmail ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                </button>
               </div>
             </div>
           )}
@@ -1065,19 +1067,14 @@ export default function CommsPanel({ metrics }: { metrics?: any }) {
         </div>
       )}
 
-      {/* Mobile Assigned Email Bar (When linked) */}
+      {/* Mobile Application Inbox Status Bar */}
       {assignedEmail && (
         <div className="sm:hidden px-4 py-2 border-b border-gray-200 dark:border-white/10 bg-gray-50/40 dark:bg-white/[0.01]">
-          <div className="flex items-center justify-between text-xs text-gray-700 dark:text-gray-300">
-            <span className="font-mono text-gray-900 dark:text-white truncate">
-              {assignedEmail}
+          <div className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span className="text-gray-900 dark:text-white font-medium">
+              Application Inbox Connected
             </span>
-            <button
-              onClick={handleCopyEmail}
-              className="text-xs text-emerald-700 dark:text-emerald-400 font-medium pl-2"
-            >
-              {copiedEmail ? 'Copied' : 'Copy'}
-            </button>
           </div>
         </div>
       )}
@@ -1721,9 +1718,20 @@ export function EmailDetail({
     };
   }, [comm._id]);
 
+  const defaultReplyRecipient = useMemo(() => {
+    if (comm.direction === 'inbound') {
+      return comm.replyTo || comm.senderEmail || '';
+    }
+    return (
+      comm.recipients?.find((r) => r.type === 'to' || !r.type)?.email ||
+      comm.recipients?.[0]?.email ||
+      ''
+    );
+  }, [comm.direction, comm.replyTo, comm.senderEmail, comm.recipients]);
+
   // Draft state
   const [draftMode, setDraftMode] = useState<'reply' | 'forward'>('reply');
-  const [draftTo, setDraftTo] = useState<string>(comm.direction === 'inbound' ? comm.senderEmail : '');
+  const [draftTo, setDraftTo] = useState<string>(defaultReplyRecipient);
   const [draftSubject, setDraftSubject] = useState<string>(() => {
     return /^(re|fwd):/i.test(comm.subject.trim()) ? comm.subject : `Re: ${comm.subject}`;
   });
@@ -1754,13 +1762,13 @@ export function EmailDetail({
   // Re-sync draft when selected communication changes
   useEffect(() => {
     setDraftSubject(/^(re|fwd):/i.test(comm.subject.trim()) ? comm.subject : `Re: ${comm.subject}`);
-    setDraftTo(comm.direction === 'inbound' ? comm.senderEmail : '');
+    setDraftTo(defaultReplyRecipient);
     setDraftBody(getInitialDraftBody(comm, jobTitle, companyName, candidateName));
     setDraftMode('reply');
     setSendError(null);
     setRecreateNotice(null);
     setShowCustomPrompt(false);
-  }, [comm._id, comm.subject, comm.senderEmail, comm.direction, jobTitle, companyName, candidateName]);
+  }, [comm._id, comm.subject, defaultReplyRecipient, jobTitle, companyName, candidateName]);
 
   const handleScrollToDraft = () => {
     draftRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -1821,7 +1829,7 @@ export function EmailDetail({
   };
 
   const handleSendDraft = async () => {
-    const to = draftTo.trim() || (comm.direction === 'inbound' ? comm.senderEmail : '');
+    const to = draftTo.trim() || (draftMode === 'reply' ? defaultReplyRecipient : '');
     if (!to) {
       setSendError('Please provide a recipient email address.');
       return;
@@ -1844,8 +1852,8 @@ export function EmailDetail({
           body: draftBody,
           jobId: comm.jobId,
           applicationId: comm.applicationId,
-          inReplyTo: comm.messageId,
-          threadId: comm.threadId || comm._id,
+          inReplyTo: draftMode === 'reply' ? comm.messageId : undefined,
+          threadId: draftMode === 'reply' ? (comm.threadId || comm._id) : undefined,
         }),
       });
 
@@ -1864,7 +1872,7 @@ export function EmailDetail({
         subject: draftSubject,
         textBody: draftBody,
         bodySnippet: draftBody.slice(0, 300),
-        senderEmail: assignedEmail || 'you@buildairesume.com',
+        senderEmail: 'Application Inbox',
         senderName: candidateName || 'You',
         recipients: [{ email: to, type: 'to' }],
         receivedAt: new Date().toISOString(),
@@ -2142,7 +2150,7 @@ export function EmailDetail({
                   </div>
                   <div className="flex items-center gap-2 justify-end mt-0.5">
                     <span className="text-[10px] text-gray-400 dark:text-gray-500">
-                      {msg.senderEmail || assignedEmail || 'you@buildairesume.com'}
+                      Application Inbox
                     </span>
                     <span className="text-gray-300 dark:text-gray-600">·</span>
                     <span className="text-[10px] text-gray-400 dark:text-gray-500">
@@ -2243,7 +2251,14 @@ export function EmailDetail({
             {/* Mode toggle (Reply / Forward) */}
             <div className="flex items-center gap-1 bg-gray-100 dark:bg-white/5 p-0.5 rounded-lg text-[11px]">
               <button
-                onClick={() => setDraftMode('reply')}
+                type="button"
+                onClick={() => {
+                  setDraftMode('reply');
+                  setDraftTo((prev) => prev || defaultReplyRecipient);
+                  setDraftSubject((prev) =>
+                    prev.replace(/^Fwd:\s*/i, 'Re: ')
+                  );
+                }}
                 className={`px-2.5 py-1 rounded-md font-semibold transition ${
                   draftMode === 'reply'
                     ? 'bg-white dark:bg-[#20281d] text-gray-900 dark:text-white shadow-2xs'
@@ -2253,7 +2268,14 @@ export function EmailDetail({
                 Reply
               </button>
               <button
-                onClick={() => setDraftMode('forward')}
+                type="button"
+                onClick={() => {
+                  setDraftMode('forward');
+                  setDraftTo('');
+                  setDraftSubject((prev) =>
+                    /^Fwd:/i.test(prev.trim()) ? prev : `Fwd: ${prev.replace(/^Re:\s*/i, '')}`
+                  );
+                }}
                 className={`px-2.5 py-1 rounded-md font-semibold transition ${
                   draftMode === 'forward'
                     ? 'bg-white dark:bg-[#20281d] text-gray-900 dark:text-white shadow-2xs'
@@ -2266,19 +2288,17 @@ export function EmailDetail({
           </div>
 
           <div className="p-4 space-y-3">
-            {/* Forward Recipient row */}
-            {draftMode === 'forward' && (
-              <div className="flex items-center gap-2">
-                <span className="w-16 text-xs font-semibold text-gray-500 dark:text-gray-400">To:</span>
-                <input
-                  type="email"
-                  value={draftTo}
-                  onChange={(e) => setDraftTo(e.target.value)}
-                  placeholder="recipient@company.com"
-                  className="flex-1 text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-[#182216] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white focus:outline-none focus:border-[#013f2e] dark:focus:border-[#36D39B]"
-                />
-              </div>
-            )}
+            {/* Recipient row (always visible so Reply & Forward targets are clear/editable) */}
+            <div className="flex items-center gap-2">
+              <span className="w-16 text-xs font-semibold text-gray-500 dark:text-gray-400">To:</span>
+              <input
+                type="email"
+                value={draftTo}
+                onChange={(e) => setDraftTo(e.target.value)}
+                placeholder="recruiter@company.com"
+                className="flex-1 text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-[#182216] border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white focus:outline-none focus:border-[#013f2e] dark:focus:border-[#36D39B]"
+              />
+            </div>
 
             {/* Subject row */}
             <div className="flex items-center justify-between gap-2">
@@ -2686,8 +2706,8 @@ function ComposePanel({
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3">
         <div className="text-[11px] text-gray-500 dark:text-gray-400">
           From{' '}
-          <span className="font-mono text-gray-900 dark:text-white">
-            {from || 'no application address assigned'}
+          <span className="font-medium text-gray-900 dark:text-white">
+            {from ? 'Application Inbox' : 'Application Inbox (not activated)'}
           </span>
         </div>
 

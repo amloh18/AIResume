@@ -49,7 +49,8 @@ interface JobApplication {
     | "offer"
     | "rejected"
     | "accepted"
-    | "withdrawn";
+    | "withdrawn"
+    | "archived";
   jobDescription?: string;
   description?: string;
   location?: string;
@@ -90,6 +91,7 @@ interface JobsKanbanViewProps {
     interview: JobApplication[];
     offer: JobApplication[];
     rejected: JobApplication[];
+    archived?: JobApplication[];
   };
   loading: boolean;
   selectedJobs: Set<string>;
@@ -334,12 +336,19 @@ const JobsKanbanView: React.FC<JobsKanbanViewProps> = ({
       hoverColor:
         "bg-red-100 dark:bg-red-500/20 border-red-300 dark:border-red-500/30 text-red-600 dark:text-white",
     },
+    {
+      status: "archived",
+      title: "Archived",
+      color: savedColor,
+      hoverColor:
+        "bg-slate-100 dark:bg-slate-500/20 border-slate-300 dark:border-slate-500/30 text-slate-600 dark:text-white",
+    },
   ];
 
   // Filter stages based on focus mode
   const stages = isFocusMode
     ? allStages.filter(
-        (stage) => stage.status !== "saved" && stage.status !== "rejected",
+        (stage) => stage.status !== "saved" && stage.status !== "rejected" && stage.status !== "archived",
       )
     : allStages;
 
@@ -401,7 +410,7 @@ const JobsKanbanView: React.FC<JobsKanbanViewProps> = ({
             .filter((stage) => stage.status === zoomedStage)
             .map((stage) => {
               const stageJobs =
-                jobsByStatus[stage.status as keyof typeof jobsByStatus];
+                jobsByStatus[stage.status as keyof typeof jobsByStatus] || [];
 
               return (
                 <div key={stage.status} className="space-y-4 py-4">
@@ -482,6 +491,47 @@ const JobsKanbanView: React.FC<JobsKanbanViewProps> = ({
                         isFullScreen={!!zoomedStage}
                       />
                     )}
+                    {stage.status === "archived" && (
+                      <div className="space-y-3">
+                        {stageJobs.length === 0 ? (
+                          <p className="text-xs text-gray-400 dark:text-gray-500 text-center py-8">
+                            No archived applications
+                          </p>
+                        ) : (
+                          stageJobs.map((job, index) => (
+                            <JobKanbanCard
+                              key={job.id}
+                              job={job}
+                              stage={stage.status}
+                              jobJourneys={getJobJourneys(job.id)}
+                              isSelected={selectedJobs.has(job.id)}
+                              isDragging={draggedJob === job.id}
+                              canDrag={isJobDraggable(job)}
+                              colorIndex={index}
+                              isJourneyPending={isPendingJourney(job, pendingJourneyJobIds)}
+                              onClick={onJobClick}
+                              onDragStart={onDragStart}
+                              onDragEnd={onDragEnd}
+                              onDragOver={onDragOver}
+                              onRefresh={onRefresh}
+                              onAutomationAction={onAutomationAction}
+                              onAction={(action, targetJob) => {
+                                routeTrackerCardAction({
+                                  action: action as any,
+                                  job: targetJob,
+                                  onCreateJourney,
+                                  onImproveATS,
+                                  onDownload,
+                                  onJobStatusUpdate: onJobStatusUpdate as any,
+                                  onOpenSidebar: onJobClick,
+                                  getJobId: (j) => j.id,
+                                });
+                              }}
+                            />
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -492,7 +542,7 @@ const JobsKanbanView: React.FC<JobsKanbanViewProps> = ({
         <div className="flex flex-row gap-4 h-full min-h-[600px] pb-4 overflow-x-auto scrollbar-hide">
           {stages.map((stage) => {
             const stageJobs =
-              jobsByStatus[stage.status as keyof typeof jobsByStatus];
+              jobsByStatus[stage.status as keyof typeof jobsByStatus] || [];
             return (
               <div
                 key={stage.status}

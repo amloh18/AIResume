@@ -73,6 +73,163 @@ export interface RetrievalOptions {
 
 // ── Helpers for Filtering ───────────────────────────────────────────────────
 
+// Macro-region / continent expansions so selecting "Europe", "Asia", etc.
+// matches jobs stored under member countries in MongoDB.
+const REGION_COUNTRY_EXPANSIONS: Record<string, string[]> = {
+  EUROPE: ['GB', 'DE', 'NL', 'IE', 'CH', 'FR', 'SE', 'PL', 'ES', 'IT', 'PT', 'BE', 'AT', 'DK', 'NO', 'FI', 'CZ', 'RO', 'UA'],
+  EU: ['GB', 'DE', 'NL', 'IE', 'CH', 'FR', 'SE', 'PL', 'ES', 'IT', 'PT', 'BE', 'AT', 'DK', 'NO', 'FI', 'CZ', 'RO', 'UA'],
+  ASIA: ['IN', 'CN', 'SG', 'JP', 'KR', 'PH', 'ID', 'MY', 'TH', 'VN', 'TW', 'HK'],
+  APAC: ['IN', 'CN', 'SG', 'JP', 'KR', 'AU', 'NZ', 'PH', 'ID', 'MY', 'TH', 'VN', 'TW', 'HK'],
+  'ASIA-PACIFIC': ['IN', 'CN', 'SG', 'JP', 'KR', 'AU', 'NZ', 'PH', 'ID', 'MY', 'TH', 'VN', 'TW', 'HK'],
+  'NORTH AMERICA': ['US', 'CA', 'MX'],
+  NA: ['US', 'CA', 'MX'],
+  'LATIN AMERICA': ['BR', 'MX', 'AR', 'CO', 'CL', 'PE'],
+  LATAM: ['BR', 'MX', 'AR', 'CO', 'CL', 'PE'],
+  'SOUTH AMERICA': ['BR', 'AR', 'CO', 'CL', 'PE'],
+  'MIDDLE EAST & AFRICA': ['AE', 'ZA', 'SA', 'IL', 'QA', 'EG', 'NG', 'KE'],
+  MEA: ['AE', 'ZA', 'SA', 'IL', 'QA', 'EG', 'NG', 'KE'],
+};
+
+const COUNTRY_ALIASES_BY_CODE: Record<string, { codes: string[]; names: string[]; cities: string[] }> = {
+  IN: {
+    codes: ['IN', 'IND'],
+    names: ['India', 'Bharat'],
+    cities: ['Bengaluru', 'Bangalore', 'Delhi', 'New Delhi', 'Mumbai', 'Hyderabad', 'Pune', 'Chennai', 'Noida', 'Gurgaon', 'Gurugram', 'Kolkata', 'Ahmedabad', 'Jaipur', 'Kochi'],
+  },
+  US: {
+    codes: ['US', 'USA'],
+    names: ['United States', 'United States of America', 'USA', 'U.S.', 'U.S.A.'],
+    cities: ['San Francisco', 'New York', 'Seattle', 'Austin', 'Boston', 'Chicago', 'Los Angeles', 'Denver', 'Atlanta', 'Dallas', 'Miami', 'San Diego', 'San Jose', 'Washington'],
+  },
+  GB: {
+    codes: ['GB', 'UK', 'GBR'],
+    names: ['United Kingdom', 'UK', 'Great Britain', 'England', 'Scotland', 'Wales', 'Northern Ireland'],
+    cities: ['London', 'Manchester', 'Birmingham', 'Edinburgh', 'Bristol', 'Cambridge', 'Oxford', 'Leeds', 'Glasgow', 'Belfast'],
+  },
+  DE: {
+    codes: ['DE', 'DEU'],
+    names: ['Germany', 'Deutschland'],
+    cities: ['Berlin', 'Munich', 'München', 'Frankfurt', 'Hamburg', 'Cologne', 'Stuttgart', 'Düsseldorf'],
+  },
+  CA: {
+    codes: ['CA', 'CAN'],
+    names: ['Canada'],
+    cities: ['Toronto', 'Vancouver', 'Montreal', 'Montréal', 'Ottawa', 'Calgary', 'Waterloo'],
+  },
+  SG: {
+    codes: ['SG', 'SGP'],
+    names: ['Singapore'],
+    cities: ['Singapore'],
+  },
+  AU: {
+    codes: ['AU', 'AUS'],
+    names: ['Australia'],
+    cities: ['Sydney', 'Melbourne', 'Brisbane', 'Perth', 'Adelaide', 'Canberra'],
+  },
+  AE: {
+    codes: ['AE', 'UAE', 'ARE'],
+    names: ['United Arab Emirates', 'UAE'],
+    cities: ['Dubai', 'Abu Dhabi', 'Sharjah'],
+  },
+  CN: {
+    codes: ['CN', 'CHN', 'HK'],
+    names: ['China', 'Hong Kong'],
+    cities: ['Beijing', 'Shanghai', 'Shenzhen', 'Guangzhou', 'Hangzhou', 'Hong Kong'],
+  },
+  NL: {
+    codes: ['NL', 'NLD'],
+    names: ['Netherlands', 'The Netherlands', 'Holland'],
+    cities: ['Amsterdam', 'Rotterdam', 'Utrecht', 'Eindhoven', 'The Hague'],
+  },
+  IE: {
+    codes: ['IE', 'IRL'],
+    names: ['Ireland'],
+    cities: ['Dublin', 'Cork', 'Galway', 'Limerick'],
+  },
+  CH: {
+    codes: ['CH', 'CHE'],
+    names: ['Switzerland', 'Schweiz', 'Suisse'],
+    cities: ['Zurich', 'Zürich', 'Geneva', 'Genève', 'Basel', 'Bern', 'Lausanne'],
+  },
+  FR: {
+    codes: ['FR', 'FRA'],
+    names: ['France'],
+    cities: ['Paris', 'Lyon', 'Marseille', 'Toulouse', 'Nice', 'Nantes', 'Bordeaux'],
+  },
+  SE: {
+    codes: ['SE', 'SWE'],
+    names: ['Sweden'],
+    cities: ['Stockholm', 'Gothenburg', 'Göteborg', 'Malmö'],
+  },
+  PL: {
+    codes: ['PL', 'POL'],
+    names: ['Poland'],
+    cities: ['Warsaw', 'Warszawa', 'Krakow', 'Kraków', 'Wroclaw', 'Wrocław', 'Gdansk', 'Poznan'],
+  },
+  ES: {
+    codes: ['ES', 'ESP'],
+    names: ['Spain', 'España'],
+    cities: ['Madrid', 'Barcelona', 'Valencia', 'Seville', 'Málaga'],
+  },
+  JP: {
+    codes: ['JP', 'JPN'],
+    names: ['Japan'],
+    cities: ['Tokyo', 'Osaka', 'Yokohama', 'Kyoto', 'Fukuoka'],
+  },
+  KR: {
+    codes: ['KR', 'KOR'],
+    names: ['South Korea', 'Korea', 'Republic of Korea'],
+    cities: ['Seoul', 'Busan', 'Pangyo', 'Incheon'],
+  },
+  BR: {
+    codes: ['BR', 'BRA'],
+    names: ['Brazil', 'Brasil'],
+    cities: ['Sao Paulo', 'São Paulo', 'Rio de Janeiro', 'Belo Horizonte', 'Curitiba'],
+  },
+  ZA: {
+    codes: ['ZA', 'ZAF'],
+    names: ['South Africa'],
+    cities: ['Cape Town', 'Johannesburg', 'Pretoria', 'Durban'],
+  },
+  NZ: {
+    codes: ['NZ', 'NZL'],
+    names: ['New Zealand'],
+    cities: ['Auckland', 'Wellington', 'Christchurch'],
+  },
+  PH: { codes: ['PH', 'PHL'], names: ['Philippines'], cities: ['Manila', 'Makati', 'Cebu'] },
+  MX: { codes: ['MX', 'MEX'], names: ['Mexico', 'México'], cities: ['Mexico City', 'Guadalajara', 'Monterrey'] },
+  IT: { codes: ['IT', 'ITA'], names: ['Italy', 'Italia'], cities: ['Milan', 'Rome', 'Turin'] },
+  PT: { codes: ['PT', 'PRT'], names: ['Portugal'], cities: ['Lisbon', 'Porto'] },
+  BE: { codes: ['BE', 'BEL'], names: ['Belgium'], cities: ['Brussels', 'Antwerp', 'Ghent'] },
+  AT: { codes: ['AT', 'AUT'], names: ['Austria'], cities: ['Vienna', 'Wien', 'Graz'] },
+  DK: { codes: ['DK', 'DNK'], names: ['Denmark'], cities: ['Copenhagen', 'Aarhus'] },
+  NO: { codes: ['NO', 'NOR'], names: ['Norway'], cities: ['Oslo', 'Bergen'] },
+  FI: { codes: ['FI', 'FIN'], names: ['Finland'], cities: ['Helsinki', 'Espoo', 'Tampere'] },
+  CZ: { codes: ['CZ', 'CZE'], names: ['Czech Republic', 'Czechia'], cities: ['Prague', 'Brno'] },
+  RO: { codes: ['RO', 'ROU'], names: ['Romania'], cities: ['Bucharest', 'Cluj'] },
+  UA: { codes: ['UA', 'UKR'], names: ['Ukraine'], cities: ['Kyiv', 'Lviv'] },
+  SA: { codes: ['SA', 'SAU'], names: ['Saudi Arabia'], cities: ['Riyadh', 'Jeddah'] },
+  IL: { codes: ['IL', 'ISR'], names: ['Israel'], cities: ['Tel Aviv', 'Jerusalem', 'Haifa'] },
+  QA: { codes: ['QA', 'QAT'], names: ['Qatar'], cities: ['Doha'] },
+  EG: { codes: ['EG', 'EGY'], names: ['Egypt'], cities: ['Cairo', 'Alexandria'] },
+  NG: { codes: ['NG', 'NGA'], names: ['Nigeria'], cities: ['Lagos', 'Abuja'] },
+  KE: { codes: ['KE', 'KEN'], names: ['Kenya'], cities: ['Nairobi'] },
+  AR: { codes: ['AR', 'ARG'], names: ['Argentina'], cities: ['Buenos Aires'] },
+  CO: { codes: ['CO', 'COL'], names: ['Colombia'], cities: ['Bogotá', 'Bogota', 'Medellín'] },
+  CL: { codes: ['CL', 'CHL'], names: ['Chile'], cities: ['Santiago'] },
+  PE: { codes: ['PE', 'PER'], names: ['Peru'], cities: ['Lima'] },
+  ID: { codes: ['ID', 'IDN'], names: ['Indonesia'], cities: ['Jakarta', 'Bali'] },
+  MY: { codes: ['MY', 'MYS'], names: ['Malaysia'], cities: ['Kuala Lumpur'] },
+  TH: { codes: ['TH', 'THA'], names: ['Thailand'], cities: ['Bangkok'] },
+  VN: { codes: ['VN', 'VNM'], names: ['Vietnam'], cities: ['Ho Chi Minh', 'Hanoi'] },
+  TW: { codes: ['TW', 'TWN'], names: ['Taiwan'], cities: ['Taipei'] },
+  HK: { codes: ['HK', 'HKG'], names: ['Hong Kong'], cities: ['Hong Kong'] },
+};
+
+function escapeLocationRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function buildLocationAndCountryFilter(options: RetrievalOptions): Record<string, any>[] {
   const clauses: Record<string, any>[] = [];
 
@@ -89,75 +246,130 @@ export function buildLocationAndCountryFilter(options: RetrievalOptions): Record
   }
 
   if (options.countryFilter && options.countryFilter.length > 0) {
-    const matchedCodes: string[] = [];
-    const matchedNames: string[] = [];
-    const cityPatterns: string[] = [];
+    const hasWorldwide = options.countryFilter.some((c) => {
+      const upper = (c || '').trim().toUpperCase();
+      return (
+        upper === 'GLOBAL' ||
+        upper === 'GLOBAL_REMOTE' ||
+        upper === 'WORLDWIDE' ||
+        upper === 'WORLDWIDE / REMOTE'
+      );
+    });
+
+    // "Worldwide / Remote" means all countries (no country restriction).
+    // Remote-only filtering, when desired, is handled by `options.remoteOnly`.
+    if (hasWorldwide) {
+      return clauses;
+    }
+
+    const matchedCodes = new Set<string>();
+    const matchedNames = new Set<string>();
+    const cityPatterns = new Set<string>();
+
+    const expandCountryCode = (code: string) => {
+      const upper = code.toUpperCase();
+      const alias = COUNTRY_ALIASES_BY_CODE[upper];
+      if (alias) {
+        for (const c of alias.codes) matchedCodes.add(c);
+        for (const n of alias.names) matchedNames.add(n);
+        for (const city of alias.cities) cityPatterns.add(city);
+      } else {
+        matchedCodes.add(upper);
+      }
+      const listOpt = COUNTRIES_LIST.find((o) => o.code.toUpperCase() === upper);
+      if (listOpt) matchedNames.add(listOpt.name);
+    };
 
     for (const c of options.countryFilter) {
       if (!c) continue;
       const clean = c.trim();
-      matchedCodes.push(clean, clean.toUpperCase());
-      matchedNames.push(clean);
+      const upper = clean.toUpperCase();
+
+      // Check macro-regions / continents first
+      const regionMembers = REGION_COUNTRY_EXPANSIONS[upper];
+      if (regionMembers) {
+        matchedCodes.add(upper);
+        matchedNames.add(clean);
+        if (upper === 'EUROPE' || upper === 'EU') {
+          matchedNames.add('Europe');
+          matchedNames.add('EMEA');
+          matchedCodes.add('EMEA');
+        } else if (upper === 'ASIA-PACIFIC' || upper === 'APAC') {
+          matchedNames.add('APAC');
+          matchedNames.add('Asia-Pacific');
+        } else if (upper === 'LATIN AMERICA' || upper === 'LATAM') {
+          matchedNames.add('LATAM');
+          matchedNames.add('Latin America');
+        } else if (upper === 'MIDDLE EAST & AFRICA' || upper === 'MEA') {
+          matchedNames.add('MEA');
+          matchedNames.add('EMEA');
+          matchedNames.add('Middle East');
+        }
+        for (const memberCode of regionMembers) {
+          expandCountryCode(memberCode);
+        }
+        continue;
+      }
+
+      matchedCodes.add(clean);
+      matchedCodes.add(upper);
+      matchedNames.add(clean);
 
       const opt = COUNTRIES_LIST.find(
         (o) => o.name.toLowerCase() === clean.toLowerCase() || o.code.toLowerCase() === clean.toLowerCase()
       );
       if (opt) {
-        matchedCodes.push(opt.code);
-        matchedNames.push(opt.name);
-        if (opt.region) matchedNames.push(opt.region);
-      }
-
-      const lower = clean.toLowerCase();
-      if (lower.includes('india') || clean.toUpperCase() === 'IN') {
-        cityPatterns.push('Bengaluru', 'Bangalore', 'Delhi', 'Mumbai', 'Hyderabad', 'Pune', 'Chennai', 'Noida', 'Gurgaon', 'Kolkata', 'Ahmedabad');
-      } else if (lower.includes('united states') || lower.includes('usa') || clean.toUpperCase() === 'US') {
-        cityPatterns.push('San Francisco', 'New York', 'Seattle', 'Austin', 'Boston', 'Chicago', 'Los Angeles', 'Denver');
-      } else if (lower.includes('united kingdom') || lower.includes('uk') || clean.toUpperCase() === 'GB') {
-        cityPatterns.push('London', 'Manchester', 'Birmingham', 'Edinburgh', 'Bristol', 'Cambridge', 'Oxford');
-      } else if (lower.includes('germany') || clean.toUpperCase() === 'DE') {
-        cityPatterns.push('Berlin', 'Munich', 'Frankfurt', 'Hamburg', 'Cologne');
-      } else if (lower.includes('canada') || clean.toUpperCase() === 'CA') {
-        cityPatterns.push('Toronto', 'Vancouver', 'Montreal', 'Ottawa', 'Calgary');
-      } else if (lower.includes('singapore') || clean.toUpperCase() === 'SG') {
-        cityPatterns.push('Singapore');
-      } else if (lower.includes('australia') || clean.toUpperCase() === 'AU') {
-        cityPatterns.push('Sydney', 'Melbourne', 'Brisbane', 'Perth');
+        if (REGION_COUNTRY_EXPANSIONS[opt.code.toUpperCase()]) {
+          for (const memberCode of REGION_COUNTRY_EXPANSIONS[opt.code.toUpperCase()]) {
+            expandCountryCode(memberCode);
+          }
+        } else {
+          expandCountryCode(opt.code);
+        }
+        matchedNames.add(opt.name);
+      } else if (COUNTRY_ALIASES_BY_CODE[upper]) {
+        expandCountryCode(upper);
       }
     }
 
+    const codeList = Array.from(matchedCodes);
+    const nameList = Array.from(matchedNames);
+    // Word-boundary regex prevents "India" from matching "Indiana" or "Indianapolis".
+    const boundaryNameRegex = nameList
+      .filter((n) => n.length >= 2)
+      .map((n) => `(?:^|\\b)${escapeLocationRegex(n)}(?:\\b|$)`)
+      .join('|');
+
     const countryOr: Record<string, any>[] = [
-      { 'location.countryCode': { $in: matchedCodes } },
-      { 'location.country': { $in: matchedNames } },
-      { country: { $in: matchedNames } },
-      { country: { $regex: matchedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), $options: 'i' } },
-      { 'location.country': { $regex: matchedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), $options: 'i' } },
+      { 'location.countryCode': { $in: codeList } },
+      { 'location.country': { $in: nameList } },
+      { country: { $in: nameList } },
     ];
 
-    if (cityPatterns.length > 0) {
-      const cityRegex = cityPatterns.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    if (boundaryNameRegex) {
+      countryOr.push({ country: { $regex: boundaryNameRegex, $options: 'i' } });
+      countryOr.push({ 'location.country': { $regex: boundaryNameRegex, $options: 'i' } });
+    }
+
+    const cityList = Array.from(cityPatterns);
+    if (cityList.length > 0) {
+      const cityRegex = cityList.map((p) => `(?:^|\\b)${escapeLocationRegex(p)}(?:\\b|$)`).join('|');
       countryOr.push({ 'location.city': { $regex: cityRegex, $options: 'i' } });
       countryOr.push({
         location: {
           $type: 'string',
-          $regex: cityRegex + '|' + matchedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
+          $regex: boundaryNameRegex ? `${cityRegex}|${boundaryNameRegex}` : cityRegex,
           $options: 'i',
         },
       });
-    }
-
-    // If Worldwide / Remote / Global is part of the filter
-    if (
-      matchedCodes.some((code) => ['GLOBAL', 'GLOBAL_REMOTE', 'WORLDWIDE', 'REMOTE', 'XX'].includes(code.toUpperCase())) ||
-      matchedNames.some((name) =>
-        name.toLowerCase().includes('global') ||
-        name.toLowerCase().includes('worldwide') ||
-        name.toLowerCase().includes('remote')
-      )
-    ) {
-      countryOr.push({ remote: true });
-      countryOr.push({ 'location.remote': true });
-      countryOr.push({ country: 'Global' });
+    } else if (boundaryNameRegex) {
+      countryOr.push({
+        location: {
+          $type: 'string',
+          $regex: boundaryNameRegex,
+          $options: 'i',
+        },
+      });
     }
 
     clauses.push({ $or: countryOr });

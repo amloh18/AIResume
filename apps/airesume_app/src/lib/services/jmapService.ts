@@ -693,6 +693,58 @@ export async function sendEmailViaSmtp(params: SendEmailParams): Promise<{
     };
   } catch (error: any) {
     console.error('SMTP send failed:', error);
+
+    // Fallback to configured general SMTP relay (EMAIL_SERVER_*) when Stalwart host
+    // is unreachable (e.g. non-Docker dev environment where stalwart-mail doesn't resolve).
+    const fallbackHost = process.env.EMAIL_SERVER_HOST;
+    const fallbackUser = process.env.EMAIL_SERVER_USER;
+    const fallbackPass = process.env.EMAIL_SERVER_PASSWORD;
+    const primaryHost = process.env.STALWART_SMTP_HOST || 'stalwart-mail';
+    if (
+      fallbackHost &&
+      fallbackUser &&
+      fallbackPass &&
+      fallbackHost !== primaryHost &&
+      isRetryableSmtpError(error)
+    ) {
+      try {
+        const fallbackPort = parseInt(process.env.EMAIL_SERVER_PORT || '587', 10);
+        const fallbackSecure = fallbackPort === 465;
+        const { senderEmail, senderName } = getSmtpConfig();
+        const fallbackFrom = process.env.EMAIL_FROM || fallbackUser || params.from || senderEmail;
+        const fallbackTransporter = nodemailer.createTransport({
+          host: fallbackHost,
+          port: fallbackPort,
+          secure: fallbackSecure,
+          auth: { user: fallbackUser, pass: fallbackPass },
+        });
+        const fallbackMailOptions: any = {
+          from: `"${params.fromName || senderName}" <${fallbackFrom}>`,
+          to: params.to.join(', '),
+          cc: params.cc?.join(', '),
+          bcc: params.bcc?.join(', '),
+          subject: params.subject,
+          text: params.textBody,
+          html: params.htmlBody,
+          replyTo: params.replyTo || params.from,
+          attachments: params.attachments,
+        };
+        if (params.inReplyTo) {
+          fallbackMailOptions.headers = {
+            'In-Reply-To': params.inReplyTo,
+            'References': params.references?.join(' ') || params.inReplyTo,
+          };
+        }
+        const fallbackResult = await fallbackTransporter.sendMail(fallbackMailOptions);
+        return {
+          success: true,
+          messageId: fallbackResult.messageId,
+        };
+      } catch (fallbackErr: any) {
+        console.error('Fallback SMTP send failed:', fallbackErr);
+      }
+    }
+
     return {
       success: false,
       error: error.message,
@@ -841,10 +893,11 @@ function generateMessageId(): string {
  * Check if SMTP error is retryable
  */
 function isRetryableSmtpError(error: any): boolean {
-  const retryableCodes = ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAGAIN', 'EHOSTUNREACH'];
+  const retryableCodes = ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAGAIN', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN'];
   return retryableCodes.includes(error.code) ||
     error.message?.includes('timeout') ||
-    error.message?.includes('connection');
+    error.message?.includes('connection') ||
+    error.message?.includes('ENOTFOUND');
 }
 
 // ============================================================================

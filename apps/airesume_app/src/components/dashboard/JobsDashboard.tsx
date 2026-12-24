@@ -32,7 +32,7 @@ import {
 } from '@/lib/utils/journey-documents';
 import { JobDetailModal } from '@/components/jobs/JobDetailModal';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
-import { detectUserCountry } from '@/components/jobs/CountrySelector';
+import { detectUserCountry, COUNTRIES_LIST } from '@/components/jobs/CountrySelector';
 import { clearSidebarUrlParams } from '@/lib/utils/sidebar-url';
 import { DashboardDataContext } from '@/contexts/DashboardDataContext';
 import { useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
@@ -40,7 +40,7 @@ import NaukriConnectCard from './JobsDashboard/NaukriConnectCard';
 import IndeedConnectCard from './JobsDashboard/IndeedConnectCard';
 import LimitedOptionsBanner from './JobsDashboard/LimitedOptionsBanner';
 import PortalConnectModal, { type PortalType } from './settings/PortalConnectModal';
-import { getCachedJobs, setCachedJobs } from '@/lib/utils/jobCache';
+import { getCachedJobs, setCachedJobs, invalidateJobCache } from '@/lib/utils/jobCache';
 import { EntitlementNotice, type EntitlementNoticeData } from '@/components/jobs/EntitlementNotice';
 import {
   DEFAULT_CV_TAILORING_MODE,
@@ -344,7 +344,12 @@ export default function JobsDashboard() {
     const newJobParam = searchParams.get('newJob') || searchParams.get('action') === 'add-job';
     const filterParam = searchParams.get('filter') || searchParams.get('stage');
 
-    if (jobIdParam || newJobParam || filterParam) {
+    const isCommsTab = tabParam === 'comms' || tabParam === 'communications';
+
+    if (isCommsTab) {
+      setActiveTab('comms');
+      tabSetByUrl.current = true;
+    } else if (jobIdParam || newJobParam || filterParam) {
       setActiveTab('applications');
       tabSetByUrl.current = true;
     } else if (tabParam) {
@@ -466,6 +471,7 @@ export default function JobsDashboard() {
   }, [searchParams, router, toast]);
 
   const [countries, setCountries] = useState<string[]>([]);
+  const [countriesReady, setCountriesReady] = useState(false);
 
   useEffect(() => {
     try {
@@ -474,6 +480,7 @@ export default function JobsDashboard() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
           setCountries(parsed);
+          setCountriesReady(true);
           return;
         }
       }
@@ -482,6 +489,7 @@ export default function JobsDashboard() {
     if (detected && detected.name) {
       setCountries([detected.name]);
     }
+    setCountriesReady(true);
   }, []);
   const [metrics, setMetrics] = useState<JobsMetrics | null>(null);
   const [jobs, setJobs] = useState<JobListing[]>([]);
@@ -621,6 +629,21 @@ export default function JobsDashboard() {
           setUserPreferences(data.profile);
           setAutoApplyEnabled(data.profile.autoApplyEnabled === true);
           if (data.profile.applicationMode) setApplicationMode(data.profile.applicationMode);
+
+          // If the user has not explicitly picked countries in this browser yet,
+          // honor valid country selections saved in their JobSearchProfile.
+          try {
+            const hasLocal = Boolean(localStorage.getItem('morigrid_selected_countries'));
+            if (!hasLocal && Array.isArray(data.profile.locations) && data.profile.locations.length > 0) {
+              const validCountryNames = new Set(COUNTRIES_LIST.map((c) => c.name.toLowerCase()));
+              const profileCountries = data.profile.locations.filter(
+                (loc: string) => typeof loc === 'string' && validCountryNames.has(loc.trim().toLowerCase())
+              );
+              if (profileCountries.length > 0) {
+                setCountries(profileCountries);
+              }
+            }
+          } catch {}
         }
       })
       .catch(() => {});
@@ -1471,12 +1494,13 @@ export default function JobsDashboard() {
   }, [fetchMetrics]);
 
   useEffect(() => {
+    if (!countriesReady) return;
     const debounceTimeout = setTimeout(() => {
       fetchJobs();
     }, 300);
 
     return () => clearTimeout(debounceTimeout);
-  }, [fetchJobs]);
+  }, [fetchJobs, countriesReady]);
 
   // Infinite Scroll Intersection Observer
   useEffect(() => {
@@ -1845,6 +1869,10 @@ export default function JobsDashboard() {
               portalConnections={portalConnections}
               syncingPortal={syncingPortal}
               onSyncPortal={handleSyncPortal}
+              onSearch={() => {
+                setPage(1);
+                fetchJobs(false, true);
+              }}
             />
 
             {/* Results Count & Dynamic Mode Statement */}
@@ -2265,7 +2293,13 @@ export default function JobsDashboard() {
           // (panel edge y=193 to card edge y=292). The shell already supplies the
           // bottom spacing for every tab, so this wrapper only insets horizontally.
           <div className="flex-1 min-h-0 flex flex-col px-6">
-            <CommsPanel />
+            <CommsPanel
+              initialJobId={
+                (searchParams.get('tab') === 'comms' || searchParams.get('tab') === 'communications')
+                  ? (searchParams.get('jobId') || searchParams.get('job') || undefined)
+                  : undefined
+              }
+            />
           </div>
         )}
 
@@ -2280,6 +2314,7 @@ export default function JobsDashboard() {
         {activeTab === 'settings' && (
           <div className="space-y-6">
             <AutoApplyPanel userId={userId} onProfileSaved={() => {
+              invalidateJobCache();
               fetch('/api/job-search-profile')
                 .then((res) => (res.ok ? res.json() : null))
                 .then((data) => {
@@ -2289,6 +2324,10 @@ export default function JobsDashboard() {
                   }
                 })
                 .catch(() => {});
+              if (countriesReady) {
+                setPage(1);
+                fetchJobs(false, true);
+              }
             }} />
           </div>
         )}

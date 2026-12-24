@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { getConnection } from '@/lib/database/connection-manager';
 import { Communication } from '@/models/Communication';
+import { mixedIdFilter } from '@/lib/utils/mixed-id';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,13 +16,14 @@ export async function GET(request: NextRequest) {
     }
 
     const userId = session.user.id;
+    const userFilter = mixedIdFilter(userId);
     const { searchParams } = new URL(request.url);
     const jobId = searchParams.get('jobId');
 
     if (jobId) {
       const count = await Communication.countDocuments({
-        userId,
-        jobId,
+        userId: userFilter,
+        jobId: mixedIdFilter(jobId),
         isRead: false,
         direction: 'inbound',
       });
@@ -29,7 +31,7 @@ export async function GET(request: NextRequest) {
     }
 
     const pipeline = [
-      { $match: { userId, isRead: false, direction: 'inbound' } },
+      { $match: { userId: userFilter, isRead: false, direction: 'inbound' } },
       { $group: { _id: '$jobId', count: { $sum: 1 } } },
     ];
 

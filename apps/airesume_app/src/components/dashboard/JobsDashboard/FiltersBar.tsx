@@ -54,6 +54,8 @@ interface FiltersBarProps {
   syncingPortal?: JobSourceProvider | null;
   /** Trigger an instant fetch pass for one connected portal. */
   onSyncPortal?: (provider: JobSourceProvider) => void;
+  /** Execute immediate search when clicking Search or pressing Enter. */
+  onSearch?: () => void;
 }
 
 const WORKPLACE_OPTIONS = [
@@ -96,6 +98,7 @@ export default function FiltersBar({
   portalConnections = [],
   syncingPortal = null,
   onSyncPortal,
+  onSearch,
 }: FiltersBarProps) {
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -402,7 +405,13 @@ export default function FiltersBar({
         {/* explicitly: hero z-10 < filter chips z-20 < this row z-30 — or the */}
         {/* country panel paints under the filter chips (the reported bug).   */}
         {/* ================================================================= */}
-        <div className="relative z-30 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:gap-3 w-full">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSearch?.();
+          }}
+          className="relative z-30 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:gap-3 w-full"
+        >
           <div className="w-full sm:flex-1 sm:min-w-0">
             <SearchInput
               value={filters.searchText || ''}
@@ -427,7 +436,7 @@ export default function FiltersBar({
               <span className="hidden sm:inline">Search</span>
             </button>
           </div>
-        </div>
+        </form>
 
         {/* ================================================================= */}
         {/* ROW 2: Filter Chips — collapsed rows on mobile, single row desktop */}

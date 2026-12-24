@@ -343,6 +343,10 @@ export class JobSearchProfileService {
       const { invalidateProfile } = await import('@/lib/search/userProfileCache');
       invalidateProfile(userId);
 
+      // Invalidate discover page/count caches
+      const { clearDiscoverCountCache } = await import('@/lib/jobs/discoverFeed');
+      clearDiscoverCountCache();
+
       // Invalidate discovery cache (user-isolated)
       const { invalidateDiscoveryCache } = await import('./jobDiscoveryService');
       invalidateDiscoveryCache(userId);

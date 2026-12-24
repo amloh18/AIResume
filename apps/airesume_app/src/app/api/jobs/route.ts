@@ -168,6 +168,18 @@ export async function GET(req: NextRequest) {
     }
 
     const limitParam = searchParams.get('limit');
+    // Auto-archive any applied jobs whose applied transition happened >= 30 days ago.
+    try {
+      const { autoArchiveStaleAppliedJobs } = await import('@/lib/services/autoArchiveAppliedJobsService');
+      const userIdFilter =
+        userObjId !== userId
+          ? { $in: [userObjId, String(userId)] }
+          : String(userId);
+      await autoArchiveStaleAppliedJobs({ userFilter: userIdFilter });
+    } catch (archiveErr) {
+      console.warn('Auto-archive sweep skipped on GET /api/jobs:', archiveErr);
+    }
+
     const statusFilter = searchParams.get('status');
     const liteMode = searchParams.get('lite') === 'true';
 

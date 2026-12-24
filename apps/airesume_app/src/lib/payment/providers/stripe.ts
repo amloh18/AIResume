@@ -114,11 +114,20 @@ export class StripeProvider implements IPaymentProvider {
       const resolvedSuccessUrl = params.successUrl || `${fallbackOrigin}/dashboard?tab=billing&success=true&session_id={CHECKOUT_SESSION_ID}`;
       const resolvedCancelUrl = params.cancelUrl || `${fallbackOrigin}/dashboard?tab=billing&cancelled=true`;
 
+      // Build resilient line item (verifies priceId, or resolves/creates active Price, or falls back to price_data)
+      const { buildStripeCheckoutLineItem } = await import('@/lib/payment/stripe-price-resolver');
+      const lineItem = await buildStripeCheckoutLineItem(stripe, {
+        plan: plan.plan,
+        interval: plan.interval,
+        region,
+        priceEntry,
+      });
+
       // Build checkout session params
       const sessionParams: Stripe.Checkout.SessionCreateParams = {
         ...(customerId ? { customer: customerId } : { customer_email: params.userEmail }),
         mode: 'subscription',
-        line_items: [{ price: priceEntry.priceId, quantity: 1 }],
+        line_items: [lineItem],
         success_url: resolvedSuccessUrl,
         cancel_url: resolvedCancelUrl,
         client_reference_id: params.userId,
@@ -327,13 +336,20 @@ export class StripeProvider implements IPaymentProvider {
           : stripe
             ? (await stripe.checkout.sessions.listLineItems(session.id, { limit: 1 })).data
             : [];
-        const priceId = lineItems?.[0]?.price?.id;
-        if (priceId) {
+        const priceObj = lineItems?.[0]?.price;
+        const priceId = typeof priceObj === 'string' ? priceObj : priceObj?.id;
+        const lookupKey = typeof priceObj === 'object' ? priceObj?.lookup_key : undefined;
+        if (priceId || lookupKey) {
           const { resolvePriceToPlan } = await import('@/lib/billing/stripe-price-map');
-          const resolved = resolvePriceToPlan(priceId);
+          const resolved = (priceId ? resolvePriceToPlan(priceId) : null) || (lookupKey ? resolvePriceToPlan(lookupKey) : null);
           if (resolved) {
             rawPlanKey = `${resolved.plan}_${resolved.interval}`;
             billingInterval = resolved.interval;
+          } else if (typeof priceObj === 'object' && priceObj?.metadata?.planKey) {
+            rawPlanKey = priceObj.metadata.planKey;
+            if (priceObj.metadata.interval) {
+              billingInterval = priceObj.metadata.interval;
+            }
           }
         }
       } catch {

@@ -94,6 +94,19 @@ export async function PATCH(
       console.warn(`Job ${journey.jobId} not found for journey ${journeyId}`);
     }
 
+    // Meter Auto-Apply quota if this journey already has created documents (idempotent).
+    if (journey.cvId || journey.coverLetterId) {
+      try {
+        const { AutoApplyQuotaService } = await import('@/lib/services/autoApplyQuotaService');
+        await AutoApplyQuotaService.consumeForApplication(session.user.id, {
+          applicationId: String(journey.jobId),
+          journeyId: String(journey._id),
+        });
+      } catch (quotaErr) {
+        console.warn('Failed to meter quota on journey completion:', quotaErr);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       message: 'Journey completed successfully',

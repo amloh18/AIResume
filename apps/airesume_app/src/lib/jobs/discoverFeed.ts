@@ -45,6 +45,8 @@ import {
   buildRoleRelevanceFallbackClause,
 } from '@/lib/jobs/roleRelevance';
 import {
+  cleanSkillList,
+  filterSpecificSkillsForQuery,
   getDynamicRoleSkillsMap,
   resolveRecommendedSkillsForTargets,
 } from '@/lib/jobs/roleSkillsMap';
@@ -274,7 +276,9 @@ function buildFilterClauses(
     });
   }
 
-  clauses.push(...hardConstraintClauses(opts.profile));
+  if (!opts.unpersonalized && opts.workplaceTypes.length === 0) {
+    clauses.push(...hardConstraintClauses(opts.profile));
+  }
 
   if (opts.excludeJobIds.size > 0) {
     const ids = Array.from(opts.excludeJobIds)
@@ -462,28 +466,27 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
       dbSkillsMap = null;
     }
   }
+  const userSkills = cleanSkillList(opts.profile?.skills ?? []);
   const targetRoleSkills = wantsCurated
     ? resolveRecommendedSkillsForTargets(targetRoles, roleFamilies, dbSkillsMap)
     : null;
-  const expandedRoleSkills = targetRoleSkills?.allSkills.slice(0, 32);
+  const expandedRoleSkills = wantsCurated
+    ? filterSpecificSkillsForQuery([
+        ...userSkills,
+        ...(targetRoleSkills?.directSkills ?? []),
+        ...(targetRoleSkills?.relatedSkills ?? []),
+      ]).slice(0, 36)
+    : undefined;
 
   const roleClause = wantsCurated
     ? buildRoleRelevanceClause(targetRoles, roleFamilies, expandedRoleSkills)
     : null;
   const curated = wantsCurated && roleClause !== null;
   /*
-    `needsProfile` answers "does this account have target roles to curate on?" —
+    `needsProfile` answers "does this account have target roles or skills to curate on?" —
     NOT "did a clause come out of them?".
-
-    It used to be `curated === false`, which conflated the two: a profile whose
-    roles resolved to nothing the taxonomy recognises (or a role string that
-    produced no usable phrase) made the feed fall back to the catalogue AND told
-    the user to add target roles — while their roles were already saved. Asking
-    someone to set what they have already set is the one thing this banner must
-    never do, so the flag is now driven by the raw profile only. A clause that
-    fails to build is a taxonomy gap to fix here, not a user action.
   */
-  const hasTargetRoles = targetRoles.length > 0 || roleFamilies.length > 0;
+  const hasTargetRoles = targetRoles.length > 0 || roleFamilies.length > 0 || userSkills.length > 0;
 
   const page = Math.max(opts.page, 1);
   const limit = opts.limit;
@@ -491,9 +494,17 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
 
   const queryOpts: DiscoverFeedOptions = { ...opts, searchQuery: effectiveQuery };
 
+  // When sorting by matchScore on the leading pages, score a bounded pool of the
+  // freshest matching jobs so strong skill + title matches rise to Page 1 instead
+  // of being buried behind slightly newer but lower-match postings.
+  const MAX_RANKING_POOL = 100;
+  const useRankingPool = opts.sortBy === 'matchScore' && skip + limit <= MAX_RANKING_POOL;
+  const fetchSkip = useRankingPool ? 0 : skip;
+  const fetchLimit = useRankingPool ? MAX_RANKING_POOL : limit;
+
   const baseClauses = buildFilterClauses(queryOpts, roleClause);
   let filter = combine(baseClauses);
-  let { docs: rawJobs, total } = await cachedPage(opts, filter, skip, limit);
+  let { docs: rawJobs, total } = await cachedPage(opts, filter, fetchSkip, fetchLimit);
 
   // Safety valve: an empty curated feed usually means the corpus is not
   // normalised the way the indexed pattern assumes. Retry once with a
@@ -506,7 +517,7 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
     );
     if (fallback) {
       filter = combine(buildFilterClauses(queryOpts, fallback));
-      const retry = await cachedPage(opts, filter, skip, limit);
+      const retry = await cachedPage(opts, filter, fetchSkip, fetchLimit);
       rawJobs = retry.docs;
       total = retry.total;
     }
@@ -589,42 +600,49 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
     return true;
   });
 
-  if (opts.sortBy === 'matchScore') {
-    const dir = opts.sortOrder === 'asc' ? 1 : -1;
-    pageJobs = [...pageJobs].sort((a, b) => (a.matchScore - b.matchScore) * dir);
-  }
-
-  // ── Watchlist boost ──────────────────────────────────────────────────────
+  // ── Watchlist boost & Match Score Sort ──────────────────────────────────
+  let watched = new Set<string>();
   if (opts.userId) {
     try {
       const CompanyWatchlist = (await import('@/models/CompanyWatchlist')).default;
       const entries = await CompanyWatchlist.find({ userId: opts.userId, isActive: true })
         .select({ company: 1 })
         .lean();
-      const watched = new Set(entries.map((w: any) => (w.company || '').toLowerCase().trim()));
-      if (watched.size > 0) {
-        /*
-         * The watchlist influences ORDER, never the number.
-         *
-         * It used to add a flat +15 to `matchScore` — a company the user starred
-         * therefore "matched" 15 points better than an identical posting
-         * elsewhere, which is not a fact about the candidate or the job. A match
-         * percentage that moves for a reason the user cannot see is exactly the
-         * kind of number they stop trusting. The boost is now a sort key.
-         */
-        const rankingBonus = (job: (typeof pageJobs)[number]) =>
-          watched.has((job.company || '').toLowerCase().trim()) ? 15 : 0;
-
-        if (opts.sortBy === 'matchScore') {
-          const dir = opts.sortOrder === 'asc' ? 1 : -1;
-          pageJobs = [...pageJobs].sort(
-            (a, b) => (a.matchScore + rankingBonus(a) - (b.matchScore + rankingBonus(b))) * dir
-          );
-        }
-      }
+      watched = new Set(entries.map((w: any) => (w.company || '').toLowerCase().trim()));
     } catch {
       // Watchlist boost is best-effort.
     }
+  }
+
+  if (opts.sortBy === 'matchScore') {
+    const dir = opts.sortOrder === 'asc' ? 1 : -1;
+    const rankingBonus = (job: (typeof pageJobs)[number]) =>
+      watched.has((job.company || '').toLowerCase().trim()) ? 15 : 0;
+    pageJobs = [...pageJobs].sort((a, b) => {
+      const diff = (a.matchScore + rankingBonus(a)) - (b.matchScore + rankingBonus(b));
+      if (diff !== 0) return diff * dir;
+      const tA = a.postedDate ? new Date(a.postedDate).getTime() : 0;
+      const tB = b.postedDate ? new Date(b.postedDate).getTime() : 0;
+      return (tB - tA);
+    });
+  }
+
+  if (useRankingPool) {
+    const poolLength = pageJobs.length;
+    pageJobs = pageJobs.slice(skip, skip + limit);
+    const hasMore = skip + limit < poolLength || total > MAX_RANKING_POOL;
+    return {
+      jobs: pageJobs,
+      total,
+      hasMore,
+      curated,
+      profileUsed: !!opts.profile,
+      needsProfile: wantsCurated && !hasTargetRoles,
+      suggestedSearches:
+        total === 0 && hasSearchQuery
+          ? ['software engineer', 'product manager', 'data analyst', 'designer']
+          : undefined,
+    };
   }
 
   const hasMore = page * limit < total;

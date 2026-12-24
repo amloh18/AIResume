@@ -10,7 +10,8 @@ export type TrackerStage =
   | 'offer'
   | 'accepted'
   | 'rejected'
-  | 'withdrawn';
+  | 'withdrawn'
+  | 'archived';
 
 export type TrackerDetailsView = 'details' | 'insights';
 
@@ -559,25 +560,35 @@ export function buildTrackerSidebarConfig({
       stats: [{ label: 'Outcome', value: 'Accepted' }],
     };
   } else {
-    const outcomeLabel = stage === 'rejected' ? 'Rejected' : 'Withdrawn';
+    const outcomeLabel = stage === 'archived' ? 'Archived' : stage === 'rejected' ? 'Rejected' : 'Withdrawn';
+    const isArchivedStage = stage === 'archived' || Boolean(job.isArchived);
     journeyCard = {
       eyebrow: outcomeLabel,
-      title: stage === 'rejected' ? 'This application has closed' : 'This application is no longer active',
+      title:
+        stage === 'archived'
+          ? 'This application is archived'
+          : stage === 'rejected'
+            ? 'This application has closed'
+            : 'This application is no longer active',
       summary:
-        stage === 'rejected'
-          ? 'Use what you learned from this role to improve the next application quickly.'
-          : 'This tracker item is closed, but the details and journey documents remain available for reference.',
+        stage === 'archived'
+          ? 'Applied jobs older than 30 days are archived automatically to keep your active board focused. You can unarchive or duplicate anytime.'
+          : stage === 'rejected'
+            ? 'Use what you learned from this role to improve the next application quickly.'
+            : 'This tracker item is closed, but the details and journey documents remain available for reference.',
       bullets: [
         'Review notes, insights, and journey outputs to understand what to reuse next time.',
         'Duplicate the job if you want to create a fresh version for a similar opening.',
-        'Archive the item once you are done reviewing it.',
+        isArchivedStage
+          ? 'Unarchive this job anytime to return it to your active tracker.'
+          : 'Archive the item once you are done reviewing it.',
       ],
-      primaryLabel: 'Duplicate Job',
-      primaryActionId: 'duplicate_job',
-      primaryAction: handlers.duplicate_job,
-      secondaryLabel: 'View Full Details',
-      secondaryActionId: 'open_details',
-      secondaryAction: handlers.open_details,
+      primaryLabel: isArchivedStage ? 'Unarchive Job' : 'Duplicate Job',
+      primaryActionId: isArchivedStage ? 'archive_job' : 'duplicate_job',
+      primaryAction: isArchivedStage ? handlers.archive_job : handlers.duplicate_job,
+      secondaryLabel: isArchivedStage ? 'Duplicate Job' : 'View Full Details',
+      secondaryActionId: isArchivedStage ? 'duplicate_job' : 'open_details',
+      secondaryAction: isArchivedStage ? handlers.duplicate_job : handlers.open_details,
       toneClasses: 'border-slate-200 bg-[linear-gradient(180deg,_#ffffff,_#f8fafc)] dark:bg-none dark:border-white/10 dark:bg-[#181d16]',
       accentClasses: 'bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-slate-300',
       stats: compact<TrackerSidebarMetric>([
@@ -647,7 +658,7 @@ export function routeTrackerCardAction<TJob>({
       onJobStatusUpdate?.(jobId, 'rejected');
       return;
     case 'archive':
-      onJobStatusUpdate?.(jobId, 'withdrawn');
+      onJobStatusUpdate?.(jobId, 'archived');
       return;
     case 'add_feedback':
       onOpenSidebar(job, {
