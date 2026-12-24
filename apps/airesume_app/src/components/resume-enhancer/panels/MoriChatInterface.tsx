@@ -111,7 +111,7 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
   // floating dock are two UIs over one thread, so mounting one after the other
   // continues the conversation instead of starting over.
   const chatSession = useMoriChatSession();
-  const { messages, chatId, chatHistory, limitExhausted } = chatSession;
+  const { messages, chatId, chatHistory, limitExhausted, quota } = chatSession;
   const setMessages = moriChatStore.setMessages;
   const setChatId = (next: string | null) => moriChatStore.setChatId(next);
   const setChatHistory = (next: ChatHistoryItem[] | ((prev: ChatHistoryItem[]) => ChatHistoryItem[])) =>
@@ -127,16 +127,18 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Fetch History
+  // Fetch History & Account Quota
   const fetchHistory = async () => {
     if (sessionStatus === 'unauthenticated') return;
     try {
-      const res = await fetch('/api/ai/mori-chat/history');
+      const res = await fetch('/api/ai/mori-chat/history', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setChatHistory(data.chats || []);
-        if (data.limitExhausted !== undefined) {
-          setLimitExhausted(data.limitExhausted);
+        if (data.quota) {
+          moriChatStore.setQuota(data.quota);
+        } else if (data.limitExhausted !== undefined) {
+          setLimitExhausted(Boolean(data.limitExhausted));
         }
       }
     } catch (e) {
@@ -146,8 +148,26 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
 
   useEffect(() => {
     if (sessionStatus === 'authenticated') {
+      moriChatStore.syncUser((session?.user as any)?.id ?? null);
       fetchHistory();
+    } else if (sessionStatus === 'unauthenticated') {
+      moriChatStore.reset();
     }
+  }, [sessionStatus, (session?.user as any)?.id]);
+
+  useEffect(() => {
+    if (sessionStatus !== 'authenticated') return;
+    const handleRefresh = () => {
+      void fetchHistory();
+    };
+    window.addEventListener('focus', handleRefresh);
+    window.addEventListener('creditsUpdated', handleRefresh);
+    window.addEventListener('subscription-updated', handleRefresh);
+    return () => {
+      window.removeEventListener('focus', handleRefresh);
+      window.removeEventListener('creditsUpdated', handleRefresh);
+      window.removeEventListener('subscription-updated', handleRefresh);
+    };
   }, [sessionStatus]);
 
   // Auto-scroll to bottom
@@ -293,8 +313,10 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
           const errorData = await response.json();
           if (errorData && errorData.error) {
             errorMessage = errorData.error;
-            if (errorData.limitExhausted) {
-              setLimitExhausted(true);
+            if (errorData.quota) {
+              moriChatStore.setQuota(errorData.quota);
+            } else if (typeof errorData.limitExhausted === 'boolean') {
+              setLimitExhausted(errorData.limitExhausted);
             }
           }
         } catch (_) {}
@@ -303,8 +325,10 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
 
       const result = await response.json();
       const recovered = recoverMoriChatResult(result, state.cvData);
-      if (result.limitExhausted) {
-        setLimitExhausted(true);
+      if (result.quota) {
+        moriChatStore.setQuota(result.quota);
+      } else if (typeof result.limitExhausted === 'boolean') {
+        setLimitExhausted(result.limitExhausted);
       }
       
       const assistantMessage: Message = {
@@ -867,7 +891,9 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
               <Sparkles className="w-4 h-4" /> Mori AI limit reached — tap to view options
             </button>
           ) : (
-            <MoriChatLimitPanel />
+            <MoriChatLimitPanel
+              description={`You've reached your ${quota?.limit ?? 5} free Mori AI messages across editor and assistant this month. Upgrade to Focused for unlimited AI help.`}
+            />
           )
         ) : (
           <div className={`pointer-events-auto relative group transition-all bg-white dark:bg-[var(--bg-primary)] ${collapsed ? 'h-full w-full flex items-center' : 'shadow-xl shadow-slate-200/50 dark:shadow-none border border-slate-200 dark:border-white/10 ' + (currentSelection ? 'rounded-b-xl rounded-t-none border-t-0' : 'rounded-2xl')}`}>

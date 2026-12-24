@@ -232,3 +232,59 @@ export function detectAtsFromUrl(url?: string | null): DetectedAts | null {
 
   return null;
 }
+
+/**
+ * Safely extract a trimmed company name string from a raw `company` field
+ * (catalog docs store either a plain string or an object like `{ name, logoUrl }`).
+ */
+export function normalizeJobCompany(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value.trim() || fallback;
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    for (const key of ['name', 'companyName', 'displayName', 'label', 'title']) {
+      if (typeof obj[key] === 'string' && String(obj[key]).trim()) {
+        return String(obj[key]).trim();
+      }
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Safely extract a trimmed job title string from a raw `title` / `jobTitle` value.
+ */
+export function normalizeJobTitle(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value.trim() || fallback;
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    for (const key of ['title', 'name', 'label']) {
+      if (typeof obj[key] === 'string' && String(obj[key]).trim()) {
+        return String(obj[key]).trim();
+      }
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Safely extract a trimmed location string from either a string or nested object.
+ */
+export function normalizeJobLocation(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value.trim() || fallback;
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    for (const key of ['display', 'displayName', 'formatted', 'label', 'name']) {
+      if (typeof obj[key] === 'string' && String(obj[key]).trim()) {
+        return String(obj[key]).trim();
+      }
+    }
+    const parts = [obj.city, obj.region ?? obj.state, obj.country ?? obj.countryCode].filter(
+      (p): p is string => typeof p === 'string' && p.trim().length > 0
+    );
+    if (parts.length > 0) {
+      return parts.map((p) => p.trim()).join(', ');
+    }
+    if (obj.remote === true) return 'Remote';
+  }
+  return fallback;
+}

@@ -6,7 +6,6 @@ import { authOptions } from '@/lib/auth';
 import { getConnection } from '@/lib/database';
 import MoriChat from '@/models/MoriChat';
 import CV from '@/models/CV';
-import { isFreeTierPlan } from '@/lib/utils/subscription-helpers';
 import crypto from 'crypto';
 import { ANALYSIS_AGENT_PROMPT, CV_TAILOR_AGENT_PROMPT } from '@/lib/prompts/promptTemplates';
 import { ActivityLogService } from '@/lib/services/activityLogService';
@@ -77,42 +76,17 @@ export async function POST(req: NextRequest) {
       isWholeCvRequest(latestMessage.content) || (jdFromChat && expectsCvEdit);
     const inferredSelection = wholeCvRequest ? null : inferCvSectionFromPrompt(latestMessage.content);
     const resolvedSelection = selection || latestMessage.selection || inferredSelection;
-    // Connect to database and check plan and usage limits
+    // Connect to database and check unified Mori AI quota
     await getConnection();
 
-    const User = (await import('@/models/User')).default;
-    const user = await User.findById(session.user.id).select('currentPlanKey credits.lastResetDate').lean() as any;
-    // Apply 5-message limit for free-tier users (free + starter_monthly are the same plan)
-    if (user && isFreeTierPlan(user.currentPlanKey || 'free')) {
-      const lastResetDate = user.credits?.lastResetDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-      
-      const userChats = await MoriChat.find({
-        userId: mixedIdFilter(session.user.id),
-        updatedAt: { $gte: lastResetDate }
-      }).lean();
-
-      let inwardCount = 0;
-      let outwardCount = 0;
-
-      userChats.forEach((chat: any) => {
-        if (Array.isArray(chat.messages)) {
-          chat.messages.forEach((msg: any) => {
-            if (msg.id === 'welcome') return;
-            if (msg.role === 'user') {
-              inwardCount++;
-            } else if (msg.role === 'assistant') {
-              outwardCount++;
-            }
-          });
-        }
-      });
-
-      if (inwardCount >= 5 || outwardCount >= 5) {
-        return NextResponse.json({
-          error: 'Mori Chat limit reached. Please upgrade your plan to continue editing your CV with AI.',
-          limitExhausted: true
-        }, { status: 403 });
-      }
+    const { getUnifiedMoriQuota } = await import('@/lib/services/moriQuotaService');
+    const { quota: initialQuota } = await getUnifiedMoriQuota(session.user.id);
+    if (initialQuota.limitExhausted) {
+      return NextResponse.json({
+        error: 'Mori Chat limit reached. Please upgrade your plan to continue editing your CV with AI.',
+        limitExhausted: true,
+        quota: initialQuota
+      }, { status: 403 });
     }
     
     let masterCVData = null;
@@ -774,36 +748,9 @@ RESPONSE FORMAT:
       return NextResponse.json({ error: 'Chat session not found or failed to create' }, { status: 404 });
     }
 
-    // Check if the limit is now exhausted (meaning we have completed 5 turns)
-    let limitExhausted = false;
-    if (user && isFreeTierPlan(user.currentPlanKey || 'free')) {
-      const lastResetDate = user.credits?.lastResetDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-      
-      const userChats = await MoriChat.find({
-        userId: mixedIdFilter(session.user.id),
-        updatedAt: { $gte: lastResetDate }
-      }).lean();
-
-      let inwardCount = 0;
-      let outwardCount = 0;
-
-      userChats.forEach((chat: any) => {
-        if (Array.isArray(chat.messages)) {
-          chat.messages.forEach((msg: any) => {
-            if (msg.id === 'welcome') return;
-            if (msg.role === 'user') {
-              inwardCount++;
-            } else if (msg.role === 'assistant') {
-              outwardCount++;
-            }
-          });
-        }
-      });
-
-      if (inwardCount >= 5 || outwardCount >= 5) {
-        limitExhausted = true;
-      }
-    }
+    // Check if the limit is now exhausted using the same unified quota service
+    const { quota: postQuota } = await getUnifiedMoriQuota(session.user.id);
+    const limitExhausted = postQuota.limitExhausted;
 
     // Log user action & AI activity
     await ActivityLogService.logUserAction({
@@ -841,7 +788,8 @@ RESPONSE FORMAT:
       message: cleanMessage,
       options: options,
       updatedCV: finalCvData,
-      limitExhausted
+      limitExhausted,
+      quota: postQuota
     });
 
   } catch (error: any) {

@@ -77,9 +77,13 @@ export class ActivityLogService {
       };
 
       if (params.userId) {
-        logData.userId = typeof params.userId === 'string' 
-          ? new mongoose.Types.ObjectId(params.userId)
-          : params.userId;
+        if (typeof params.userId === 'string') {
+          if (mongoose.Types.ObjectId.isValid(params.userId)) {
+            logData.userId = new mongoose.Types.ObjectId(params.userId);
+          }
+        } else {
+          logData.userId = params.userId;
+        }
       }
 
       if (params.userEmail) {
@@ -113,9 +117,11 @@ export class ActivityLogService {
       if (params.resource) {
         logData.resource = {
           ...params.resource,
-          id: params.resource.id 
-            ? (typeof params.resource.id === 'string' 
-                ? new mongoose.Types.ObjectId(params.resource.id)
+          id: params.resource.id
+            ? (typeof params.resource.id === 'string'
+                ? (mongoose.Types.ObjectId.isValid(params.resource.id)
+                    ? new mongoose.Types.ObjectId(params.resource.id)
+                    : params.resource.id)
                 : params.resource.id)
             : undefined
         };
@@ -145,14 +151,16 @@ export class ActivityLogService {
         logData.adminMetadata = {
           ...params.adminMetadata,
           adminUserId: params.adminMetadata.adminUserId
-            ? (typeof params.adminMetadata.adminUserId === 'string'
+            ? (typeof params.adminMetadata.adminUserId === 'string' &&
+               mongoose.Types.ObjectId.isValid(params.adminMetadata.adminUserId)
                 ? new mongoose.Types.ObjectId(params.adminMetadata.adminUserId)
-                : params.adminMetadata.adminUserId)
+                : (params.adminMetadata.adminUserId as any))
             : undefined,
           targetUserId: params.adminMetadata.targetUserId
-            ? (typeof params.adminMetadata.targetUserId === 'string'
+            ? (typeof params.adminMetadata.targetUserId === 'string' &&
+               mongoose.Types.ObjectId.isValid(params.adminMetadata.targetUserId)
                 ? new mongoose.Types.ObjectId(params.adminMetadata.targetUserId)
-                : params.adminMetadata.targetUserId)
+                : (params.adminMetadata.targetUserId as any))
             : undefined
         };
       }

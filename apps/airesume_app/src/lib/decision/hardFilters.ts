@@ -2,6 +2,11 @@ import mongoose from 'mongoose';
 import JobApplication from '@/models/JobApplication';
 import User from '@/models/User';
 import CV from '@/models/CV';
+import {
+  normalizeJobCompany,
+  normalizeJobLocation,
+  normalizeJobTitle,
+} from '@/lib/jobs/autoApplySupport';
 
 export interface HardFilterContext {
   userId: string;
@@ -35,12 +40,15 @@ const MANDATORY_FIELDS = ['jobTitle', 'company', 'jobUrl'] as const;
  */
 export async function evaluateHardFilters(ctx: HardFilterContext): Promise<HardFilterResult> {
   const failedChecks: HardFilterResult['failedChecks'] = [];
+  const normalizedTitle = normalizeJobTitle(ctx.job.title);
+  const normalizedCompany = normalizeJobCompany(ctx.job.company);
+  const normalizedLocation = normalizeJobLocation(ctx.job.location);
 
   // 1. Required fields present
-  if (!ctx.job.title?.trim()) {
+  if (!normalizedTitle) {
     failedChecks.push({ field: 'title', expected: 'non-empty', actual: 'empty', reason: 'Job title is required' });
   }
-  if (!ctx.job.company?.trim()) {
+  if (!normalizedCompany) {
     failedChecks.push({ field: 'company', expected: 'non-empty', actual: 'empty', reason: 'Company name is required' });
   }
 
@@ -58,14 +66,14 @@ export async function evaluateHardFilters(ctx: HardFilterContext): Promise<HardF
     }
 
     // Location check (if user has strict location requirement)
-    if (user.locationPreference === 'strict' && user.preferredLocation && ctx.job.location) {
-      const jobLoc = ctx.job.location.toLowerCase();
+    if (user.locationPreference === 'strict' && user.preferredLocation && normalizedLocation) {
+      const jobLoc = normalizedLocation.toLowerCase();
       const prefLoc = user.preferredLocation.toLowerCase();
       if (!jobLoc.includes(prefLoc) && !jobLoc.includes('remote')) {
         failedChecks.push({
           field: 'location',
           expected: user.preferredLocation,
-          actual: ctx.job.location,
+          actual: normalizedLocation,
           reason: 'Job location does not match user strict location preference',
         });
       }

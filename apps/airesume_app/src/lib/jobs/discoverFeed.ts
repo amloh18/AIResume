@@ -630,9 +630,11 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
   if (useRankingPool) {
     const poolLength = pageJobs.length;
     pageJobs = pageJobs.slice(skip, skip + limit);
+    const { enrichJobsWithSponsorship } = await import('@/lib/services/sponsorshipLookup');
+    const enrichedJobs = await enrichJobsWithSponsorship(pageJobs);
     const hasMore = skip + limit < poolLength || total > MAX_RANKING_POOL;
     return {
-      jobs: pageJobs,
+      jobs: enrichedJobs,
       total,
       hasMore,
       curated,
@@ -645,10 +647,12 @@ export async function buildDiscoverFeedPage(opts: DiscoverFeedOptions): Promise<
     };
   }
 
+  const { enrichJobsWithSponsorship } = await import('@/lib/services/sponsorshipLookup');
+  const enrichedJobs = await enrichJobsWithSponsorship(pageJobs);
   const hasMore = page * limit < total;
 
   return {
-    jobs: pageJobs,
+    jobs: enrichedJobs,
     total,
     hasMore,
     curated,

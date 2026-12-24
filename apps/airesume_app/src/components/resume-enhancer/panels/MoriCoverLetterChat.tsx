@@ -108,20 +108,33 @@ export const MoriCoverLetterChat: React.FC<MoriCoverLetterChatProps> = ({
   useEffect(() => {
     if (sessionStatus !== 'authenticated') return;
     let cancelled = false;
-    (async () => {
+    const syncQuota = async () => {
       try {
-        const res = await fetch('/api/ai/mori-chat/history');
+        const res = await fetch('/api/ai/mori-chat/history', { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json().catch(() => null);
-        if (!cancelled && typeof data?.limitExhausted === 'boolean') {
+        if (cancelled || !data) return;
+        if (data.quota) {
+          moriChatStore.setQuota(data.quota);
+        } else if (typeof data?.limitExhausted === 'boolean') {
           moriChatStore.setLimitExhausted(data.limitExhausted);
         }
       } catch {
         // Non-fatal: the composer stays usable and the API still enforces limits.
       }
-    })();
+    };
+    void syncQuota();
+    const handleRefresh = () => {
+      void syncQuota();
+    };
+    window.addEventListener('focus', handleRefresh);
+    window.addEventListener('creditsUpdated', handleRefresh);
+    window.addEventListener('subscription-updated', handleRefresh);
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', handleRefresh);
+      window.removeEventListener('creditsUpdated', handleRefresh);
+      window.removeEventListener('subscription-updated', handleRefresh);
     };
   }, [sessionStatus]);
 
@@ -250,7 +263,11 @@ Please rewrite the cover letter body to fulfill the request. Return the rewritte
       if (!response.ok || !result?.success || !result?.content) {
         // Surface the same limit state the CV chat shows when the AI budget is
         // exhausted, instead of a generic "connection issue".
-        if (result?.limitExhausted) moriChatStore.setLimitExhausted(true);
+        if (result?.quota) {
+          moriChatStore.setQuota(result.quota);
+        } else if (typeof result?.limitExhausted === 'boolean') {
+          moriChatStore.setLimitExhausted(result.limitExhausted);
+        }
         throw new Error(result?.error || 'AI service failed to respond.');
       }
 

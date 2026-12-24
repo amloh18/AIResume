@@ -479,7 +479,13 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
       else hasLoadedRef.current = false;
     };
     window.addEventListener('creditsUpdated', onCreditsUpdated);
-    return () => window.removeEventListener('creditsUpdated', onCreditsUpdated);
+    window.addEventListener('subscription-updated', onCreditsUpdated);
+    window.addEventListener('focus', onCreditsUpdated);
+    return () => {
+      window.removeEventListener('creditsUpdated', onCreditsUpdated);
+      window.removeEventListener('subscription-updated', onCreditsUpdated);
+      window.removeEventListener('focus', onCreditsUpdated);
+    };
   }, [isOpen, activeChatId, loadHistory]);
 
   useEffect(() => {
@@ -521,16 +527,32 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
         } else if ((dir.type === 'navigate' || dir.type === 'open_journey') && dir.path) {
           pendingNavigation = dir.path;
         } else if (dir.type === 'auto_apply' && dir.payload) {
-          const payload = dir.payload;
+          const rawPayload = dir.payload as Record<string, any>;
+          const safeCompany =
+            typeof rawPayload.company === 'string'
+              ? rawPayload.company
+              : rawPayload.company?.name || rawPayload.company?.companyName || 'Company';
+          const safeTitle =
+            typeof rawPayload.title === 'string'
+              ? rawPayload.title
+              : rawPayload.title?.title || rawPayload.title?.name || 'job';
+          const safeLocation =
+            typeof rawPayload.location === 'string' ? rawPayload.location : '';
+          const payload: Record<string, any> = {
+            ...rawPayload,
+            company: safeCompany,
+            title: safeTitle,
+            location: safeLocation,
+          };
           const jobId = String(payload.jobId || '');
           if (jobId) {
             setJobStatus(jobId, {
               step: 'saving',
-              title: `Starting Auto-Apply for ${payload.title || 'job'}`,
-              description: `Preparing tailored documents for ${payload.company || 'company'}...`,
+              title: `Starting Auto-Apply for ${safeTitle}`,
+              description: `Preparing tailored documents for ${safeCompany}...`,
               progress: 15,
-              company: payload.company,
-              jobTitle: payload.title,
+              company: safeCompany,
+              jobTitle: safeTitle,
             });
           }
           try {
@@ -548,8 +570,8 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
                   description: data.message || 'Please check your quota or apply manually.',
                   progress: 100,
                   success: false,
-                  company: payload.company,
-                  jobTitle: payload.title,
+                  company: safeCompany,
+                  jobTitle: safeTitle,
                 });
               }
               toast({
@@ -561,11 +583,11 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
               if (jobId) {
                 setJobStatus(jobId, {
                   step: 'queued',
-                  title: `Auto-Applying to ${payload.title}`,
-                  description: `Queued for ${payload.company}. Live updates appear in the tray.`,
+                  title: `Auto-Applying to ${safeTitle}`,
+                  description: `Queued for ${safeCompany}. Live updates appear in the tray.`,
                   progress: 30,
-                  company: payload.company,
-                  jobTitle: payload.title,
+                  company: safeCompany,
+                  jobTitle: safeTitle,
                 });
               }
               shouldRefresh = true;

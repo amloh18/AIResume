@@ -397,7 +397,9 @@ export async function GET(request: NextRequest) {
 
       const total = savedListings.length;
       const start = (page - 1) * limit;
-      const paginated = savedListings.slice(start, start + limit);
+      const paginatedRaw = savedListings.slice(start, start + limit);
+      const { enrichJobsWithSponsorship } = await import('@/lib/services/sponsorshipLookup');
+      const paginated = await enrichJobsWithSponsorship(paginatedRaw);
 
       return NextResponse.json({
         jobs: paginated,

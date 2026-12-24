@@ -21,16 +21,26 @@ import { getJobParserService } from '@/lib/services/jobParserService';
 import { verifySponsorship } from '@/lib/services/sponsorshipVerificationService';
 import { performAutomationAction } from '@/lib/services/applicationAutomationActionService';
 import { formatUserFacingReviewReason } from '@/lib/applications/live-progress';
-import { detectAtsFromUrl, resolveApplyUrl } from '@/lib/jobs/autoApplySupport';
+import {
+  detectAtsFromUrl,
+  normalizeJobCompany,
+  normalizeJobLocation,
+  normalizeJobTitle,
+  resolveApplyUrl,
+} from '@/lib/jobs/autoApplySupport';
 import { sanitizeJobApplicationSource } from '@/lib/jobs/jobApplicationSource';
-import { isFreeTierPlan } from '@/lib/utils/subscription-helpers';
 import { mixedIdFilter } from '@/lib/utils/mixed-id';
 import { callAIWithFallback } from '@/lib/utils/ai-api-helper';
 import { parseJsonObjectLoose } from '@/lib/utils/json-extract';
+import { getUnifiedMoriQuota } from '@/lib/services/moriQuotaService';
+import { isMasterCV, masterCVFilter } from '@/lib/cv/master-cv';
+import {
+  extractNormalizedProfileCv,
+  resolveCanonicalCvScore,
+} from '@/lib/cv/profile-cv-extractor';
 
 const COPILOT_THREAD_TITLE = 'Mori Copilot';
 const COPILOT_ARCHIVED_TITLE = 'Mori Copilot (Archived)';
-const FREE_MESSAGE_LIMIT = 5;
 
 export interface MoriAssistantQuota {
   used: number;
@@ -138,86 +148,8 @@ export interface MoriMessageWidgets {
   ctas?: MoriCtaWidget[];
 }
 
-async function getUnifiedMoriQuota(userId: string): Promise<{
-  quota: MoriAssistantQuota;
-  userDoc: any;
-}> {
-  const userDoc = (await User.findById(userId)
-    .select('name email role currentPlanKey credits.lastResetDate')
-    .lean()) as any;
-
-  const planKey = userDoc?.currentPlanKey || 'free';
-  const isAdmin = userDoc?.role === 'admin' || userDoc?.role === 'superadmin';
-  const isUnlimited = isAdmin || !isFreeTierPlan(planKey);
-
-  if (isUnlimited) {
-    return {
-      userDoc,
-      quota: {
-        used: 0,
-        limit: -1,
-        remaining: -1,
-        limitExhausted: false,
-        isUnlimited: true,
-        planKey,
-      },
-    };
-  }
-
-  const lastResetDate =
-    userDoc?.credits?.lastResetDate ||
-    new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-
-  const userChats = await MoriChat.find({
-    userId: mixedIdFilter(userId),
-    updatedAt: { $gte: lastResetDate },
-  })
-    .select('messages.id messages.role')
-    .lean();
-
-  let inwardCount = 0;
-  let outwardCount = 0;
-
-  for (const chat of userChats as any[]) {
-    if (!Array.isArray(chat.messages)) continue;
-    for (const msg of chat.messages) {
-      if (msg.id === 'welcome') continue;
-      if (msg.role === 'user') inwardCount++;
-      else if (msg.role === 'assistant') outwardCount++;
-    }
-  }
-
-  const used = Math.max(inwardCount, outwardCount);
-  const limitExhausted =
-    inwardCount >= FREE_MESSAGE_LIMIT || outwardCount >= FREE_MESSAGE_LIMIT;
-
-  return {
-    userDoc,
-    quota: {
-      used,
-      limit: FREE_MESSAGE_LIMIT,
-      remaining: Math.max(0, FREE_MESSAGE_LIMIT - used),
-      limitExhausted,
-      isUnlimited: false,
-      planKey,
-    },
-  };
-}
-
 function summarizeProfileAttention(profileCv: any): string[] {
-  if (!profileCv) return ['No Profile CV created yet'];
-  const data = profileCv.cvData || profileCv.resumeData || {};
-  const info = data.personalInfo || data.personal || {};
-  const issues: string[] = [];
-  if (!info.fullName && !info.name && !info.firstName) issues.push('Missing candidate name');
-  if (!info.email) issues.push('Missing contact email');
-  if (!Array.isArray(data.experience) || data.experience.length === 0) {
-    issues.push('No work experience entries');
-  }
-  if (!Array.isArray(data.skills) || data.skills.length === 0) {
-    issues.push('No skills listed');
-  }
-  return issues;
+  return extractNormalizedProfileCv(profileCv).missingDetails;
 }
 
 const SEARCH_STOPWORDS = new Set([
@@ -349,7 +281,7 @@ async function buildUserWorkspaceContext(
     db,
   ] = await Promise.all([
     CV.find({ userId: userObjFilter })
-      .select('title cvType status cv_score_master cv_score_ats metadata cvData resumeData updatedAt')
+      .select('title cvType isMaster status cv_score_master cv_score_ats scoreReport metadata cvData resumeData updatedAt')
       .sort({ updatedAt: -1 })
       .limit(20)
       .lean(),
@@ -401,26 +333,28 @@ async function buildUserWorkspaceContext(
     (savedInteractions as any[]).map((i) => String(i.jobId))
   );
 
-  const masterCv =
-    (cvs as any[]).find((c) => c.cvType === 'master' || c.metadata?.isMaster) ||
-    (cvs as any[])[0] ||
-    null;
+  const cvList = [...(cvs as any[])];
+  let masterCv = cvList.find((c) => isMasterCV(c)) || null;
+  if (!masterCv) {
+    const explicitMaster = (await CV.findOne(masterCVFilter({ userId: userObjFilter }))
+      .select('title cvType isMaster status cv_score_master cv_score_ats scoreReport metadata cvData resumeData updatedAt')
+      .sort({ updatedAt: -1 })
+      .lean()) as any;
+    if (explicitMaster) {
+      masterCv = explicitMaster;
+      if (!cvList.some((c) => String(c._id) === String(explicitMaster._id))) {
+        cvList.unshift(explicitMaster);
+      }
+    }
+  }
+  if (!masterCv) {
+    masterCv = cvList[0] || null;
+  }
 
   const masterData = masterCv?.cvData || masterCv?.resumeData || {};
-  const masterPersonal = masterData.personalInfo || masterData.personal || {};
-  const masterExperience = Array.isArray(masterData.experience)
-    ? masterData.experience.slice(0, 5).map((e: any) => ({
-        title: e.position || e.title || e.role,
-        company: e.company || e.organization,
-        duration: e.duration || `${e.startDate || ''} - ${e.endDate || 'Present'}`,
-      }))
-    : [];
-  const masterSkills = Array.isArray(masterData.skills)
-    ? masterData.skills
-        .slice(0, 20)
-        .map((s: any) => (typeof s === 'string' ? s : s?.name || s?.skill))
-        .filter(Boolean)
-    : [];
+  const normalizedMaster = extractNormalizedProfileCv(masterCv);
+  const masterExperience = normalizedMaster.experience;
+  const masterSkills = normalizedMaster.skills;
 
   // Fetch recent review reasons for paused applications
   const appIds = (applications as any[])
@@ -601,16 +535,16 @@ async function buildUserWorkspaceContext(
     });
   }
   const cvCardsById = new Map<string, MoriCvCardWidget>();
-  for (const c of cvs as any[]) {
+  for (const c of cvList) {
     const id = String(c._id);
-    const isMaster = Boolean(c.cvType === 'master' || c.metadata?.isMaster);
+    const isMaster = isMasterCV(c);
     const rawCvData = c.cvData || c.resumeData || {};
     cvCardsById.set(id, {
       id,
       title: c.title || (isMaster ? 'Profile CV' : 'Untitled CV'),
       cvType: isMaster ? 'master' : c.cvType === 'tailored' ? 'tailored' : 'standalone',
       isMaster,
-      score: c.cv_score_ats ?? c.cv_score_master ?? c.metadata?.atsScore ?? null,
+      score: resolveCanonicalCvScore(c),
       updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : undefined,
       cvData: rawCvData,
       template: rawCvData?.metadata?.canvasTemplate || c.metadata?.canvasTemplate || undefined,
@@ -619,30 +553,30 @@ async function buildUserWorkspaceContext(
 
   const promptContext = {
     user: {
-      name: userDoc?.name || masterPersonal.fullName || masterPersonal.name || 'User',
-      email: userDoc?.email || masterPersonal.email || '',
+      name: userDoc?.name || normalizedMaster.fullName || 'User',
+      email: userDoc?.email || normalizedMaster.email || '',
       planKey: userDoc?.currentPlanKey || 'free',
     },
     profileCv: masterCv
       ? {
           id: String(masterCv._id),
           title: masterCv.title,
-          name: masterPersonal.fullName || masterPersonal.name || '',
-          email: masterPersonal.email || '',
-          phone: masterPersonal.phone || '',
-          location: masterPersonal.location || '',
-          score: masterCv.cv_score_master ?? masterCv.metadata?.atsScore ?? null,
+          name: normalizedMaster.fullName,
+          email: normalizedMaster.email,
+          phone: normalizedMaster.phone,
+          location: normalizedMaster.location,
+          score: resolveCanonicalCvScore(masterCv),
           skills: masterSkills,
           experience: masterExperience,
-          missingDetails: summarizeProfileAttention(masterCv),
+          missingDetails: normalizedMaster.missingDetails,
         }
       : { id: null, missingDetails: ['No Profile CV exists yet'] },
     documents: {
-      cvs: (cvs as any[]).slice(0, 12).map((c) => ({
+      cvs: cvList.slice(0, 12).map((c) => ({
         id: String(c._id),
         title: c.title,
-        type: c.cvType || (c.metadata?.isMaster ? 'master' : 'standalone'),
-        score: c.cv_score_ats ?? c.cv_score_master ?? c.metadata?.atsScore ?? null,
+        type: isMasterCV(c) ? 'master' : c.cvType || 'standalone',
+        score: resolveCanonicalCvScore(c),
       })),
       coverLetters: (coverLetters as any[]).slice(0, 10).map((cl) => ({
         id: String(cl._id),
@@ -1279,14 +1213,23 @@ async function executeActions(
         if (typeof action.fullName === 'string' && action.fullName.trim()) {
           personalInfo.fullName = action.fullName.trim();
           personalInfo.name = action.fullName.trim();
+          if (cvData.basics && typeof cvData.basics === 'object') {
+            cvData.basics = { ...cvData.basics, name: action.fullName.trim() };
+          }
         }
         if (typeof action.headline === 'string' && action.headline.trim()) {
           personalInfo.jobTitle = action.headline.trim();
           personalInfo.title = action.headline.trim();
+          if (cvData.basics && typeof cvData.basics === 'object') {
+            cvData.basics = { ...cvData.basics, label: action.headline.trim() };
+          }
         }
         if (typeof action.summary === 'string' && action.summary.trim()) {
           cvData.summary = action.summary.trim();
           personalInfo.summary = action.summary.trim();
+          if (cvData.basics && typeof cvData.basics === 'object') {
+            cvData.basics = { ...cvData.basics, summary: action.summary.trim() };
+          }
         }
         cvData.personalInfo = personalInfo;
 
@@ -1320,13 +1263,13 @@ async function executeActions(
         cv.markModified('cvData');
         await cv.save();
 
-        const isMaster = Boolean(cv.cvType === 'master' || cv.metadata?.isMaster);
+        const isMaster = isMasterCV(cv);
         updatedCvs.push({
           id: String(cv._id),
           title: cv.title || (isMaster ? 'Profile CV' : 'Untitled CV'),
           cvType: isMaster ? 'master' : cv.cvType === 'tailored' ? 'tailored' : 'standalone',
           isMaster,
-          score: cv.cv_score_ats ?? cv.cv_score_master ?? cv.metadata?.atsScore ?? null,
+          score: resolveCanonicalCvScore(cv),
           updatedAt: new Date().toISOString(),
           cvData: cv.cvData,
           template: cv.cvData?.metadata?.canvasTemplate || cv.metadata?.canvasTemplate || undefined,
@@ -1505,23 +1448,28 @@ async function executeActions(
         if (!existingApp) {
           const applyUrl = resolveApplyUrl(catalogJob) || catalogJob.url || '';
           const ats = detectAtsFromUrl(applyUrl) || catalogJob.atsType || 'unknown';
+          const cleanTitle = normalizeJobTitle(catalogJob.title, 'Untitled Role');
+          const cleanCompany = normalizeJobCompany(catalogJob.company, 'Unknown Company');
+          const cleanLocation = normalizeJobLocation(catalogJob.location ?? catalogJob.country, '');
           await JobApplication.create({
             userId: ObjectId.isValid(userId) ? new ObjectId(userId) : userId,
             jobId: String(jobOid),
-            jobTitle: catalogJob.title || 'Untitled Role',
-            company: catalogJob.company || 'Unknown Company',
-            location: catalogJob.location || '',
+            jobTitle: cleanTitle,
+            company: cleanCompany,
+            location: cleanLocation,
             jobUrl: applyUrl,
-            jobDescription: catalogJob.description || '',
+            jobDescription: typeof catalogJob.description === 'string' ? catalogJob.description : '',
             status: 'saved',
             priority: 'medium',
             source: sanitizeJobApplicationSource(ats),
           });
         }
+        const savedTitle = normalizeJobTitle(catalogJob.title, 'job');
+        const savedCompany = normalizeJobCompany(catalogJob.company, 'Company');
         clientDirectives.push({ type: 'refresh_data' });
         executedActions.push({
           type,
-          label: `Saved ${catalogJob.title} at ${catalogJob.company}`,
+          label: `Saved ${savedTitle} at ${savedCompany}`,
           status: 'completed',
         });
       } else if (type === 'auto_apply_job' && action.jobId && ObjectId.isValid(String(action.jobId))) {
@@ -1544,24 +1492,33 @@ async function executeActions(
         }
         const applyUrl = resolveApplyUrl(jobSource) || jobSource.url || jobSource.jobUrl || '';
         const ats = detectAtsFromUrl(applyUrl) || jobSource.atsType || jobSource.source || 'unknown';
+        const cleanTitle = normalizeJobTitle(jobSource.title ?? jobSource.jobTitle, 'Untitled Role');
+        const cleanCompany = normalizeJobCompany(jobSource.company, 'Unknown Company');
+        const cleanLocation = normalizeJobLocation(jobSource.location ?? jobSource.country, '');
+        const cleanDescription =
+          typeof jobSource.description === 'string'
+            ? jobSource.description
+            : typeof jobSource.jobDescription === 'string'
+              ? jobSource.jobDescription
+              : '';
         clientDirectives.push({
           type: 'auto_apply',
           payload: {
             jobId: String(jobOid),
-            title: jobSource.title || jobSource.jobTitle || 'Untitled Role',
-            company: jobSource.company || 'Unknown Company',
+            title: cleanTitle,
+            company: cleanCompany,
             jobUrl: applyUrl,
-            description: jobSource.description || jobSource.jobDescription || '',
-            location: jobSource.location || '',
+            description: cleanDescription,
+            location: cleanLocation,
             atsType: ats,
             source: sanitizeJobApplicationSource(ats),
           },
         });
         executedActions.push({
           type,
-          label: `Queued Auto-Apply for ${jobSource.company || 'job'}`,
+          label: `Queued Auto-Apply for ${cleanCompany}`,
           status: 'queued',
-          detail: jobSource.title || jobSource.jobTitle,
+          detail: cleanTitle,
         });
       } else if (
         type === 'update_application_stage' &&
@@ -2053,6 +2010,7 @@ SUPPORTED ACTIONS (use ONLY with exact IDs from the snapshot unless creating/par
 RULES:
 - Be concise, direct, practical, and speak in second person ("you", "your").
 - Never fabricate IDs, job listings, emails, scores, or dates not present in the snapshot or tool results.
+- Only report missing Profile CV details if "profileCv.missingDetails" is non-empty; when "profileCv.missingDetails" is empty, treat the Profile CV as complete.
 - Smart Job Analysis merged flow: When user pastes a JD, job URL, or JD attachment, invoke "analyze_and_save_jd", summarize role fit / skill gaps vs their Profile CV, and ask: "Would you like me to Auto-Apply to this role automatically?"
 - When discussing or recommending jobs, include IDs in "showJobs" so interactive Job Cards render (even multiple items render cleanly in a carousel).
 - When discussing, auditing, or editing CVs, include IDs in "showCvs" so interactive Resume Thumbnails + Preview + Edit render.

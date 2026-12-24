@@ -622,7 +622,28 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
    * promotes it a frame later. Starting optimistic would flash a two-up layout
    * into a container that cannot hold it, which is the bug being fixed. */
   const [spreadHasRoom, setSpreadHasRoom] = useState(false);
-  const isSpread = spread && totalPagesCount > 1 && spreadHasRoom;
+  const isStyleSelectorMode = Boolean(!readOnly && replacingSnippet && !replacingSnippet.isAdd);
+  const activeStyleBlockId: string | undefined = isStyleSelectorMode
+    ? zones?.[replacingSnippet.zoneId]?.[replacingSnippet.index]?.id
+    : undefined;
+  const styleSelectorPageIdx = React.useMemo(() => {
+    if (!isStyleSelectorMode || !activeStyleBlockId) return 0;
+    if (typeof pageAssignments[activeStyleBlockId] === 'number') {
+      return pageAssignments[activeStyleBlockId];
+    }
+    const headerKey = `${activeStyleBlockId}_header`;
+    if (typeof pageAssignments[headerKey] === 'number') {
+      return pageAssignments[headerKey];
+    }
+    const entryPrefix = `${activeStyleBlockId}_entry_`;
+    const matchedEntryKey = Object.keys(pageAssignments).find((k) => k.startsWith(entryPrefix));
+    if (matchedEntryKey && typeof pageAssignments[matchedEntryKey] === 'number') {
+      return pageAssignments[matchedEntryKey];
+    }
+    return 0;
+  }, [isStyleSelectorMode, activeStyleBlockId, pageAssignments]);
+
+  const isSpread = spread && totalPagesCount === 2 && spreadHasRoom && !isStyleSelectorMode;
   const documentFitWidthPx = isSpread ? activePageWidthPx * 2 + spreadGapPx : activePageWidthPx;
   // Space reserved under the sheet for the zoom / page-size / undo tools, which
   // are pinned to the bottom of the workspace. Without it they would overlap the
@@ -688,7 +709,18 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
     return () => observer.disconnect();
   }, [totalPagesCount, isSpread, activePageHeightPx]);
 
-  const rows = isSpread ? Math.ceil(totalPagesCount / 2) : totalPagesCount;
+  useEffect(() => {
+    if (!isStyleSelectorMode) return;
+    const raf = window.requestAnimationFrame(() => {
+      if (workspaceRef.current) {
+        workspaceRef.current.scrollTop = 0;
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isStyleSelectorMode, styleSelectorPageIdx, workspaceRef]);
+
+  const visiblePagesCount = isStyleSelectorMode ? 1 : totalPagesCount;
+  const rows = isSpread ? Math.ceil(visiblePagesCount / 2) : visiblePagesCount;
   const estimatedUnscaledHeight = rows * activePageHeightPx + Math.max(0, rows - 1) * spreadGapPx;
   const unscaledHeight = contentNaturalHeight > 0 ? contentNaturalHeight : estimatedUnscaledHeight;
   const scaledHeight = Math.round(unscaledHeight * (zoom / 100));
@@ -3220,15 +3252,27 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
             }
           };
 
+          const isHiddenPageInStyleMode = isStyleSelectorMode && pageIdx !== Math.min(styleSelectorPageIdx, Math.max(0, totalPages - 1));
           return (
             <div 
               key={pageIdx} 
+              aria-hidden={isHiddenPageInStyleMode || undefined}
               className={`cv-page shadow-2xl relative bg-white flex flex-col ${readOnly ? 'overflow-hidden' : ''}`}
               style={{ 
                 width: 'var(--cv-page-width)', 
                 height: 'var(--cv-page-height)', 
                 minHeight: 'var(--cv-page-height)',
-                boxSizing: 'border-box'
+                boxSizing: 'border-box',
+                ...(isHiddenPageInStyleMode
+                  ? {
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      visibility: 'hidden',
+                      pointerEvents: 'none',
+                      zIndex: -1,
+                    }
+                  : {}),
               }}
             >
               {renderLayout()}
@@ -3422,6 +3466,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
               design={design}
               activeTemplate={activeTemplate}
               isDarkUI={isDarkUI}
+              zoom={zoom}
               workspaceRef={workspaceRef}
               onSelectSnippet={(snippetId) => executeReplaceOrAdd(snippetId, replacingSnippet)}
               onClose={() => setReplacingSnippet(null)}

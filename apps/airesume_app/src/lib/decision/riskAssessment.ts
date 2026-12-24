@@ -1,3 +1,5 @@
+import { normalizeJobCompany } from '@/lib/jobs/autoApplySupport';
+
 export interface RiskAssessment {
   riskLevel: 'low' | 'medium' | 'high';
   riskScore: number; // 0-100, higher = riskier
@@ -66,6 +68,9 @@ export function assessApplicationRisk(ctx: {
   applicantsCount?: number;
   accountAgeDays?: number;
 }): RiskAssessment {
+  const companyName = normalizeJobCompany(ctx.company);
+  const descriptionText = typeof ctx.jobDescription === 'string' ? ctx.jobDescription : '';
+
   const factors = RISK_FACTORS.map((rf) => {
     let triggered = false;
 
@@ -80,10 +85,10 @@ export function assessApplicationRisk(ctx: {
         triggered = Boolean(ctx.salaryMax && ctx.salaryMax > 500000);
         break;
       case 'vague_description':
-        triggered = Boolean(ctx.jobDescription && ctx.jobDescription.length < 200);
+        triggered = Boolean(descriptionText && descriptionText.length < 200);
         break;
       case 'no_company_info':
-        triggered = !ctx.company || ctx.company.length < 2;
+        triggered = !companyName || companyName.length < 2;
         break;
       case 'expired_listing':
         triggered = Boolean(ctx.postedAgeDays && ctx.postedAgeDays > 60);

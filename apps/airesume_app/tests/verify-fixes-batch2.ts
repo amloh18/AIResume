@@ -15,6 +15,21 @@ import {
   resolveStripePrice,
   resolvePriceToPlan,
 } from '../src/lib/billing/stripe-price-map';
+import {
+  resolveSponsorshipRegion,
+  buildSponsorshipBadgeInfo,
+} from '../src/lib/services/sponsorshipLookup';
+import {
+  extractNormalizedProfileCv,
+  resolveCanonicalCvScore,
+} from '../src/lib/cv/profile-cv-extractor';
+import { resolveMoriAccountPlan } from '../src/lib/services/moriQuotaService';
+import {
+  normalizeJobCompany,
+  normalizeJobLocation,
+  normalizeJobTitle,
+} from '../src/lib/jobs/autoApplySupport';
+import { assessApplicationRisk } from '../src/lib/decision/riskAssessment';
 
 let passed = 0;
 let failed = 0;
@@ -267,6 +282,274 @@ async function run() {
     );
     assert.ok(dashSrc.includes("const isCommsTab = tabParam === 'comms' || tabParam === 'communications';"));
     assert.ok(dashSrc.includes('if (isCommsTab) {'));
+  });
+
+  await test('resolveSponsorshipRegion only returns UK or US and hides other countries', () => {
+    assert.equal(resolveSponsorshipRegion('UK', 'London'), 'UK');
+    assert.equal(resolveSponsorshipRegion('United Kingdom', 'Manchester'), 'UK');
+    assert.equal(resolveSponsorshipRegion('GB', 'Edinburgh'), 'UK');
+    assert.equal(resolveSponsorshipRegion('US', 'San Francisco, CA'), 'US');
+    assert.equal(resolveSponsorshipRegion('USA', 'New York, NY'), 'US');
+    assert.equal(resolveSponsorshipRegion('', 'London, UK'), 'UK');
+    assert.equal(resolveSponsorshipRegion('Remote', 'Austin, TX'), 'US');
+    assert.equal(resolveSponsorshipRegion('India', 'Bengaluru'), null);
+    assert.equal(resolveSponsorshipRegion('Canada', 'Toronto, ON'), null);
+    assert.equal(resolveSponsorshipRegion('Germany', 'Berlin'), null);
+    assert.equal(resolveSponsorshipRegion('', 'Worldwide'), null);
+  });
+
+  await test('buildSponsorshipBadgeInfo sets green sponsors state and detail tooltip metadata', () => {
+    const ukYes = buildSponsorshipBadgeInfo({
+      country: 'UK',
+      companyName: 'Monzo Bank',
+      ukMatch: { companyName: 'MONZO BANK LIMITED', licenceNumber: 'UK-12345', status: 'Active' },
+    });
+    assert.equal(ukYes.sponsors, true);
+    assert.equal(ukYes.eligibleCountry, 'UK');
+    assert.ok(ukYes.tooltipDetail.includes('MONZO BANK LIMITED'));
+    assert.ok(ukYes.tooltipDetail.includes('UK-12345'));
+
+    const usNo = buildSponsorshipBadgeInfo({
+      country: 'US',
+      companyName: 'Acme Corp',
+      usMatch: null,
+    });
+    assert.equal(usNo.sponsors, false);
+    assert.equal(usNo.eligibleCountry, 'US');
+    assert.ok(usNo.tooltipDetail.includes('Acme Corp'));
+  });
+
+  await test('JobCard renders green sponsorship badge prior to matchScore with tooltip', () => {
+    const cardSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/jobs/JobCard.tsx'),
+      'utf8'
+    );
+    const sponsorPos = cardSrc.indexOf('job.sponsorshipInfo &&');
+    const scorePos = cardSrc.indexOf('{score > 0 &&');
+    assert.ok(sponsorPos > 0 && scorePos > sponsorPos, 'Sponsorship badge must precede matchScore');
+    assert.ok(cardSrc.includes('role="tooltip"'));
+    assert.ok(cardSrc.includes('bg-emerald-500/15'));
+  });
+
+  await test('extractNormalizedProfileCv extracts Unified, wrapped content, legacy, and empty CVs accurately', () => {
+    const unified = extractNormalizedProfileCv({
+      cvData: {
+        basics: {
+          name: 'Amarjot Singh L',
+          email: 'amarjot@example.com',
+          phone: '+91 9999999999',
+          location: { city: 'Bengaluru', country: 'India' },
+        },
+        work: [
+          {
+            company: 'Morigrid Labs',
+            position: 'Founder & Mobile Product Manager',
+            startDate: 'Jan 2023',
+            endDate: 'Present',
+          },
+        ],
+        skills: [
+          { category: 'Product', skills: ['Product Strategy', 'Roadmaps'] },
+          { name: 'Tech', keywords: ['React Native', 'TypeScript'] },
+        ],
+      },
+    });
+    assert.equal(unified.fullName, 'Amarjot Singh L');
+    assert.equal(unified.email, 'amarjot@example.com');
+    assert.equal(unified.experience.length, 1);
+    assert.deepEqual(unified.missingDetails, []);
+
+    const wrapped = extractNormalizedProfileCv({
+      cvData: {
+        content: {
+          basics: { name: 'Wrapped User', email: 'wrapped@example.com' },
+          work: [{ company: 'Acme', position: 'PM', startDate: '2021', endDate: '2024' }],
+          skills: ['Roadmapping'],
+        },
+      },
+    });
+    assert.equal(wrapped.fullName, 'Wrapped User');
+    assert.equal(wrapped.email, 'wrapped@example.com');
+    assert.equal(wrapped.experience.length, 1);
+    assert.deepEqual(wrapped.missingDetails, []);
+
+    const legacy = extractNormalizedProfileCv({
+      cvData: {
+        personalInfo: { firstName: 'Jane', lastName: 'Doe', email: 'jane@example.com' },
+        experience: [{ title: 'Designer', company: 'Studio', duration: '2020 - 2023' }],
+        skills: [{ name: 'Figma' }],
+      },
+    });
+    assert.equal(legacy.fullName, 'Jane Doe');
+    assert.deepEqual(legacy.missingDetails, []);
+
+    const empty = extractNormalizedProfileCv(null);
+    assert.deepEqual(empty.missingDetails, ['No Profile CV created yet']);
+  });
+
+  await test('resolveCanonicalCvScore prefers positive scores over stale zero cv_score_ats', () => {
+    assert.equal(
+      resolveCanonicalCvScore({
+        cv_score_ats: 0,
+        cv_score_master: 84,
+        metadata: { cvScore: 80 },
+      }),
+      84
+    );
+    assert.equal(
+      resolveCanonicalCvScore({
+        cv_score_ats: 0,
+        scoreReport: { overall: 78 },
+      }),
+      78
+    );
+    assert.equal(resolveCanonicalCvScore({ cv_score_ats: 0 }), 0);
+    assert.equal(resolveCanonicalCvScore({}), null);
+  });
+
+  await test('OptimizedDashboardLayout hides header Mori AI trigger button when sidebar is open', () => {
+    const layoutSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/dashboard/OptimizedDashboardLayout.tsx'),
+      'utf8'
+    );
+    assert.ok(layoutSrc.includes('{!isMoriOpen && ('));
+  });
+
+  await test('All Mori chat and assistant endpoints share getUnifiedMoriQuota', () => {
+    const historySrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/app/api/ai/mori-chat/history/route.ts'),
+      'utf8'
+    );
+    const chatSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/app/api/ai/mori-chat/route.ts'),
+      'utf8'
+    );
+    const assistantSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/app/api/ai/mori-assistant/route.ts'),
+      'utf8'
+    );
+    assert.ok(historySrc.includes('getUnifiedMoriQuota'));
+    assert.ok(chatSrc.includes('getUnifiedMoriQuota'));
+    assert.ok(assistantSrc.includes('getUnifiedMoriQuota'));
+    assert.ok(assistantSrc.includes('extractNormalizedProfileCv'));
+    assert.ok(assistantSrc.includes('masterCVFilter'));
+    assert.ok(assistantSrc.includes('normalizeJobCompany'));
+  });
+
+  await test('resolveMoriAccountPlan matches account subscription, trial, cancellation, grace, and admin states', () => {
+    const now = new Date('2026-12-24T12:00:00Z');
+    assert.deepEqual(
+      resolveMoriAccountPlan({ currentPlanKey: 'free', role: 'user' }, now),
+      { effectivePlanKey: 'free', isUnlimited: false }
+    );
+    assert.deepEqual(
+      resolveMoriAccountPlan(
+        {
+          currentPlanKey: 'free',
+          role: 'user',
+          subscription: { planKey: 'starter_monthly', status: 'active' },
+        },
+        now
+      ),
+      { effectivePlanKey: 'starter_monthly', isUnlimited: true }
+    );
+    assert.deepEqual(
+      resolveMoriAccountPlan(
+        {
+          currentPlanKey: 'free',
+          role: 'user',
+          subscription: {
+            planKey: 'starter_monthly',
+            status: 'inactive',
+            trialEnd: new Date('2027-01-15T00:00:00Z'),
+          },
+        },
+        now
+      ),
+      { effectivePlanKey: 'starter_monthly', isUnlimited: true }
+    );
+    assert.deepEqual(
+      resolveMoriAccountPlan(
+        {
+          currentPlanKey: 'starter_monthly',
+          role: 'user',
+          subscription: {
+            planKey: 'starter_monthly',
+            status: 'cancelled',
+            currentPeriodEnd: new Date('2026-11-01T00:00:00Z'),
+          },
+        },
+        now
+      ),
+      { effectivePlanKey: 'free', isUnlimited: false }
+    );
+    assert.deepEqual(
+      resolveMoriAccountPlan(
+        {
+          currentPlanKey: 'free',
+          role: 'admin',
+        },
+        now
+      ),
+      { effectivePlanKey: 'admin', isUnlimited: true }
+    );
+    assert.equal(
+      resolveMoriAccountPlan(
+        {
+          currentPlanKey: 'free',
+          gracePeriod: { isActive: true, expiresAt: new Date('2027-01-01T00:00:00Z') },
+        },
+        now
+      ).isUnlimited,
+      true
+    );
+    assert.equal(
+      resolveMoriAccountPlan(
+        {
+          currentPlanKey: 'free',
+          dayPassPurchases: [{ expiresAt: new Date('2026-12-25T00:00:00Z') }],
+        },
+        now
+      ).isUnlimited,
+      true
+    );
+  });
+
+  await test('Auto-apply job field normalizers prevent trim TypeError on object company/title/location', () => {
+    assert.equal(normalizeJobCompany({ name: 'Monzo Bank', logoUrl: 'x' }), 'Monzo Bank');
+    assert.equal(normalizeJobCompany('  Stripe  '), 'Stripe');
+    assert.equal(normalizeJobCompany({ unknownField: 123 }, 'Unknown Company'), 'Unknown Company');
+    assert.equal(normalizeJobTitle({ title: 'Mobile PM' }), 'Mobile PM');
+    assert.equal(normalizeJobLocation({ city: 'London', country: 'UK' }), 'London, UK');
+
+    const risk = assessApplicationRisk({
+      atsType: 'greenhouse',
+      jobUrl: 'https://boards.greenhouse.io/monzo/jobs/1',
+      company: { name: 'Monzo Bank' } as any,
+      jobDescription: 'x'.repeat(250),
+    });
+    assert.equal(risk.recommendation, 'auto');
+
+    const autoApplySrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/app/api/jobs/auto-apply/route.ts'),
+      'utf8'
+    );
+    const hardFiltersSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/lib/decision/hardFilters.ts'),
+      'utf8'
+    );
+    const duplicateCheckSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/lib/decision/duplicateCheck.ts'),
+      'utf8'
+    );
+    const activityLogSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/lib/services/activityLogService.ts'),
+      'utf8'
+    );
+    assert.ok(autoApplySrc.includes('normalizeJobCompany'));
+    assert.ok(hardFiltersSrc.includes('normalizeJobCompany'));
+    assert.ok(duplicateCheckSrc.includes('normalizeJobCompany'));
+    assert.ok(activityLogSrc.includes('mongoose.Types.ObjectId.isValid'));
   });
 
   console.log(`\nResults: ${passed} passed, ${failed} failed`);

@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import JobApplication from '@/models/JobApplication';
+import { normalizeJobCompany, normalizeJobTitle } from '@/lib/jobs/autoApplySupport';
 
 export interface DuplicateCheckResult {
   isDuplicate: boolean;
@@ -72,18 +73,22 @@ export async function checkDuplicate(
   }
 
   // 2. Check by title + company (case-insensitive)
-  const existingByTitleCompany = await JobApplication.findOne({
-    ...userFilter,
-    jobTitle: { $regex: new RegExp(`^${escapeRegex(job.title)}$`, 'i') },
-    company: { $regex: new RegExp(`^${escapeRegex(job.company)}$`, 'i') },
-  }).lean();
+  const cleanTitle = normalizeJobTitle(job.title);
+  const cleanCompany = normalizeJobCompany(job.company);
+  if (cleanTitle && cleanCompany) {
+    const existingByTitleCompany = await JobApplication.findOne({
+      ...userFilter,
+      jobTitle: { $regex: new RegExp(`^${escapeRegex(cleanTitle)}$`, 'i') },
+      company: { $regex: new RegExp(`^${escapeRegex(cleanCompany)}$`, 'i') },
+    }).lean();
 
-  if (existingByTitleCompany) {
-    return {
-      isDuplicate: true,
-      existingApplicationId: String(existingByTitleCompany._id),
-      matchReason: 'exact_title_company',
-    };
+    if (existingByTitleCompany) {
+      return {
+        isDuplicate: true,
+        existingApplicationId: String(existingByTitleCompany._id),
+        matchReason: 'exact_title_company',
+      };
+    }
   }
 
   return { isDuplicate: false };

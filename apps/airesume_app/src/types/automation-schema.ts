@@ -166,6 +166,18 @@ export interface AuditLog {
   createdAt: Date;
 }
 
+export interface SponsorshipBadgeInfo {
+  eligibleCountry: 'UK' | 'US';
+  sponsors: boolean;
+  label: string;
+  tooltipTitle: string;
+  tooltipDetail: string;
+  registryName?: string;
+  licenceNumber?: string;
+  lastFiledYear?: number;
+  source?: string;
+}
+
 export interface JobListing {
   _id: string;
   id?: string;
@@ -189,6 +201,7 @@ export interface JobListing {
   description?: string;
   keywords?: string[];
   experienceYears?: number;
+  sponsorshipInfo?: SponsorshipBadgeInfo | null;
 }
 
 export interface MatchDistribution {

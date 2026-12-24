@@ -24,6 +24,7 @@ interface SectionTemplateCarouselOverlayProps {
   design: any;
   activeTemplate: any;
   isDarkUI: boolean;
+  zoom?: number;
   workspaceRef: React.RefObject<HTMLDivElement | null>;
   onSelectSnippet: (snippetId: string) => void;
   onClose: () => void;
@@ -79,6 +80,7 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
   design,
   activeTemplate,
   isDarkUI,
+  zoom,
   workspaceRef,
   onSelectSnippet,
   onClose,
@@ -214,6 +216,7 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
     measure();
     const raf = window.requestAnimationFrame(measure);
     const settle = window.setTimeout(measure, 180);
+    const postZoomSettle = window.setTimeout(measure, 360);
 
     const ws = workspaceRef.current;
     const blockEl = findActiveBlockElement();
@@ -239,12 +242,13 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
     return () => {
       window.cancelAnimationFrame(raf);
       window.clearTimeout(settle);
+      window.clearTimeout(postZoomSettle);
       ws?.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
       window.removeEventListener('cv-canvas-reordered', measure);
       ro?.disconnect();
     };
-  }, [measure, workspaceRef, findActiveBlockElement, replacingSnippet.currentType, zones]);
+  }, [measure, workspaceRef, findActiveBlockElement, replacingSnippet.currentType, zones, zoom]);
 
   // Trigger tactile "click-in" settle animation on the placed section inside the document
   const playClickInAnimation = useCallback(
@@ -370,17 +374,30 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
     const leftSpace = pageLeft - 12;
     const rightSpace = overlayWidth - pageRight - 12;
     const minSideSpace = Math.min(leftSpace, rightSpace);
-    const hasSideSpace = minSideSpace >= 176;
+    const hasSideSpace = minSideSpace >= 196;
 
-    const innerCardWidth = Math.max(150, Math.min(220, Math.floor(minSideSpace - 58)));
-    const outerCardWidth = Math.max(124, Math.round(innerCardWidth * 0.78));
-    const innerGap = 18;
+    const rawSideBudget = Math.max(0, minSideSpace - 16);
+    const singleInnerWidth = Math.max(195, Math.min(340, Math.floor(rawSideBudget - 46)));
+    const twoCardBudget = rawSideBudget - 68;
+    const showOuter = snippets.length > 2 && twoCardBudget >= 380;
+
+    const innerCardWidth = showOuter
+      ? Math.max(210, Math.min(320, Math.floor(twoCardBudget * 0.58)))
+      : singleInnerWidth;
+    const outerCardWidth = showOuter
+      ? Math.max(160, Math.min(248, Math.floor(twoCardBudget * 0.42)))
+      : Math.round(innerCardWidth * 0.78);
+    const innerGap = 20;
     const outerGap = 16;
-    const showOuter = minSideSpace >= innerCardWidth + outerCardWidth + innerGap + outerGap + 52;
+
+    const previewHeight = isHeader
+      ? Math.round(Math.min(185, Math.max(125, innerCardWidth * 0.56)))
+      : Math.round(Math.min(250, Math.max(165, innerCardWidth * 0.76)));
+    const previewScale = Number(Math.min(0.72, Math.max(0.56, innerCardWidth / 440)).toFixed(2));
 
     const pageCenterX = (pageLeft + pageRight) / 2;
-    const rawCenterY = blockTop + Math.min(blockHeight, 240) / 2;
-    const cardHeightEst = isHeader ? 132 : 164;
+    const rawCenterY = blockTop + Math.min(blockHeight, 260) / 2;
+    const cardHeightEst = previewHeight + 44;
     const carouselCenterY = Math.max(
       cardHeightEst / 2 + 24,
       Math.min(overlayHeight - cardHeightEst / 2 - 24, rawCenterY)
@@ -394,6 +411,12 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
     const arrowOffset = showOuter
       ? outerOffset + outerCardWidth / 2 + 28
       : innerOffset + innerCardWidth / 2 + 28;
+
+    const holeLeft = Math.max(0, frameLeft);
+    const holeTop = Math.max(0, frameTop);
+    const holeRight = Math.min(overlayWidth, frameLeft + frameWidth);
+    const holeBottom = Math.min(overlayHeight, frameTop + frameHeight);
+    const cutoutClipPath = `polygon(evenodd, 0px 0px, 100% 0px, 100% 100%, 0px 100%, 0px 0px, ${holeLeft}px ${holeTop}px, ${holeLeft}px ${holeBottom}px, ${holeRight}px ${holeBottom}px, ${holeRight}px ${holeTop}px, ${holeLeft}px ${holeTop}px)`;
 
     return {
       frameTop,
@@ -410,9 +433,11 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
       innerOffset,
       outerOffset,
       arrowOffset,
-      previewHeight: isHeader ? 96 : 122,
+      previewHeight,
+      previewScale,
+      cutoutClipPath,
     };
-  }, [boxes, isHeader]);
+  }, [boxes, isHeader, snippets.length]);
 
   const cardSurface = isDarkUI
     ? 'bg-[#141414]/95 border-white/15 text-gray-100 shadow-[0_16px_40px_rgba(0,0,0,0.55)]'
@@ -445,11 +470,12 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
             aria-hidden="true"
             onClick={onClose}
             className={`absolute inset-0 pointer-events-auto transition-opacity duration-200 ${
-              isDarkUI ? 'bg-black/30' : 'bg-slate-900/15'
+              isDarkUI ? 'bg-black/50' : 'bg-slate-900/25'
             }`}
             style={{
-              // Keep the center document page crisp and bright by masking/keeping cards above
-              backdropFilter: 'blur(1px)',
+              // Cut out the active document section rect so the selected section renders 100% sharp with zero blur/dimming
+              clipPath: layout.cutoutClipPath,
+              backdropFilter: 'blur(2px)',
             }}
           />
 
@@ -580,7 +606,7 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
                 const targetScale = isCenter
                   ? 1.04
                   : isOuter
-                  ? 0.78
+                  ? Number((layout.outerCardWidth / layout.innerCardWidth).toFixed(3))
                   : 1;
 
                 const targetOpacity = isCenter || isHiddenEdge
@@ -643,7 +669,7 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
                     <div className="relative rounded-xl overflow-hidden border border-black/8 dark:border-white/10">
                       <CanvasContext.Provider value={previewContext}>
                         <SnippetPreviewFrame
-                          scale={0.54}
+                          scale={layout.previewScale}
                           design={design}
                           height={layout.previewHeight}
                           align={isHeader ? 'center' : 'top'}

@@ -50,12 +50,12 @@ export default function MoriAssistantIcon({
 }
 
 /**
- * Distinct top-header dashboard AI sidebar trigger icon — sleek rounded
- * right-docked AI sidebar emblem with an active AI star node.
+ * Distinct top-header dashboard AI sidebar trigger icon — faceted Mori AI spark
+ * paired with a filled right-docked sidebar rail indicator.
  */
 export function MoriSidebarTriggerIcon({
   className = '',
-  size = 17,
+  size = 18,
 }: MoriAssistantIconProps) {
   return (
     <svg
@@ -67,25 +67,29 @@ export function MoriSidebarTriggerIcon({
       className={className}
       aria-hidden="true"
     >
-      <rect
-        x="3"
-        y="4"
-        width="18"
-        height="16"
-        rx="4"
-        stroke="currentColor"
-        strokeWidth="1.7"
-      />
+      {/* Prominent 4-point Mori AI star */}
       <path
-        d="M14.5 4V20"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        opacity="0.75"
-      />
-      <path
-        d="M8.8 8.8L9.75 11.25L12.2 12.2L9.75 13.15L8.8 15.6L7.85 13.15L5.4 12.2L7.85 11.25L8.8 8.8Z"
+        d="M9.2 4.2L10.85 8.65L15.3 10.3L10.85 11.95L9.2 16.4L7.55 11.95L3.1 10.3L7.55 8.65L9.2 4.2Z"
         fill="currentColor"
       />
+      {/* Secondary orbit spark */}
+      <path
+        d="M5.2 16.2L5.8 17.7L7.3 18.3L5.8 18.9L5.2 20.4L4.6 18.9L3.1 18.3L4.6 17.7L5.2 16.2Z"
+        fill="currentColor"
+        opacity="0.85"
+      />
+      {/* Filled docked right-sidebar panel rail */}
+      <rect
+        x="16.2"
+        y="4.5"
+        width="4.8"
+        height="15"
+        rx="2.1"
+        fill="currentColor"
+        fillOpacity="0.92"
+      />
+      {/* Subtle panel activity lines inside the rail */}
+      <circle cx="18.6" cy="8" r="0.9" fill="currentColor" className="opacity-30" />
     </svg>
   );
 }

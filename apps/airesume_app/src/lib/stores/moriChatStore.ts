@@ -60,11 +60,22 @@ export interface MoriChatHistoryItem {
   cvId?: string;
 }
 
+export interface MoriChatQuota {
+  used: number;
+  limit: number;
+  remaining: number;
+  limitExhausted: boolean;
+  isUnlimited: boolean;
+  planKey: string;
+}
+
 export interface MoriChatSession {
   messages: MoriChatMessage[];
   chatId: string | null;
   chatHistory: MoriChatHistoryItem[];
   limitExhausted: boolean;
+  quota: MoriChatQuota | null;
+  userId: string | null;
   /**
    * A prompt produced by a canvas affordance (suggestion chip, ask bar) while no
    * chat was mounted yet.
@@ -96,6 +107,8 @@ function initialState(): MoriChatSession {
     chatId: null,
     chatHistory: [],
     limitExhausted: false,
+    quota: null,
+    userId: null,
     pendingPrompt: null,
   };
 }
@@ -157,6 +170,24 @@ export const moriChatStore = {
 
   setLimitExhausted(limitExhausted: boolean) {
     this.set('limitExhausted', limitExhausted);
+  },
+
+  setQuota(quota: MoriChatQuota | null) {
+    this.set('quota', quota);
+    if (quota && typeof quota.limitExhausted === 'boolean') {
+      this.set('limitExhausted', quota.limitExhausted);
+    }
+  },
+
+  syncUser(userId: string | null) {
+    if (state.userId && userId && state.userId !== userId) {
+      state = { ...initialState(), userId };
+      emit();
+      return;
+    }
+    if (userId && state.userId !== userId) {
+      this.set('userId', userId);
+    }
   },
 
   /** Hand a prompt to whichever chat surface mounts next. */

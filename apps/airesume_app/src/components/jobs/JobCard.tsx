@@ -360,9 +360,9 @@ export function JobCard({
       )}
 
       <div className="flex flex-col h-full gap-3.5">
-        {/* Top Header: Company + Match Quality Pill */}
+        {/* Top Header: Company + Sponsorship Badge + Match Quality Pill */}
         <div className="flex items-center justify-between gap-2 pr-6">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <CompanyLogo
               company={companyName}
               size={24}
@@ -380,12 +380,60 @@ export function JobCard({
             </span>
           </div>
 
-          {score > 0 && (
-            <div className={metricTone(matchTier.tone)}>
-              <span className={`w-1.5 h-1.5 rounded-full ${matchTier.dotClass}`} />
-              <span>{score}% · {matchTier.label}</span>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+            {job.sponsorshipInfo && (
+              <div className="relative group/sponsor">
+                <span
+                  tabIndex={0}
+                  onClick={(e) => e.stopPropagation()}
+                  className={
+                    job.sponsorshipInfo.sponsors
+                      ? `${CHIP_INLINE} bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-500/35 font-semibold cursor-help`
+                      : `${CHIP_INLINE} bg-slate-500/10 text-slate-600 dark:bg-white/5 dark:text-slate-400 border-slate-400/25 font-medium cursor-help`
+                  }
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      job.sponsorshipInfo.sponsors ? 'bg-emerald-500' : 'bg-slate-400'
+                    }`}
+                  />
+                  <span>{job.sponsorshipInfo.sponsors ? 'Sponsors' : 'No Sponsor'}</span>
+                </span>
+
+                {/* Detail Tooltip on Hover / Focus */}
+                <div
+                  role="tooltip"
+                  className="pointer-events-none invisible opacity-0 group-hover/sponsor:visible group-hover/sponsor:opacity-100 group-focus-within/sponsor:visible group-focus-within/sponsor:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-1.5 z-40 w-64 rounded-xl border border-gray-200 dark:border-white/15 bg-white dark:bg-[#141a12] p-3 shadow-xl text-left"
+                >
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        job.sponsorshipInfo.sponsors ? 'bg-emerald-500' : 'bg-slate-400'
+                      }`}
+                    />
+                    <span className="text-[11px] font-bold text-gray-900 dark:text-white">
+                      {job.sponsorshipInfo.tooltipTitle}
+                    </span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-gray-600 dark:text-gray-300">
+                    {job.sponsorshipInfo.tooltipDetail}
+                  </p>
+                  {job.sponsorshipInfo.source && (
+                    <p className="mt-1.5 text-[10px] font-medium text-gray-400 dark:text-gray-500">
+                      Source: {job.sponsorshipInfo.source}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {score > 0 && (
+              <div className={metricTone(matchTier.tone)}>
+                <span className={`w-1.5 h-1.5 rounded-full ${matchTier.dotClass}`} />
+                <span>{score}% · {matchTier.label}</span>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Job Title & Location */}

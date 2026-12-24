@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/utils/auth-helpers-api';
 import { getConnection } from '@/lib/database';
 import { sanitizeJobApplicationSource } from '@/lib/jobs/jobApplicationSource';
-import { detectAtsFromUrl, resolveApplyUrl } from '@/lib/jobs/autoApplySupport';
+import {
+  detectAtsFromUrl,
+  normalizeJobCompany,
+  normalizeJobLocation,
+  normalizeJobTitle,
+  resolveApplyUrl,
+} from '@/lib/jobs/autoApplySupport';
 import { AutoApplyQuotaService } from '@/lib/services/autoApplyQuotaService';
 import type { ATSType } from '@/types/automation-schema';
 import { log } from '@/lib/structured-logger';
@@ -44,11 +50,11 @@ async function enqueueAutoApply(request: NextRequest) {
     const body = await request.json();
     const {
       jobId,
-      title,
-      company,
+      title: rawTitle,
+      company: rawCompany,
       jobUrl,
-      description,
-      location,
+      description: rawDescription,
+      location: rawLocation,
       salary,
       atsType,
       source,
@@ -56,12 +62,10 @@ async function enqueueAutoApply(request: NextRequest) {
       mode: requestedMode,
     } = body;
 
-    if (!title || !company) {
-      return NextResponse.json(
-        { error: 'Job title and company are required' },
-        { status: 400 }
-      );
-    }
+    let title = normalizeJobTitle(rawTitle);
+    let company = normalizeJobCompany(rawCompany);
+    let location = normalizeJobLocation(rawLocation);
+    const description = typeof rawDescription === 'string' ? rawDescription : '';
 
     /*
       Routing is derived from the apply URL, not from the discovery source.
@@ -97,6 +101,17 @@ async function enqueueAutoApply(request: NextRequest) {
       ...
     */
     const listing = await findListingForApply(jobId);
+    if (!title) title = normalizeJobTitle(listing?.title);
+    if (!company) company = normalizeJobCompany(listing?.company);
+    if (!location) location = normalizeJobLocation(listing?.location);
+
+    if (!title || !company) {
+      return NextResponse.json(
+        { error: 'Job title and company are required' },
+        { status: 400 }
+      );
+    }
+
     const resolvedJobUrl = resolveApplyUrl(listing) || (typeof jobUrl === 'string' ? jobUrl.trim() : '');
     const listingSourcePrimary =
       listing?.source && typeof listing.source === 'object'
@@ -535,7 +550,14 @@ async function enqueueAutoApply(request: NextRequest) {
  */
 async function findListingForApply(
   jobId: unknown
-): Promise<{ applyUrl?: unknown; source?: unknown; atsType?: unknown } | null> {
+): Promise<{
+  title?: unknown;
+  company?: unknown;
+  location?: unknown;
+  applyUrl?: unknown;
+  source?: unknown;
+  atsType?: unknown;
+} | null> {
   if (typeof jobId !== 'string' || jobId.trim() === '') return null;
 
   try {
@@ -543,8 +565,19 @@ async function findListingForApply(
     if (!mongoose.default.Types.ObjectId.isValid(jobId)) return null;
 
     const Job = (await import('@/models/Job')).default;
-    const listing = await Job.findById(jobId).select('applyUrl source.applicationUrl source.primary atsType').lean();
-    return (listing as { applyUrl?: unknown; source?: unknown; atsType?: unknown }) ?? null;
+    const listing = await Job.findById(jobId)
+      .select('title company location applyUrl source.applicationUrl source.primary atsType')
+      .lean();
+    return (
+      (listing as {
+        title?: unknown;
+        company?: unknown;
+        location?: unknown;
+        applyUrl?: unknown;
+        source?: unknown;
+        atsType?: unknown;
+      }) ?? null
+    );
   } catch {
     return null;
   }

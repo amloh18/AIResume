@@ -184,21 +184,22 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
               <RecentAppliedJobsHeader />
               <GlobalSearchBar mode="mobile" />
               <NotificationCenter />
-              <button
-                type="button"
-                onClick={toggleMoriCopilot}
-                aria-label="Mori AI Assistant"
-                aria-expanded={isMoriOpen}
-                aria-controls="mori-copilot-sidebar"
-                title="Mori AI Assistant"
-                className={`relative w-8 h-8 rounded-lg border flex items-center justify-center transition-all group active:scale-95 ${
-                  isMoriOpen
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:bg-[#36D39B]/20 dark:border-[#36D39B]/50 dark:text-[#36D39B]'
-                    : 'bg-white dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10 hover:text-emerald-600 dark:hover:text-[#36D39B]'
-                }`}
-              >
-                <MoriSidebarTriggerIcon size={17} />
-              </button>
+              {!isMoriOpen && (
+                <button
+                  type="button"
+                  onClick={toggleMoriCopilot}
+                  aria-label="Mori AI Assistant"
+                  aria-expanded={isMoriOpen}
+                  aria-controls="mori-copilot-sidebar"
+                  title="Mori AI Assistant"
+                  className="relative w-8 h-8 rounded-lg border flex items-center justify-center transition-all group cursor-pointer active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 bg-gradient-to-br from-[#013f2e] via-[#025c43] to-[#047857] border-[#026b4e] text-white shadow-[0_2px_10px_rgba(1,63,46,0.28)] hover:brightness-110 hover:shadow-[0_4px_14px_rgba(1,63,46,0.36)] dark:from-[#36D39B] dark:via-[#2ec58f] dark:to-[#84cc16] dark:border-emerald-300/60 dark:text-slate-950 dark:shadow-[0_2px_12px_rgba(54,211,155,0.32)] dark:hover:shadow-[0_4px_16px_rgba(54,211,155,0.45)]"
+                >
+                  <MoriSidebarTriggerIcon
+                    size={18}
+                    className="transition-transform duration-200 group-hover:scale-105"
+                  />
+                </button>
+              )}
             </div>
           </header>
 
