@@ -965,28 +965,30 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
               <button
                 type="button"
                 onClick={() => handleViewModeChange('list')}
-                className={`h-full px-3.5 rounded-[8px] text-xs font-semibold transition-all duration-150 ease-out flex items-center gap-1.5 ${
+                className={`h-full px-2.5 sm:px-3.5 rounded-[8px] text-xs font-semibold transition-all duration-150 ease-out flex items-center gap-1.5 ${
                   viewMode === 'list'
                     ? 'bg-white dark:bg-[#1a230f] text-gray-900 dark:text-white shadow-xs font-bold'
                     : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white font-medium'
                 }`}
                 title="Table view"
+                aria-label="List view"
               >
                 <List className="w-3.5 h-3.5" />
-                <span>List</span>
+                <span className="hidden sm:inline">List</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleViewModeChange('kanban')}
-                className={`h-full px-3.5 rounded-[8px] text-xs font-semibold transition-all duration-150 ease-out flex items-center gap-1.5 ${
+                className={`h-full px-2.5 sm:px-3.5 rounded-[8px] text-xs font-semibold transition-all duration-150 ease-out flex items-center gap-1.5 ${
                   viewMode === 'kanban'
                     ? 'bg-white dark:bg-[#1a230f] text-gray-900 dark:text-white shadow-xs font-bold'
                     : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white font-medium'
                 }`}
                 title="Kanban view"
+                aria-label="Kanban view"
               >
                 <Columns3 className="w-3.5 h-3.5" />
-                <span>Kanban</span>
+                <span className="hidden sm:inline">Kanban</span>
               </button>
             </div>
 
@@ -994,9 +996,12 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
               variant="primary"
               size="md"
               onClick={handleAddJob}
+              title="Add Job"
+              aria-label="Add Job"
+              className="px-2.5 sm:px-4"
               leftIcon={<Plus className="w-4 h-4 stroke-[2.5]" />}
             >
-              Add Job
+              <span className="hidden sm:inline">Add Job</span>
             </Button>
           </div>
         </div>

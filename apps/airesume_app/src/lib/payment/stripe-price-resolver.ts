@@ -94,20 +94,24 @@ export async function resolveOrCreateStripePriceId(
     }
   }
 
-  // 2. Check existing active price by canonical lookup_key
+  // 2. Check existing active price by canonical lookup_key (preferring the target currency from Stripe Products)
   try {
     const listed = await stripe.prices.list({
       lookup_keys: [lookupKey],
       active: true,
       limit: 5,
     });
-    const matched = listed.data.find(
+    const currencyMatches = listed.data.filter(
       (p) =>
         p.active &&
         p.currency.toLowerCase() === priceEntry.currency.toLowerCase() &&
-        p.unit_amount === priceEntry.amount &&
-        p.recurring?.interval === expectedRecurringInterval
+        p.recurring?.interval === expectedRecurringInterval &&
+        typeof p.unit_amount === 'number' &&
+        p.unit_amount > 0
     );
+    const matched =
+      currencyMatches.find((p) => p.unit_amount === priceEntry.amount) ||
+      currencyMatches[0];
     if (matched) {
       resolvedPriceCache.set(cacheKey, {
         priceId: matched.id,

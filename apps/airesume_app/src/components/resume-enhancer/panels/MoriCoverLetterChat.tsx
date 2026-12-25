@@ -597,23 +597,34 @@ Please rewrite the cover letter body to fulfill the request. Return the rewritte
         {chatSession.limitExhausted ? (
           <MoriChatLimitPanel triggerContext="cover-letter-chat-limit" />
         ) : (
-        <div className={`pointer-events-auto relative group shadow-xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-[#141810] border border-slate-200 dark:border-white/10 transition-all ${currentSelection ? 'rounded-b-xl rounded-t-none border-t-0' : 'rounded-2xl'}`}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!input.trim() || isLoading) return;
+            handleSend();
+          }}
+          className={`pointer-events-auto relative group shadow-xl shadow-slate-200/50 dark:shadow-none bg-white dark:bg-[#141810] border border-slate-200 dark:border-white/10 transition-all ${currentSelection ? 'rounded-b-xl rounded-t-none border-t-0' : 'rounded-2xl'}`}
+        >
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+              if (isEnter && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent?.isComposing) {
                 e.preventDefault();
+                e.stopPropagation();
+                if (!input.trim() || isLoading) return;
                 handleSend();
               }
             }}
+            enterKeyHint="send"
             placeholder={currentSelection ? "Instruct Mori to update selection..." : "Ask Mori to polish your cover letter..."}
             rows={1}
             className="w-full bg-transparent px-4 py-3.5 pr-12 text-sm focus:outline-none resize-none dark:text-white dark:placeholder-slate-500"
             style={{ minHeight: '48px', maxHeight: '120px' }}
           />
           <button
-            onClick={() => handleSend()}
+            type="submit"
             disabled={!input.trim() || isLoading}
             className={`absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-xl transition-all ${
               input.trim() && !isLoading 
@@ -623,7 +634,7 @@ Please rewrite the cover letter body to fulfill the request. Return the rewritte
           >
             <Send className="w-4 h-4" />
           </button>
-        </div>
+        </form>
         )}
       </div>
     </div>

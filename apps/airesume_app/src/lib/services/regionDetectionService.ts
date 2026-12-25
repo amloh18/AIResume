@@ -102,6 +102,83 @@ const COUNTRY_PAYMENT_PARTNERS: Record<string, 'polar'> = {
 const regionCache = new Map<string, { region: RegionInfo; timestamp: number }>();
 const CACHE_TTL = 60 * 60 * 1000; // 1 hour
 
+const PRIVATE_IP_RE =
+  /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.|::1$|fc|fd|fe80)/i;
+
+/** Extract a clean single public client IP from comma-separated or IPv4:port proxy headers. */
+export function cleanClientIp(rawIp?: string | null): string | undefined {
+  if (!rawIp) return undefined;
+  const parts = rawIp
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  for (const part of parts) {
+    let candidate = part.replace(/^::ffff:/i, '');
+    if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(candidate)) {
+      candidate = candidate.split(':')[0];
+    }
+    if (!PRIVATE_IP_RE.test(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+/** Extract Cloudflare/proxy country header and clean client IP from request headers. */
+export function extractRequestRegionHeaders(headers: Headers): {
+  countryCode?: string;
+  clientIp?: string;
+} {
+  const rawCountry =
+    headers.get('cf-ipcountry') ||
+    headers.get('x-vercel-ip-country') ||
+    headers.get('cloudfront-viewer-country') ||
+    headers.get('x-country-code');
+  const trimmedCountry = rawCountry?.trim().toUpperCase();
+  const countryCode =
+    trimmedCountry && /^[A-Z]{2}$/.test(trimmedCountry) && trimmedCountry !== 'XX' && trimmedCountry !== 'T1'
+      ? trimmedCountry
+      : undefined;
+
+  const clientIp = cleanClientIp(
+    headers.get('cf-connecting-ip') ||
+      headers.get('x-forwarded-for') ||
+      headers.get('x-real-ip')
+  );
+
+  return { countryCode, clientIp };
+}
+
+/** Build a complete RegionInfo record from an explicit ISO-3166 alpha-2 country code. */
+export function buildRegionInfoForCountryCode(countryCode: string): RegionInfo {
+  const code = countryCode.trim().toUpperCase();
+  return {
+    countryCode: code,
+    countryName: getCountryName(code),
+    currency: getCurrencyForCountry(code),
+    currencySymbol: getCurrencySymbolForCountry(code),
+    paymentPartner: getPaymentPartnerForCountry(code),
+  };
+}
+
+/** Detect region strictly from IP, returning null when IP is missing/private or geolocation fails. */
+export async function detectUserRegionFromIpOrNull(ip?: string): Promise<RegionInfo | null> {
+  const cleanedIp = cleanClientIp(ip);
+  if (!cleanedIp) return null;
+
+  const cached = regionCache.get(cleanedIp);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+    return cached.region;
+  }
+
+  const detected = await detectRegionFromIP(cleanedIp, false);
+  if (detected?.countryCode) {
+    regionCache.set(cleanedIp, { region: detected, timestamp: Date.now() });
+    return detected;
+  }
+  return null;
+}
+
 /**
  * Detect user region from IP address
  * Uses IP geolocation services with robust fallback chain
@@ -280,9 +357,11 @@ function getCountryName(countryCode: string): string {
 /**
  * Detect region from IP address using multiple geolocation services
  */
-async function detectRegionFromIP(ip: string): Promise<RegionInfo> {
-  // Remove port if present
-  const cleanIP = ip.split(':')[0];
+async function detectRegionFromIP(ip: string, allowDefaultFallback = true): Promise<RegionInfo | null> {
+  const cleanIP = cleanClientIp(ip);
+  if (!cleanIP) {
+    return allowDefaultFallback ? buildRegionInfoForCountryCode('US') : null;
+  }
 
   // List of IP geolocation services with improved reliability
   const services = [
@@ -351,15 +430,12 @@ async function detectRegionFromIP(ip: string): Promise<RegionInfo> {
     }
   }
 
-  // If all services fail, use default (GB/GBP/Stripe - matches our defaultCountryPricing)
-  // This ensures we always have a valid region that matches our default pricing
-  return {
-    countryCode: 'GB',
-    countryName: 'United Kingdom',
-    currency: 'GBP',
-    currencySymbol: '£',
-    paymentPartner: 'razorpay'
-  };
+  if (!allowDefaultFallback) {
+    return null;
+  }
+
+  // Fallback to USD/US when geolocation fails rather than silently charging GBP
+  return buildRegionInfoForCountryCode('US');
 }
 
 /**

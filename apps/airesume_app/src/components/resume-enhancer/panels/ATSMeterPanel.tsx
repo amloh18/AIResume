@@ -3,8 +3,9 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useResumeEnhancer } from '@/contexts/ResumeEnhancerContext';
 import {
-  Sparkles, Loader2, RefreshCw, AlertTriangle, CheckCircle2, Award, Zap, FileText, ShieldAlert, ChevronDown, ChevronUp, Check, X, HelpCircle, Briefcase, Palette, LayoutTemplate, FileJson, ArrowRight, Crosshair
+  Loader2, RefreshCw, AlertTriangle, CheckCircle2, Award, Zap, FileText, ShieldAlert, ChevronDown, ChevronUp, Check, X, HelpCircle, Briefcase, Palette, LayoutTemplate, FileJson, ArrowRight, Crosshair
 } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import { toast } from '@/lib/hot-toast';
 import { toUserFacingAiError } from '@/lib/utils/ai-user-error';
 import guestCVService from '@/lib/services/guestCVService';
@@ -81,7 +82,7 @@ const PanelWorkflowDemo: React.FC<{ panelType: string }> = ({ panelType }) => {
       case 'role':
         return { name: 'Target Position', icon: <Briefcase className="w-3.5 h-3.5" />, desc: 'Configure target position and levels to align ATS keywords.' };
       case 'mori':
-        return { name: 'Mori AI Assistant', icon: <Sparkles className="w-3.5 h-3.5" />, desc: 'Co-pilot chat to refine statements, add sections, and fix grammar.' };
+        return { name: 'Mori AI Assistant', icon: <MoriAssistantIcon className="w-3.5 h-3.5" />, desc: 'Co-pilot chat to refine statements, add sections, and fix grammar.' };
       case 'design':
         return { name: 'Global Design', icon: <Palette className="w-3.5 h-3.5" />, desc: 'Modify global document styling, line spacing, margins, and accents.' };
       case 'layout':
@@ -964,169 +965,172 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
       </div>
 
       <div className="flex-1 p-4 space-y-4">
-        {/* ── Inline Target Role Profiler (for non-journey CVs) ── */}
-        {state.cvType !== 'journey' && (
-          <div className="bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/[0.05] rounded-2xl p-4 shadow-sm space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-150 dark:border-white/5 pb-2">
-              <div className="flex items-center gap-2">
-                <Briefcase className="h-4 w-4 text-[color:var(--accent-primary)]" />
-                <h4 className="text-xs font-black uppercase tracking-wider text-gray-700 dark:text-gray-200">Target Position</h4>
+        {/* ── Target Position section content (merged into ATS Coverage Score) ── */}
+        {(() => {
+          const targetPositionContent = state.cvType !== 'journey' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <Briefcase className="h-3.5 w-3.5 text-gray-700 dark:text-gray-200" />
+                  <span className="text-[10.5px] font-black uppercase tracking-wider text-gray-800 dark:text-gray-200">
+                    Target Position
+                  </span>
+                </div>
+                {!isEditingRole && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingRole(true)}
+                    className="text-[10px] font-black uppercase tracking-wider text-teal-700 dark:text-teal-300 hover:underline"
+                  >
+                    Change
+                  </button>
+                )}
               </div>
-              {!isEditingRole && (
-                <button
-                  onClick={() => setIsEditingRole(true)}
-                  className="text-[10px] font-black uppercase tracking-wider text-teal-600 dark:text-teal-400 hover:underline"
-                >
-                  Change
-                </button>
+
+              {isEditingRole ? (
+                <div className="space-y-3">
+                  {(!state.targetRole || !state.seniorityLevel) && (
+                    <p className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold leading-normal">
+                      Configure your target position below to begin resume analysis.
+                    </p>
+                  )}
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={targetRoleInput}
+                      onChange={(e) => setTargetRoleInput(e.target.value)}
+                      onFocus={() => setShowSuggestions(true)}
+                      placeholder="e.g., Data Analyst, Software Engineer..."
+                      className="w-full px-3 py-2 bg-white/85 dark:bg-black/30 border border-black/10 dark:border-white/15 rounded-xl text-xs text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-teal-500 transition-all"
+                    />
+                    {showSuggestions && suggestions.length > 0 && (
+                      <div className="absolute z-30 w-full mt-1 bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/10 rounded-xl shadow-xl max-h-40 overflow-y-auto">
+                        {suggestions.map((role, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => {
+                              setTargetRoleInput(role);
+                              setShowSuggestions(false);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs text-gray-800 dark:text-gray-200 hover:bg-teal-500/10 transition-colors"
+                          >
+                            {role}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {SENIORITY_LEVELS.map((level) => (
+                      <button
+                        key={level.level}
+                        type="button"
+                        onClick={() => setSeniorityLevelInput(level.level)}
+                        className={`py-1.5 px-1 rounded-xl text-[10px] font-bold text-center border transition-all ${
+                          seniorityLevelInput === level.level
+                            ? 'bg-teal-500/15 border-teal-500 text-teal-800 dark:text-teal-300 font-extrabold'
+                            : 'bg-white/70 dark:bg-white/5 border-black/10 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-white dark:hover:bg-white/10'
+                        }`}
+                      >
+                        {level.level}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveRoleContext}
+                    disabled={!targetRoleInput || !seniorityLevelInput}
+                    className="w-full py-2 bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all disabled:opacity-40"
+                  >
+                    Save Profile Context
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between text-xs">
+                  <div className="min-w-0">
+                    <div className="font-extrabold text-gray-950 dark:text-white truncate">{state.targetRole}</div>
+                    <div className="text-[10px] text-gray-700/80 dark:text-gray-300/80 font-medium capitalize mt-0.5">{state.seniorityLevel} Level</div>
+                  </div>
+                </div>
               )}
             </div>
+          ) : null;
 
-            {isEditingRole ? (
-              <div className="space-y-4">
-                {(!state.targetRole || !state.seniorityLevel) && (
-                  <p className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold leading-normal">
-                    ⚠️ Configure your target position below to begin resume analysis.
-                  </p>
-                )}
-                {/* Target Role Input */}
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={targetRoleInput}
-                    onChange={(e) => setTargetRoleInput(e.target.value)}
-                    onFocus={() => setShowSuggestions(true)}
-                    placeholder="e.g., Data Analyst, Software Engineer..."
-                    className="w-full px-3 py-2 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-xs text-gray-900 dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-teal-500 transition-all animate-fadeIn"
-                  />
-                  {showSuggestions && suggestions.length > 0 && (
-                    <div className="absolute z-30 w-full mt-1 bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/10 rounded-xl shadow-xl max-h-40 overflow-y-auto">
-                      {suggestions.map((role, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => {
-                            setTargetRoleInput(role);
-                            setShowSuggestions(false);
-                          }}
-                          className="w-full px-3 py-2 text-left text-xs text-gray-800 dark:text-gray-200 hover:bg-teal-500/10 transition-colors"
-                        >
-                          {role}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Seniority Buttons */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  {SENIORITY_LEVELS.map((level) => (
-                    <button
-                      key={level.level}
-                      onClick={() => setSeniorityLevelInput(level.level)}
-                      className={`py-2 px-1 rounded-xl text-[10px] font-bold text-center border transition-all ${
-                        seniorityLevelInput === level.level
-                          ? 'bg-teal-500/10 border-teal-500 text-teal-600 dark:text-teal-400 font-extrabold'
-                          : 'bg-gray-50 dark:bg-white/5 border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10'
-                      }`}
-                    >
-                      {level.level}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Save Button */}
-                <button
-                  onClick={handleSaveRoleContext}
-                  disabled={!targetRoleInput || !seniorityLevelInput}
-                  className="w-full py-2 bg-teal-500 hover:bg-teal-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all disabled:opacity-40"
-                >
-                  Save Profile Context
-                </button>
-              </div>
+          if (!report) {
+            return isAnalyzing ? (
+              <AnalysisSkeleton />
             ) : (
-              <div className="flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-extrabold text-gray-900 dark:text-white">{state.targetRole}</div>
-                  <div className="text-[10px] text-gray-500 dark:text-gray-400 font-medium capitalize mt-0.5">{state.seniorityLevel} Level</div>
+              <div className="rounded-2xl border border-orange-200/80 dark:border-white/10 bg-white dark:bg-[#141810] p-5 shadow-sm space-y-4">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-[15px] font-black tracking-tight text-gray-950 dark:text-white">
+                    ATS Coverage Score
+                  </h4>
                 </div>
-                <button
-                  onClick={runAnalysis}
-                  disabled={isAnalyzing}
-                  className="p-1.5 rounded-full text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-200/50 dark:hover:bg-white/10 transition-all disabled:opacity-40 hover:scale-110 active:scale-95 duration-150 cursor-pointer shrink-0"
-                  title="Refresh analysis"
-                  aria-label="Refresh analysis"
-                >
-                  {isAnalyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ── Main Content Area ── */}
-        {!report ? (
-          isAnalyzing ? (
-            <AnalysisSkeleton />
-          ) : (
-            <div className="flex flex-col items-center justify-center py-12 text-center border-2 border-dashed border-gray-250 dark:border-white/10 rounded-2xl p-6 bg-white dark:bg-black/5">
-              <ShieldAlert className="w-12 h-12 text-amber-500 mb-4 animate-pulse" />
-              <h4 className="text-base font-black text-gray-900 dark:text-white mb-2">No Analysis Report Available</h4>
-              <p className="text-xs text-gray-500 dark:text-gray-400 max-w-xs mb-6 leading-relaxed">
-                Run an AI analysis scan to see your overall score, keywords matches, strengths, and optimized suggestions.
-              </p>
-              <button
-                onClick={runAnalysis}
-                disabled={isAnalyzing}
-                className="w-full py-2.5 px-4 bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {isAnalyzing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Analyzing CV...
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-4 h-4" /> Run V3 Analysis Scan
-                  </>
+                {targetPositionContent && (
+                  <div className="pt-2.5 border-t border-gray-100 dark:border-white/10">
+                    {targetPositionContent}
+                  </div>
                 )}
-              </button>
-            </div>
-          )
-        ) : (
-          <div className="space-y-4 animate-fadeIn">
-            
-            {/* ── 1. COVERAGE-INSPIRED ATS RADIAL GAUGE + TELEMETRY STRIP ── */}
-            {(() => {
-              const score = report.overall_score || 0;
-              const topGapsSummary = gapsList.slice(0, 3).map((g: any) => `${g.title}: ${g.detail}`).join('; ');
-              const targetTitle = state.jobData?.jobTitle || state.jobData?.title || state.targetRole || 'target role';
-              return (
-                <ATSRadialGauge
-                  score={score}
-                  verdict={report.verdict || 'ATS Match & Score'}
-                  verdictSub={report.verdict_sub || `Overall assessment against ${targetTitle}`}
-                  gapsCount={gapsList.length || gapKeywordsCount}
-                  matchedCount={matchedKeywordsCount}
-                  partialCount={partialKeywordsCount}
-                  trackLabel={recommendedTrack?.label}
-                  cvType={state.cvType}
-                  isAnalyzing={isAnalyzing}
-                  onRefresh={runAnalysis}
-                  onAskMori={() => {
-                    const prompt = `Review my CV overall score of ${score}/100 for the ${targetTitle} role. Diagnose the main weaknesses and comprehensively optimize my CV to score above 90. Address these key diagnostic findings: ${topGapsSummary || report.verdict || 'Strengthen keyword matches, outcome metrics, and impact verbs.'}`;
-                    handleAskMori(prompt);
-                  }}
-                  categoryScores={categoryScores}
-                  onHoverMetric={(cat, sev, clientY) => {
-                    pointerItemPinnedRef.current = true;
-                    emitSectionHighlight(cat, sev, 'experience', clientY);
-                  }}
-                  onLeaveMetric={() => {
-                    pointerItemPinnedRef.current = false;
-                    dispatchAnalysisHighlight(null);
-                  }}
-                />
-              );
-            })()}
+                <div className="flex flex-col items-center justify-center pt-2 text-center">
+                  <ShieldAlert className="w-10 h-10 text-amber-500 mb-3 animate-pulse" />
+                  <h5 className="text-sm font-black text-gray-900 dark:text-white mb-1.5">No Analysis Report Available</h5>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 max-w-xs mb-5 leading-relaxed">
+                    Run an AI analysis scan to see your overall score, keyword matches, strengths, and suggestions.
+                  </p>
+                  <button
+                    onClick={runAnalysis}
+                    disabled={isAnalyzing}
+                    className="w-full py-2.5 px-4 bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    {isAnalyzing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" /> Analyzing CV...
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="w-4 h-4" /> Run V3 Analysis Scan
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div className="space-y-4 animate-fadeIn">
+              {/* ── 1. COVERAGE-INSPIRED ATS RADIAL GAUGE + TARGET POSITION + TELEMETRY STRIP ── */}
+              {(() => {
+                const score = report.overall_score || 0;
+                const targetTitle = state.jobData?.jobTitle || state.jobData?.title || state.targetRole || 'target role';
+                return (
+                  <ATSRadialGauge
+                    score={score}
+                    verdict={report.verdict || 'ATS Match & Score'}
+                    verdictSub={report.verdict_sub || `Overall assessment against ${targetTitle}`}
+                    gapsCount={gapsList.length || gapKeywordsCount}
+                    matchedCount={matchedKeywordsCount}
+                    partialCount={partialKeywordsCount}
+                    trackLabel={recommendedTrack?.label}
+                    cvType={state.cvType}
+                    isAnalyzing={isAnalyzing}
+                    onRefresh={runAnalysis}
+                    targetPositionSlot={targetPositionContent}
+                    categoryScores={categoryScores}
+                    onHoverMetric={(cat, sev, clientY) => {
+                      pointerItemPinnedRef.current = true;
+                      emitSectionHighlight(cat, sev, 'experience', clientY);
+                    }}
+                    onLeaveMetric={() => {
+                      pointerItemPinnedRef.current = false;
+                      dispatchAnalysisHighlight(null);
+                    }}
+                  />
+                );
+              })()}
 
             {/* ── 2. CATEGORY SCORES PANEL ── */}
             {categoryScores.length > 0 && (
@@ -1157,7 +1161,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                       title="Fix category scores with Mori AI"
                       aria-label="Fix category scores with Mori AI"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
+                      <MoriAssistantIcon className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => togglePanel('categories')}
@@ -1279,7 +1283,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                       title="Fix missing keywords with Mori AI"
                       aria-label="Fix missing keywords with Mori AI"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
+                      <MoriAssistantIcon className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => togglePanel('keywords')}
@@ -1341,7 +1345,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                             title={isMissing ? `Click to ask Mori AI to add "${k.label}"` : undefined}
                           >
                             {k.label}
-                            {isMissing && <Sparkles className="w-2.5 h-2.5 inline ml-1 opacity-75" />}
+                            {isMissing && <MoriAssistantIcon className="w-2.5 h-2.5 inline ml-1 opacity-75" />}
                           </span>
                         );
                       })}
@@ -1382,18 +1386,6 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                     <span className={`${CHIP_INLINE} ${ANALYSIS_CHIPS.emerald} font-black uppercase tracking-wider`}>
                       {strengthsList.length} strengths
                     </span>
-                    <button
-                      onClick={() => {
-                        const strengthsSummary = strengthsList.map((s: any) => `${s.title}: ${s.detail}`).slice(0, 4).join('; ');
-                        const prompt = `Amplify and highlight my strongest CV selling points in my professional summary and top experience entries: ${strengthsSummary}. Elevate the wording and ensure these key achievements are prominent and compelling to executive recruiters.`;
-                        handleAskMori(prompt, { path: 'basics.summary', text: 'Professional Summary & Strengths' });
-                      }}
-                      className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors"
-                      title="Amplify strengths with Mori AI"
-                      aria-label="Amplify strengths with Mori AI"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                    </button>
                     <button
                       onClick={() => togglePanel('strengths')}
                       className="p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
@@ -1495,7 +1487,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                       title="Fix all critical gaps with Mori AI"
                       aria-label="Fix all critical gaps with Mori AI"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
+                      <MoriAssistantIcon className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => togglePanel('gaps')}
@@ -1573,7 +1565,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                             title={`Fix "${g.title}" in ${secLabel} with Mori AI`}
                             aria-label={`Fix "${g.title}" with Mori AI`}
                           >
-                            <Sparkles className="w-3.5 h-3.5" />
+                            <MoriAssistantIcon className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       );
@@ -1612,7 +1604,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                       title="Execute priority actions with Mori AI"
                       aria-label="Execute priority actions with Mori AI"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
+                      <MoriAssistantIcon className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => togglePanel('actions')}
@@ -1696,7 +1688,7 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
                               title={`Execute "${a.title}" in ${secLabel} with Mori AI`}
                               aria-label={`Execute "${a.title}" with Mori AI`}
                             >
-                              <Sparkles className="w-3.5 h-3.5" />
+                              <MoriAssistantIcon className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         );
@@ -1726,7 +1718,8 @@ const ATSMeterPanelBody: React.FC<ATSMeterPanelProps> = ({ isUtilityPanelOpen = 
             </p>
 
           </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

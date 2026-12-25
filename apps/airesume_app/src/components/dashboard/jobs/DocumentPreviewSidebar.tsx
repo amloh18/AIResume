@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Pencil, Download, FileText, Mail, Loader2 } from 'lucide-react';
+import { X, Pencil, Download, FileText, Mail, Loader2, RotateCcw } from 'lucide-react';
 import CVPreviewDocument from '@/components/cv-preview/CVPreviewDocument';
 import CoverLetterPreview from '@/components/cv-preview/CoverLetterPreview';
 import { Button } from '@/components/ui';
 import { ITemplate } from '@/types/template';
+import { useCanvasPinchZoom } from '@/hooks/useCanvasPinchZoom';
 
 interface DocumentPreviewSidebarProps {
   isOpen: boolean;
@@ -22,7 +23,12 @@ interface DocumentPreviewSidebarProps {
   onDownload?: () => void;
 }
 
-export default function DocumentPreviewSidebar({
+export default function DocumentPreviewSidebar(props: DocumentPreviewSidebarProps) {
+  if (!props.isOpen) return null;
+  return <DocumentPreviewSidebarContent {...props} />;
+}
+
+function DocumentPreviewSidebarContent({
   isOpen,
   onClose,
   documentType,
@@ -37,11 +43,27 @@ export default function DocumentPreviewSidebar({
   onDownload,
 }: DocumentPreviewSidebarProps) {
   const router = useRouter();
-
-  if (!isOpen) return null;
+  const previewContainerRef = useRef<HTMLDivElement>(null);
+  const [previewZoom, setPreviewZoom] = useState(100);
+  const previewZoomRef = useRef(100);
+  previewZoomRef.current = previewZoom;
 
   const resolvedId = documentId || documentData?._id || documentData?.id;
   const resolvedTitle = documentTitle || documentData?.title || (documentType === 'cv' ? 'CV Preview' : 'Cover Letter Preview');
+
+  useEffect(() => {
+    setPreviewZoom(100);
+  }, [isOpen, resolvedId, documentType]);
+
+  useCanvasPinchZoom({
+    containerRef: previewContainerRef,
+    zoomRef: previewZoomRef,
+    setZoom: setPreviewZoom,
+    scaleFor: (distancePx) => distancePx,
+    speedMultiplier: 1.5,
+    minZoom: 75,
+    maxZoom: 250,
+  });
 
   const handleEditClick = () => {
     if (typeof onEdit === 'function') {
@@ -150,13 +172,34 @@ export default function DocumentPreviewSidebar({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 md:p-8 bg-gray-100 dark:bg-zinc-950/70">
+        <div
+          ref={previewContainerRef}
+          style={{ touchAction: 'pan-x pan-y' }}
+          className="relative flex-1 overflow-auto p-4 md:p-8 bg-gray-100 dark:bg-zinc-950/70"
+        >
+          {previewZoom !== 100 && (
+            <button
+              type="button"
+              onClick={() => setPreviewZoom(100)}
+              aria-label="Reset zoom"
+              title="Reset zoom"
+              className="sticky top-2 float-right z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-900/85 text-white shadow-md backdrop-blur-sm"
+            >
+              <span>{Math.round(previewZoom)}%</span>
+              <RotateCcw className="w-3 h-3" />
+            </button>
+          )}
           <div
             className={`w-full max-w-[794px] mx-auto ${
               documentType === 'cv' && !isContentLoading
                 ? 'bg-transparent'
                 : 'bg-white dark:bg-white rounded-lg shadow-sm overflow-hidden min-h-full'
             }`}
+            style={
+              previewZoom !== 100
+                ? { zoom: previewZoom / 100 }
+                : undefined
+            }
           >
             {isContentLoading ? (
               <div className="flex flex-col items-center justify-center min-h-[400px] p-12 text-gray-400 gap-3">

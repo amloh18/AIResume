@@ -1990,7 +1990,6 @@ const Step3CV = forwardRef<Step3CVRef, Step3CVProps>(
                   theme={typeof window !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : 'light'}
                   moriChatMode={state.moriChatMode}
                   isGuestMode={isGuestMode}
-                  spread={!activeUtilityPanel}
                   onCanvasContentHeightChange={handleCanvasContentHeightChange}
                 />
               )}

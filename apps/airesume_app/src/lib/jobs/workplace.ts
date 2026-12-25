@@ -15,8 +15,13 @@
  * migrated into the canonical field and stripped from the city list.
  */
 
+import { COUNTRIES_LIST } from '@/lib/config/job-constants';
+
 export type WorkplaceType = 'remote' | 'hybrid' | 'onsite';
 export type WorkplacePreference = 'remote' | 'hybrid' | 'onsite' | 'any';
+
+export const SAVED_COUNTRIES_STORAGE_KEY = 'morigrid_selected_countries';
+export const JOB_SEARCH_PROFILE_UPDATED_EVENT = 'jobSearchProfileUpdated';
 
 export const WORKPLACE_TYPES: readonly WorkplaceType[] = ['remote', 'hybrid', 'onsite'] as const;
 
@@ -134,4 +139,43 @@ export function resolveFeedRemoteOnly(options: {
     return options.workplaceFilter.length === 1 && options.workplaceFilter[0] === 'remote';
   }
   return options.profileRemoteOnly ?? false;
+}
+
+const COUNTRY_NAME_BY_LOWER = new Map(
+  COUNTRIES_LIST.map((c) => [c.name.toLowerCase(), c.name])
+);
+
+/**
+ * Partition `locations` into canonical COUNTRIES_LIST names (matching
+ * `CountrySelector`) and any remaining custom city/region strings.
+ */
+export function splitCountriesAndCities(locations: string[] = []): {
+  countries: string[];
+  cities: string[];
+} {
+  const countries: string[] = [];
+  const cities: string[] = [];
+  const seenCountries = new Set<string>();
+  const seenCities = new Set<string>();
+
+  for (const raw of locations) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const canonicalCountry = COUNTRY_NAME_BY_LOWER.get(trimmed.toLowerCase());
+    if (canonicalCountry) {
+      if (!seenCountries.has(canonicalCountry)) {
+        seenCountries.add(canonicalCountry);
+        countries.push(canonicalCountry);
+      }
+    } else {
+      const lower = trimmed.toLowerCase();
+      if (!seenCities.has(lower)) {
+        seenCities.add(lower);
+        cities.push(trimmed);
+      }
+    }
+  }
+
+  return { countries, cities };
 }

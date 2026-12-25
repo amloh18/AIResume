@@ -5,7 +5,11 @@ import { getConnection } from '@/lib/database';
 import { getAdminPricingPlan } from '@/models/admin-models';
 import User from '@/models/User';
 import { getActivePaymentProvider, getActiveProviderName } from '@/lib/payment/paymentProvider';
-import { detectUserRegion } from '@/lib/services/regionDetectionService';
+import {
+  detectUserRegionFromIpOrNull,
+  extractRequestRegionHeaders,
+  buildRegionInfoForCountryCode,
+} from '@/lib/services/regionDetectionService';
 import subscriptionService from '@/lib/services/subscriptionService';
 import { detectRegion } from '@/lib/billing/stripe-price-map';
 import Coupon from '@/models/Coupon';
@@ -124,7 +128,9 @@ export async function POST(request: NextRequest) {
       billingDetails,
       discountCode,
       couponCode,
-      returnUrl
+      returnUrl,
+      countryCode: clientCountryCode,
+      currency: clientCurrency,
     } = body;
 
     if (!planKey) {
@@ -184,8 +190,63 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || undefined;
-    const regionInfo = await detectUserRegion(ip);
+    const { countryCode: headerCountryCode, clientIp } = extractRequestRegionHeaders(request.headers);
+    const ipRegionInfo = !headerCountryCode ? await detectUserRegionFromIpOrNull(clientIp) : null;
+
+    // Resolve Indian / regional context reliably so Indian accounts in India get INR prices
+    // instead of falling back to GBP when proxy/IP detection is unavailable.
+    let resolvedCountryCode = headerCountryCode || ipRegionInfo?.countryCode;
+
+    if (!resolvedCountryCode && typeof clientCountryCode === 'string' && /^[A-Za-z]{2}$/.test(clientCountryCode.trim())) {
+      resolvedCountryCode = clientCountryCode.trim().toUpperCase();
+    }
+
+    if (!resolvedCountryCode && typeof billingDetails?.country === 'string' && /^[A-Za-z]{2}$/.test(billingDetails.country.trim())) {
+      resolvedCountryCode = billingDetails.country.trim().toUpperCase();
+    }
+
+    if (!resolvedCountryCode) {
+      const userDoc = user as any;
+      const phoneStr = typeof userDoc?.phone === 'string' ? userDoc.phone.trim() : '';
+      const userCountry = typeof userDoc?.country === 'string' ? userDoc.country.trim().toUpperCase() : '';
+      const subCurrency = typeof userDoc?.subscription?.currency === 'string'
+        ? userDoc.subscription.currency.trim().toUpperCase()
+        : '';
+      const reqCurrency = typeof clientCurrency === 'string' ? clientCurrency.trim().toUpperCase() : '';
+      const acceptLang = request.headers.get('accept-language') || '';
+
+      if (
+        subCurrency === 'INR' ||
+        reqCurrency === 'INR' ||
+        userCountry === 'IN' ||
+        userCountry === 'INDIA' ||
+        phoneStr.startsWith('+91') ||
+        /\b(?:en|hi|ta|te|mr|bn|gu|kn|ml|pa)-IN\b/i.test(acceptLang)
+      ) {
+        resolvedCountryCode = 'IN';
+      } else {
+        try {
+          const JobSearchProfile = (await import('@/models/JobSearchProfile')).default;
+          const profile = await JobSearchProfile.findOne({ userId: user._id })
+            .select('salaryCurrency locations')
+            .lean() as any;
+          if (
+            profile?.salaryCurrency === 'INR_LPA' ||
+            (Array.isArray(profile?.locations) &&
+              profile.locations.some((loc: unknown) => typeof loc === 'string' && loc.trim().toLowerCase() === 'india'))
+          ) {
+            resolvedCountryCode = 'IN';
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
+
+    const regionInfo =
+      headerCountryCode
+        ? buildRegionInfoForCountryCode(headerCountryCode)
+        : ipRegionInfo || buildRegionInfoForCountryCode(resolvedCountryCode || 'US');
 
     if (normalizedPlanKey === 'free') {
       return NextResponse.json({ success: true, message: 'Free plan activated', planKey: 'free' });

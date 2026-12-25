@@ -270,19 +270,25 @@ function Panel({
     <section
       className={`bg-[var(--bg-secondary)] border border-[var(--border-primary)] rounded-xl shadow-sm overflow-hidden ${className}`}
     >
-      <header className="px-5 pt-4 pb-3 flex items-start justify-between gap-4 border-b border-[var(--border-primary)]">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h2 className="dashboard-panel-title text-[var(--text-primary)]">{title}</h2>
-            {typeof count === 'number' && (
-              <span className={`${CHIP_INLINE} ${CHIP_TONES.neutral} font-semibold tabular-nums`}>
-                {count}
-              </span>
-            )}
-          </div>
-          {subtitle && <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{subtitle}</p>}
+      <header className="px-4 sm:px-5 pt-4 pb-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-[var(--border-primary)]">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="dashboard-panel-title text-[var(--text-primary)]">{title}</h2>
+          {typeof count === 'number' && (
+            <span className={`${CHIP_INLINE} ${CHIP_TONES.neutral} font-semibold tabular-nums shrink-0`}>
+              {count}
+            </span>
+          )}
         </div>
-        {actions && <div className="flex items-center gap-3 shrink-0">{actions}</div>}
+        {actions && (
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0 justify-self-end sm:row-span-2 sm:self-center">
+            {actions}
+          </div>
+        )}
+        {subtitle && (
+          <p className="col-span-full sm:col-span-1 text-xs text-[var(--text-secondary)]">
+            {subtitle}
+          </p>
+        )}
       </header>
       <div className={noPadding ? 'w-full' : 'p-5'}>{children}</div>
     </section>
@@ -293,14 +299,20 @@ function GhostButton({
   children,
   onClick,
   className = '',
+  title,
+  'aria-label': ariaLabel,
 }: {
   children: React.ReactNode;
   onClick?: () => void;
   className?: string;
+  title?: string;
+  'aria-label'?: string;
 }) {
   return (
     <button
       onClick={onClick}
+      title={title}
+      aria-label={ariaLabel}
       className={`inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer ${className}`}
     >
       {children}
@@ -613,13 +625,15 @@ function MyCvsPanel() {
         <>
           <button
             onClick={() => router.push('/editor?action=create&tab=cvs')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#013f2e] text-white font-bold px-3.5 py-2 text-xs hover:bg-[#025c43] transition-colors shadow-sm cursor-pointer"
+            title="Create CV"
+            aria-label="Create CV"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#013f2e] text-white font-bold px-2.5 sm:px-3.5 py-2 text-xs hover:bg-[#025c43] transition-colors shadow-sm cursor-pointer"
           >
             <Plus size={14} strokeWidth={2} />
-            Create CV
+            <span className="hidden sm:inline">Create CV</span>
           </button>
-          <GhostButton onClick={() => router.push('/editor')}>
-            <span>View all</span>
+          <GhostButton onClick={() => router.push('/editor')} title="View all CVs" aria-label="View all CVs">
+            <span className="hidden sm:inline">View all</span>
             {/*
               `sorted`, not `cvs`. The badge counts what the table lists, so
               using the raw context array made it claim 5 CVs above a table of
@@ -826,13 +840,15 @@ function CoverLettersPanel() {
         <>
           <button
             onClick={() => router.push('/editor?tab=cover-letter')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#013f2e] text-white font-bold px-3.5 py-2 text-xs hover:bg-[#025c43] transition-colors shadow-sm cursor-pointer"
+            title="Create Cover Letter"
+            aria-label="Create Cover Letter"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#013f2e] text-white font-bold px-2.5 sm:px-3.5 py-2 text-xs hover:bg-[#025c43] transition-colors shadow-sm cursor-pointer"
           >
             <Plus size={14} strokeWidth={2} />
-            Create Cover Letter
+            <span className="hidden sm:inline">Create Cover Letter</span>
           </button>
-          <GhostButton onClick={() => router.push('/editor?tab=cover-letter')}>
-            <span>View all</span>
+          <GhostButton onClick={() => router.push('/editor?tab=cover-letter')} title="View all cover letters" aria-label="View all cover letters">
+            <span className="hidden sm:inline">View all</span>
             {sorted.length > 0 && (
               <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-300 dark:border-white/10 tabular-nums">
                 {sorted.length}

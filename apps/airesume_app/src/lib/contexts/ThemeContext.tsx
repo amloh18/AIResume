@@ -44,11 +44,26 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
 
   const applyThemeClass = (activeTheme: Theme) => {
     if (typeof document !== 'undefined') {
+      const root = document.documentElement;
       if (activeTheme === 'dark') {
-        document.documentElement.classList.add('dark');
+        root.classList.add('dark');
       } else {
-        document.documentElement.classList.remove('dark');
+        root.classList.remove('dark');
       }
+      root.style.colorScheme = activeTheme;
+      const themeColor = activeTheme === 'dark' ? '#141810' : '#f3f2ee';
+      let metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
+      if (!metaTheme) {
+        metaTheme = document.createElement('meta');
+        metaTheme.name = 'theme-color';
+        document.head.appendChild(metaTheme);
+      }
+      metaTheme.content = themeColor;
+      document
+        .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"][media]')
+        .forEach((m) => {
+          m.content = themeColor;
+        });
     }
   };
 

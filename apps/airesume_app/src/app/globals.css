@@ -931,6 +931,17 @@ body {
   }
 }
 
+/* Light theme base + Safari overscroll/bottom-bar surface */
+html {
+  background-color: #f3f2ee;
+  color-scheme: light;
+}
+
+html.dark {
+  background-color: #141810;
+  color-scheme: dark;
+}
+
 /* Light theme gradient background */
 body:not(.dark) {
   background-color: #f3f2ee !important;
@@ -940,7 +951,7 @@ body:not(.dark) {
 
 /* Dark theme solid background */
 body.dark {
-  background: #191c1b;
+  background: #141810;
   background-attachment: fixed;
 }
 

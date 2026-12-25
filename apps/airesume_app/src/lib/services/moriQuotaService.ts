@@ -105,7 +105,7 @@ export async function getUnifiedMoriQuota(userId: string): Promise<{
 }> {
   await getConnection();
 
-  const userDoc = (await User.findOne(mixedIdFilter(userId))
+  const userDoc = (await User.findOne({ _id: mixedIdFilter(userId) })
     .select(
       'name email role currentPlanKey subscription credits.lastResetDate usage.lastResetDate gracePeriod dayPassPurchases'
     )

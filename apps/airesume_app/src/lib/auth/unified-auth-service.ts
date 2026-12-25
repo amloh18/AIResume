@@ -12,7 +12,11 @@ import { isCodeExpired } from '@/lib/verification-code';
 import { getConnection } from '@/lib/database';
 import User from '@/models/User';
 import { headers } from 'next/headers';
-import { detectUserRegion } from '@/lib/services/regionDetectionService';
+import {
+  extractRequestRegionHeaders,
+  detectUserRegionFromIpOrNull,
+  buildRegionInfoForCountryCode,
+} from '@/lib/services/regionDetectionService';
 import { encryptToken, decryptToken } from './token-encryption';
 import { getAppleClientSecret } from './apple-provider-secret';
 import { SessionService } from '@/lib/services/session-service';
@@ -729,9 +733,12 @@ export class UnifiedAuthService {
 
               try {
                 const headersList = await headers();
-                ip = headersList.get('x-forwarded-for')?.split(',')[0] || headersList.get('x-real-ip') || 'unknown';
+                const { countryCode, clientIp } = extractRequestRegionHeaders(headersList);
+                ip = clientIp || headersList.get('x-forwarded-for')?.split(',')[0]?.trim() || headersList.get('x-real-ip') || 'unknown';
                 userAgent = headersList.get('user-agent') || '';
-                const regionInfo = await detectUserRegion(ip);
+                const regionInfo = countryCode
+                  ? buildRegionInfoForCountryCode(countryCode)
+                  : await detectUserRegionFromIpOrNull(clientIp);
                 if (regionInfo) location = regionInfo.countryName;
               } catch {
                 // headers() may fail outside a request scope
@@ -886,9 +893,12 @@ export class UnifiedAuthService {
                     let location: string | undefined;
                     try {
                       const headersList = await headers();
-                      ip = headersList.get('x-forwarded-for')?.split(',')[0] || headersList.get('x-real-ip') || 'unknown';
+                      const { countryCode, clientIp } = extractRequestRegionHeaders(headersList);
+                      ip = clientIp || headersList.get('x-forwarded-for')?.split(',')[0]?.trim() || headersList.get('x-real-ip') || 'unknown';
                       userAgent = headersList.get('user-agent') || '';
-                      const regionInfo = await detectUserRegion(ip);
+                      const regionInfo = countryCode
+                        ? buildRegionInfoForCountryCode(countryCode)
+                        : await detectUserRegionFromIpOrNull(clientIp);
                       if (regionInfo) location = regionInfo.countryName;
                     } catch {}
 

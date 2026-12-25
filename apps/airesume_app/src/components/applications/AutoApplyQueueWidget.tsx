@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,7 +11,6 @@ import {
   ChevronUp,
   ExternalLink,
   Loader2,
-  Maximize2,
   Minimize2,
   RefreshCw,
   Send,
@@ -51,24 +51,15 @@ const OPTIMISTIC_LIVE_STEPS = new Set([
   'failed',
 ]);
 
-// Bottom edge (16px) + toast gap (10px, matches ToastViewport gap-2.5)
-const TRAY_BOTTOM_MARGIN_PX = 16;
-const TOAST_GAP_PX = 10;
-
-function setTrayToastOffset(px: number) {
-  if (typeof document === 'undefined') return;
-  document.documentElement.style.setProperty('--auto-apply-tray-offset', `${px}px`);
-}
-
 function RingAvatar({
   item,
-  size = 36,
+  size = 24,
 }: {
   item: QueueDisplayItem;
   size?: number;
 }) {
   const { progress } = item;
-  const strokeWidth = 2.5;
+  const strokeWidth = size <= 28 ? 2 : 2.5;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const pct = Math.max(6, Math.min(100, progress.percent || 10));
@@ -116,7 +107,7 @@ function RingAvatar({
         />
       </svg>
       <div className="rounded-full overflow-hidden flex items-center justify-center">
-        <CompanyLogo company={item.company} size={size - 10} />
+        <CompanyLogo company={item.company} size={Math.max(14, size - 8)} />
       </div>
     </div>
   );
@@ -144,8 +135,7 @@ export default function AutoApplyQueueWidget() {
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [carouselOffset, setCarouselOffset] = useState(0);
 
-  const expandedCardRef = useRef<HTMLDivElement | null>(null);
-  const minimizedPillRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const prevItemCountRef = useRef(0);
   const prevStatesRef = useRef<Map<string, string>>(new Map());
   const hasInitializedItemsRef = useRef(false);
@@ -300,42 +290,31 @@ export default function AutoApplyQueueWidget() {
     }
   }, [items, clearAutoCollapseTimer]);
 
-  // Measure tray height accurately so the bottom-most toast maintains the EXACT same 10px gap
+  // Collapse dropdown on outside click or Escape when expanded
   useEffect(() => {
-    if (suppressed || items.length === 0) {
-      setTrayToastOffset(TRAY_BOTTOM_MARGIN_PX);
-      return;
-    }
+    if (isMinimized) return;
 
-    const el = isMinimized ? minimizedPillRef.current : expandedCardRef.current;
-    if (!el) {
-      setTrayToastOffset(isMinimized ? 76 : 180);
-      return;
-    }
-
-    const updateHeight = () => {
-      const rect = el.getBoundingClientRect();
-      setTrayToastOffset(
-        Math.max(TRAY_BOTTOM_MARGIN_PX, Math.round(rect.height + TRAY_BOTTOM_MARGIN_PX + TOAST_GAP_PX))
-      );
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        clearAutoCollapseTimer();
+        setIsMinimized(true);
+      }
     };
 
-    updateHeight();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        clearAutoCollapseTimer();
+        setIsMinimized(true);
+      }
+    };
 
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(updateHeight);
-      ro.observe(el);
-      return () => ro.disconnect();
-    }
-
-    return undefined;
-  }, [suppressed, items.length, isMinimized, listExpanded]);
-
-  useEffect(() => {
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
-      setTrayToastOffset(TRAY_BOTTOM_MARGIN_PX);
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [isMinimized, clearAutoCollapseTimer]);
 
   const dismissItem = useCallback(
     (item: QueueDisplayItem) => {
@@ -483,124 +462,127 @@ export default function AutoApplyQueueWidget() {
     headerTitle = `Completed ${doneItems.length} application${doneItems.length === 1 ? '' : 's'}`;
   }
 
-  // ── Collapsed Inline Carousel Pill with Per-Icon Progress Rings ────────────
-  if (isMinimized) {
-    const visibleCount = Math.min(4, items.length);
-    const visibleCarouselItems: QueueDisplayItem[] = [];
-    for (let i = 0; i < visibleCount; i++) {
-      visibleCarouselItems.push(items[(carouselOffset + i) % items.length]);
-    }
-
-    return (
-      <div
-        ref={minimizedPillRef}
-        role="region"
-        aria-label="Application agent queue status"
-        className="fixed bottom-4 z-[2147482900] transition-[right] duration-200"
-        style={{ right: 'var(--overlay-right-offset, 16px)' }}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            clearAutoCollapseTimer();
-            setIsMinimized(false);
-          }}
-          title={`${headerTitle} — click to expand`}
-          aria-label={`${headerTitle} — expand status card`}
-          className="group flex items-center gap-2 rounded-full bg-zinc-950/95 text-white px-2.5 py-2 shadow-2xl border border-white/15 backdrop-blur-xl hover:border-lime-400/50 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 cursor-pointer"
-        >
-          <div className="flex items-center gap-1.5 overflow-hidden">
-            {visibleCarouselItems.map((cItem) => (
-              <RingAvatar key={cItem.key} item={cItem} size={34} />
-            ))}
-          </div>
-
-          <span className="p-1 rounded-full bg-white/10 text-zinc-300 group-hover:text-white transition-colors">
-            <Maximize2 className="w-3.5 h-3.5" />
-          </span>
-        </button>
-      </div>
-    );
+  const visibleCount = Math.min(4, items.length);
+  const visibleCarouselItems: QueueDisplayItem[] = [];
+  for (let i = 0; i < visibleCount; i++) {
+    visibleCarouselItems.push(items[(carouselOffset + i) % items.length]);
   }
 
-  // ── Expanded Google-Drive-style Queue Drawer ────────────────────────────────
   return (
     <div
-      ref={expandedCardRef}
+      ref={containerRef}
       role="region"
-      aria-label="Application agent queue"
-      className="fixed bottom-4 z-[2147482900] w-[calc(100vw-2rem)] sm:w-[400px] rounded-2xl border border-black/10 dark:border-white/15 bg-white/95 dark:bg-[#111513]/95 text-zinc-900 dark:text-zinc-100 shadow-2xl backdrop-blur-xl overflow-hidden transition-[right] duration-200"
-      style={{ right: 'var(--overlay-right-offset, 16px)' }}
+      aria-label="Application agent queue status"
+      className="relative inline-flex items-center shrink-0"
     >
-      {/* Header Bar */}
-      <div className="flex items-center justify-between gap-2 px-4 py-3 bg-zinc-950 text-white border-b border-white/10">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-              attentionItems.length > 0 && runningItems.length === 0
-                ? 'bg-amber-500/20 text-amber-400'
-                : runningItems.length > 0
-                  ? 'bg-lime-500/20 text-lime-400'
-                  : 'bg-emerald-500/20 text-emerald-400'
+      {/* Header Status Pill */}
+      <button
+        type="button"
+        onClick={() => {
+          clearAutoCollapseTimer();
+          setIsMinimized((prev) => !prev);
+        }}
+        title={`${headerTitle} — click to ${isMinimized ? 'expand' : 'collapse'}`}
+        aria-label={`${headerTitle} — ${isMinimized ? 'expand' : 'collapse'} status card`}
+        aria-expanded={!isMinimized}
+        className="group flex items-center gap-1.5 h-8 rounded-full bg-zinc-950/95 text-white px-1.5 py-1 shadow-xs border border-black/15 dark:border-white/15 hover:border-lime-400/50 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 cursor-pointer"
+      >
+        <div className="flex items-center gap-1 overflow-hidden">
+          {visibleCarouselItems.map((cItem) => (
+            <RingAvatar key={cItem.key} item={cItem} size={22} />
+          ))}
+        </div>
+
+        <span className="p-0.5 rounded-full bg-white/10 text-zinc-300 group-hover:text-white transition-colors">
+          <ChevronDown
+            className={`w-3.5 h-3.5 transition-transform duration-200 ${
+              isMinimized ? '' : 'rotate-180'
             }`}
-          >
-            {runningItems.length > 0 ? (
-              <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
-            ) : attentionItems.length > 0 ? (
-              <AlertTriangle className="w-4 h-4" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4" />
-            )}
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-bold truncate">{headerTitle}</p>
-            {(isError || runningItems.length > 0) && (
-              <p className="text-[11px] text-zinc-400 truncate">
-                {isError
-                  ? 'Reconnecting to live status…'
-                  : `Overall progress ${aggregatePercent}%`}
-              </p>
-            )}
-          </div>
-        </div>
+          />
+        </span>
+      </button>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {(doneItems.length > 0 || items.some((i) => i.progress.state === 'failed')) && (
-            <button
-              type="button"
-              onClick={clearFinished}
-              className="px-2 py-1 rounded-lg text-[10px] font-semibold text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
-            >
-              Clear
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setListExpanded((v) => !v)}
-            aria-label={listExpanded ? 'Collapse item list' : 'Expand item list'}
-            title={listExpanded ? 'Collapse list' : 'Expand list'}
-            className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+      {/* Top-to-Bottom Expanded Queue Dropdown */}
+      <AnimatePresence>
+        {!isMinimized && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scaleY: 0.96 }}
+            animate={{ opacity: 1, y: 0, scaleY: 1 }}
+            exit={{ opacity: 0, y: -8, scaleY: 0.96 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+            role="region"
+            aria-label="Application agent queue"
+            className="absolute right-0 top-full mt-2 z-[120] w-[min(400px,calc(100vw-1.5rem))] rounded-2xl border border-black/10 dark:border-white/15 bg-white/95 dark:bg-[#111513]/95 text-zinc-900 dark:text-zinc-100 shadow-2xl backdrop-blur-xl overflow-hidden origin-top"
           >
-            {listExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              clearAutoCollapseTimer();
-              setIsMinimized(true);
-            }}
-            aria-label="Minimize to inline carousel"
-            title="Minimize"
-            className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
-          >
-            <Minimize2 className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+            {/* Header Bar */}
+            <div className="flex items-center justify-between gap-2 px-4 py-3 bg-zinc-950 text-white border-b border-white/10">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                    attentionItems.length > 0 && runningItems.length === 0
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : runningItems.length > 0
+                        ? 'bg-lime-500/20 text-lime-400'
+                        : 'bg-emerald-500/20 text-emerald-400'
+                  }`}
+                >
+                  {runningItems.length > 0 ? (
+                    <Loader2 className="w-4 h-4 motion-safe:animate-spin" />
+                  ) : attentionItems.length > 0 ? (
+                    <AlertTriangle className="w-4 h-4" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold truncate">{headerTitle}</p>
+                  {(isError || runningItems.length > 0) && (
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      {isError
+                        ? 'Reconnecting to live status…'
+                        : `Overall progress ${aggregatePercent}%`}
+                    </p>
+                  )}
+                </div>
+              </div>
 
-      {/* Item List */}
-      {listExpanded && (
-        <div className="max-h-[320px] overflow-y-auto divide-y divide-black/6 dark:divide-white/8">
+              <div className="flex items-center gap-1 shrink-0">
+                {(doneItems.length > 0 || items.some((i) => i.progress.state === 'failed')) && (
+                  <button
+                    type="button"
+                    onClick={clearFinished}
+                    className="px-2 py-1 rounded-lg text-[10px] font-semibold text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setListExpanded((v) => !v)}
+                  aria-label={listExpanded ? 'Collapse item list' : 'Expand item list'}
+                  title={listExpanded ? 'Collapse list' : 'Expand list'}
+                  className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  {listExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAutoCollapseTimer();
+                    setIsMinimized(true);
+                  }}
+                  aria-label="Minimize to header pill"
+                  title="Minimize"
+                  className="p-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  <Minimize2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Item List */}
+            {listExpanded && (
+              <div className="max-h-[320px] overflow-y-auto divide-y divide-black/6 dark:divide-white/8">
           {items.map((item) => {
             const { progress } = item;
             const isRunning = progress.state === 'running';
@@ -775,8 +757,11 @@ export default function AutoApplyQueueWidget() {
               </div>
             );
           })}
-        </div>
-      )}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Briefcase,
-  Sparkles,
   AlertCircle,
   RefreshCw,
   ChevronLeft,
@@ -12,6 +11,7 @@ import {
   Zap,
   Loader2,
 } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useSession } from 'next-auth/react';
@@ -1002,17 +1002,12 @@ export default function TopJobMatchesSection() {
   return (
     <div className="space-y-4">
       {/* Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">
-            Top job matches
-          </h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-            Jobs selected for you based on your profile and preferences.
-          </p>
-        </div>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+        <h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white">
+          Top job matches
+        </h2>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 justify-self-end sm:row-span-2 sm:self-center">
           {displayJobs.length > 3 && (
             <div className="flex items-center gap-1">
               <button
@@ -1036,45 +1031,54 @@ export default function TopJobMatchesSection() {
           <button
             type="button"
             onClick={handleOpenMoriAddJob}
-            className="px-3.5 py-1.5 rounded-full border border-gray-200 dark:border-white/10 bg-white dark:bg-[#141810] text-gray-700 dark:text-gray-300 text-xs font-semibold hover:border-gray-400 dark:hover:border-white/20 hover:text-gray-900 dark:hover:text-white transition-all flex items-center gap-1.5 shadow-xs"
+            title="Add job"
+            aria-label="Add job"
+            className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-gray-200 dark:border-white/10 bg-white dark:bg-[#141810] text-gray-700 dark:text-gray-300 text-xs font-semibold hover:border-gray-400 dark:hover:border-white/20 hover:text-gray-900 dark:hover:text-white transition-all flex items-center gap-1.5 shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add job</span>
+            <span className="hidden sm:inline">Add job</span>
           </button>
           <button
             type="button"
             onClick={handleApplyAll}
             disabled={isApplyingAll || displayJobs.length === 0}
-            className="px-3.5 py-1.5 rounded-full bg-[#013f2e] hover:bg-[#02523c] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Apply all"
+            aria-label="Apply all"
+            className="px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#013f2e] hover:bg-[#02523c] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isApplyingAll ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Applying all…</span>
+                <span className="hidden sm:inline">Applying all…</span>
               </>
             ) : (
               <>
                 <Zap className="w-3.5 h-3.5" />
-                <span>Apply all</span>
+                <span className="hidden sm:inline">Apply all</span>
               </>
             )}
           </button>
           <button
             type="button"
             onClick={() => router.push('/dashboard/jobs?tab=discover')}
-            className="px-3.5 py-1.5 rounded-full border border-gray-200 dark:border-white/10 bg-white dark:bg-[#141810] text-gray-700 dark:text-gray-300 text-xs font-semibold hover:border-gray-400 dark:hover:border-white/20 transition-all flex items-center gap-1.5 shadow-xs"
+            title="Browse jobs"
+            aria-label="Browse jobs"
+            className="px-2.5 sm:px-3.5 py-1.5 rounded-full border border-gray-200 dark:border-white/10 bg-white dark:bg-[#141810] text-gray-700 dark:text-gray-300 text-xs font-semibold hover:border-gray-400 dark:hover:border-white/20 transition-all flex items-center gap-1.5 shadow-xs"
           >
             <Briefcase className="w-3.5 h-3.5" />
-            <span>Browse jobs</span>
+            <span className="hidden sm:inline">Browse jobs</span>
           </button>
         </div>
+        <p className="col-span-full sm:col-span-1 text-xs text-gray-500 dark:text-gray-400">
+          Jobs selected for you based on your profile and preferences.
+        </p>
       </div>
 
       {/* Cards Carousel or Empty State UI */}
       {displayJobs.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-gray-200 dark:border-white/10 bg-white dark:bg-[#141810] p-8 text-center flex flex-col items-center justify-center">
           <div className="w-12 h-12 rounded-2xl bg-[#36D39B]/15 flex items-center justify-center mb-3 text-[#013f2e] dark:text-[#36D39B]">
-            <Sparkles className="w-6 h-6" />
+            <MoriAssistantIcon className="w-6 h-6" />
           </div>
           <h4 className="text-sm font-bold text-gray-900 dark:text-white mb-1">
             You&apos;re all caught up

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Globe, Zap, CheckCircle2, ArrowRight, Shield } from 'lucide-react';
+import { Zap, CheckCircle2, ArrowRight, Shield } from 'lucide-react';
+import { NaukriIcon } from '@/components/icons/PortalBrandIcons';
 import PortalConnectModal from '../settings/PortalConnectModal';
 import { CHIP_INLINE, CHIP_TONES } from '@/components/ui/chip-styles';
 
@@ -22,8 +23,8 @@ export const NaukriConnectCard: React.FC<NaukriConnectCardProps> = ({ onConnecte
           {/* Top Header */}
           <div className="flex items-start justify-between gap-3 mb-3">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25 shrink-0">
-                <Globe className="w-6 h-6" />
+              <div className="w-11 h-11 rounded-xl bg-[#275DF5] flex items-center justify-center text-white shadow-md shadow-[#275DF5]/25 shrink-0">
+                <NaukriIcon className="w-6 h-6" />
               </div>
               <div>
                 <div className="flex items-center gap-2">

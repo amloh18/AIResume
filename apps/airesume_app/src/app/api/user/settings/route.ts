@@ -137,6 +137,29 @@ export async function PUT(request: NextRequest) {
         }
       });
 
+      if (profileUpdates.username !== undefined) {
+        const currentUser = await User.findById(userId).select('username').lean() as any;
+        const existingUsername = typeof currentUser?.username === 'string'
+          ? currentUser.username.toLowerCase().trim()
+          : '';
+        const incomingUsername = typeof profileUpdates.username === 'string'
+          ? profileUpdates.username.toLowerCase().trim()
+          : '';
+        if (existingUsername) {
+          if (incomingUsername !== existingUsername) {
+            return NextResponse.json(
+              { success: false, message: 'Username cannot be changed once saved' },
+              { status: 400 }
+            );
+          }
+          delete profileUpdates.username;
+        } else if (incomingUsername) {
+          profileUpdates.username = incomingUsername;
+        } else {
+          delete profileUpdates.username;
+        }
+      }
+
       if (Object.keys(profileUpdates).length > 0) {
         await User.findByIdAndUpdate(userId, profileUpdates);
       }
@@ -161,7 +184,7 @@ export async function PUT(request: NextRequest) {
         basicSettingsUpdates['settings.timezone'] = settings.timezone;
       }
       if (settings.languagePreference !== undefined) {
-        basicSettingsUpdates['settings.languagePreference'] = settings.languagePreference;
+        basicSettingsUpdates['settings.languagePreference'] = 'English';
       }
       if (settings.cvTailoringMode !== undefined) {
         basicSettingsUpdates['settings.cvTailoringMode'] = parseCvTailoringMode(settings.cvTailoringMode);

@@ -15,6 +15,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import Link from 'next/link';
+import { usePaymentModal } from '@/contexts/PaymentModalContext';
 import type { UserEntitlements, UpgradeRecommendation } from '@/lib/services/entitlement-service';
 import { formatResetLabel } from '@/lib/utils/reset-countdown';
 import { toUserFacingMessage } from '@/lib/utils/user-facing-error';
@@ -53,6 +54,7 @@ export const EntitlementNotice: React.FC<EntitlementNoticeProps> = ({
   onManualApply,
   onRetry,
 }) => {
+  const { openPaymentModal } = usePaymentModal();
   if (!isOpen || !data) return null;
 
   const { code, jobTitle, company, applyUrl, message: rawMessage } = data;
@@ -152,14 +154,21 @@ export const EntitlementNotice: React.FC<EntitlementNoticeProps> = ({
                 </div>
               </div>
 
-              <Link
-                href="/dashboard/billing"
-                onClick={onClose}
-                className="w-full py-2.5 rounded-xl text-xs font-black bg-[#013f2e] hover:brightness-95 text-white shadow-md transition-all flex items-center justify-center gap-1.5 mt-1"
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  openPaymentModal({
+                    preselectedPlanKey: 'focused_monthly',
+                    triggerContext: 'entitlement-notice',
+                    returnUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+                  });
+                }}
+                className="w-full py-2.5 rounded-xl text-xs font-black bg-[#013f2e] hover:brightness-95 text-white shadow-md transition-all flex items-center justify-center gap-1.5 mt-1 cursor-pointer"
               >
                 <span>Upgrade to Focused</span>
                 <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+              </button>
             </div>
 
             {/* Manual Apply Fallback */}

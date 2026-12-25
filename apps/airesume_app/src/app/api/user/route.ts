@@ -233,15 +233,21 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // Check username uniqueness if username is being updated
-    if (username !== undefined && username !== user.username) {
-      if (username.trim() === '') {
-        // Allow empty username
-        user.username = undefined;
-      } else {
+    // Prevent changing username once it has been saved
+    if (username !== undefined) {
+      const incomingUsername = typeof username === 'string' ? username.toLowerCase().trim() : '';
+      const existingUsername = typeof user.username === 'string' ? user.username.toLowerCase().trim() : '';
+      if (existingUsername) {
+        if (incomingUsername !== existingUsername) {
+          return NextResponse.json(
+            { success: false, error: 'Username cannot be changed once saved' },
+            { status: 400 }
+          );
+        }
+      } else if (incomingUsername !== '') {
         // Check if username is already taken by another user
-        const existingUser = await User.findOne({ 
-          username: username.toLowerCase().trim(),
+        const existingUser = await User.findOne({
+          username: incomingUsername,
           _id: { $ne: user._id }
         });
         if (existingUser) {
@@ -250,7 +256,7 @@ export async function PUT(request: NextRequest) {
             { status: 400 }
           );
         }
-        user.username = username.toLowerCase().trim();
+        user.username = incomingUsername;
       }
     }
 
@@ -288,11 +294,15 @@ export async function PUT(request: NextRequest) {
       user.settings = {
         ...currentSettings,
         ...settings,
+        languagePreference: 'English',
         notifications: {
           ...(currentSettings.notifications || { email: true, push: true }),
           ...(settings.notifications || {})
         }
       };
+      if (typeof user.markModified === 'function') {
+        user.markModified('settings');
+      }
     }
 
     console.log('User before save:', {
@@ -305,6 +315,18 @@ export async function PUT(request: NextRequest) {
       // Bypass validation for superadmins and AdminAuth users to avoid stale enum issues
       const skipValidation = isAdminAuthUser || user.role === 'superadmin';
       await user.save({ validateBeforeSave: !skipValidation });
+      global.userCache?.delete(`user_${user.email}`);
+      if (!isAdminAuthUser && settings?.timezone) {
+        try {
+          const JobSearchProfile = (await import('@/models/JobSearchProfile')).default;
+          await JobSearchProfile.updateOne(
+            { userId: user._id },
+            { $set: { 'dailyAutoApply.timezone': settings.timezone } }
+          );
+        } catch {
+          // Non-fatal mirror to job search daily schedule timezone
+        }
+      }
       console.log('User saved successfully');
     } catch (saveError: any) {
       console.error('Save error:', saveError);

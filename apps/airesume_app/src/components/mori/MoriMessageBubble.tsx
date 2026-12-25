@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Sparkles, User, CornerDownRight, Copy, Check, RotateCcw } from 'lucide-react';
+import { User, CornerDownRight, Copy, Check, RotateCcw } from 'lucide-react';
+import MoriAssistantIcon from './MoriAssistantIcon';
 import MoriMarkdown from './MoriMarkdown';
 
 interface MessageOption {
@@ -74,7 +75,7 @@ export default function MoriMessageBubble({
           {isUser ? (
             <User className="w-4 h-4 text-white" />
           ) : (
-            <Sparkles className={`w-4 h-4 ${isError ? 'text-red-500' : 'text-emerald-500'}`} />
+            <MoriAssistantIcon className={`w-4 h-4 ${isError ? 'text-red-500' : 'text-emerald-500'}`} />
           )}
         </div>
 

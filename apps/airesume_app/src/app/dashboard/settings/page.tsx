@@ -37,8 +37,10 @@ import {
   Award,
   Star,
   ArrowRight,
-  Globe
+  Globe,
+  Lock
 } from 'lucide-react';
+import { getTimezoneOptions, normalizeTimezoneValue } from '@/lib/utils/timezones';
 import { useTheme } from '@/lib/contexts/ThemeContext';
 import Pricing from '@/components/landing/Pricing';
 import UniversalPaymentModal from '@/components/payment/UniversalPaymentModal';
@@ -261,12 +263,27 @@ const AccountProfile = ({ user, onSave }: { user: User; onSave: (userData: User)
     jobTitle: user.jobTitle || '',
     industry: user.industry || '',
     experience: user.experience || 'mid',
-    timezone: user.settings?.timezone || 'UTC +07:00 - Asia / Jakarta',
-    languagePreference: user.settings?.languagePreference || 'English',
+    timezone: normalizeTimezoneValue(user.settings?.timezone, true),
+    languagePreference: 'English',
     dateOfBirth: user.dateOfBirth || '',
     gender: user.gender || '',
     nationality: user.nationality || '',
   });
+
+  const isUsernameLocked = Boolean(user.username && user.username.trim().length > 0);
+  const timezoneOptions = React.useMemo(
+    () => getTimezoneOptions(formData.timezone),
+    [formData.timezone]
+  );
+
+  React.useEffect(() => {
+    setFormData(prev => ({
+      ...prev,
+      username: user.username || prev.username,
+      timezone: normalizeTimezoneValue(user.settings?.timezone, true),
+      languagePreference: 'English',
+    }));
+  }, [user.username, user.settings?.timezone]);
 
   const [avatar, setAvatar] = useState(user.avatar || user.profilePhoto || '');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
@@ -346,7 +363,7 @@ const AccountProfile = ({ user, onSave }: { user: User; onSave: (userData: User)
       const requestData = {
         firstName: formData.firstName,
         lastName: formData.lastName,
-        username: formData.username,
+        ...(isUsernameLocked ? {} : { username: formData.username }),
         avatar: avatar,
         phone: formData.phone,
         location: formData.location,
@@ -364,7 +381,7 @@ const AccountProfile = ({ user, onSave }: { user: User; onSave: (userData: User)
         nationality: formData.nationality,
         settings: {
           timezone: formData.timezone,
-          languagePreference: formData.languagePreference,
+          languagePreference: 'English',
         }
       };
 
@@ -652,7 +669,10 @@ const AccountProfile = ({ user, onSave }: { user: User; onSave: (userData: User)
                 <input
                   type="text"
                   value={formData.username}
+                  disabled={isUsernameLocked}
+                  readOnly={isUsernameLocked}
                   onChange={(e) => {
+                    if (isUsernameLocked) return;
                     const value = e.target.value;
                     handleInputChange('username', value);
                     setUsernameError('');
@@ -670,18 +690,28 @@ const AccountProfile = ({ user, onSave }: { user: User; onSave: (userData: User)
 
                     setUsernameTimeout(timeoutId);
                   }}
-                  className={`w-full px-3 py-2 pr-10 border rounded-lg bg-white dark:bg-[#232f1c] text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-white/50 focus:ring-2 focus:ring-lime-500 focus:border-transparent ${usernameError ? 'border-red-500 dark:border-red-400' :
-                    usernameStatus === 'available' ? 'border-green-500 dark:border-green-400' :
-                      'border-gray-300 dark:border-lime-500/20'
-                    }`}
+                  className={`w-full px-3 py-2 pr-10 border rounded-lg bg-white dark:bg-[#232f1c] text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-white/50 focus:ring-2 focus:ring-lime-500 focus:border-transparent ${
+                    isUsernameLocked
+                      ? 'opacity-75 cursor-not-allowed border-gray-300 dark:border-lime-500/20'
+                      : usernameError
+                      ? 'border-red-500 dark:border-red-400'
+                      : usernameStatus === 'available'
+                      ? 'border-green-500 dark:border-green-400'
+                      : 'border-gray-300 dark:border-lime-500/20'
+                  }`}
                   placeholder="Choose a unique username"
                 />
-                {isCheckingUsername && (
+                {isUsernameLocked && (
+                  <div className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 dark:text-gray-500" title="Username cannot be changed once saved">
+                    <Lock className="h-4 w-4" />
+                  </div>
+                )}
+                {!isUsernameLocked && isCheckingUsername && (
                   <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-lime-500"></div>
                   </div>
                 )}
-                {!isCheckingUsername && usernameStatus === 'available' && (
+                {!isUsernameLocked && !isCheckingUsername && usernameStatus === 'available' && (
                   <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
                     <div className="w-4 h-4 bg-green-500 rounded-full flex items-center justify-center">
                       <svg className="w-2 h-2 text-white" fill="currentColor" viewBox="0 0 20 20">
@@ -691,10 +721,15 @@ const AccountProfile = ({ user, onSave }: { user: User; onSave: (userData: User)
                   </div>
                 )}
               </div>
-              {usernameError && (
+              {isUsernameLocked && (
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Username is permanent and cannot be changed once saved.
+                </p>
+              )}
+              {!isUsernameLocked && usernameError && (
                 <p className="mt-1 text-small text-red-600 dark:text-red-400">{usernameError}</p>
               )}
-              {usernameStatus === 'available' && !usernameError && (
+              {!isUsernameLocked && usernameStatus === 'available' && !usernameError && (
                 <p className="mt-1 text-small text-green-600 dark:text-green-400">Username is available</p>
               )}
             </div>
@@ -843,14 +878,11 @@ const AccountProfile = ({ user, onSave }: { user: User; onSave: (userData: User)
                 Language
               </label>
               <select
-                value={formData.languagePreference}
+                value="English"
                 onChange={(e) => handleInputChange('languagePreference', e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-lime-500/20 rounded-lg bg-white dark:bg-[#232f1c] text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-white/50 focus:ring-2 focus:ring-lime-500 focus:border-transparent"
               >
                 <option value="English">English</option>
-                <option value="Spanish">Spanish</option>
-                <option value="French">French</option>
-                <option value="German">German</option>
               </select>
             </div>
 
@@ -863,10 +895,11 @@ const AccountProfile = ({ user, onSave }: { user: User; onSave: (userData: User)
                 onChange={(e) => handleInputChange('timezone', e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-lime-500/20 rounded-lg bg-white dark:bg-[#232f1c] text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-white/50 focus:ring-2 focus:ring-lime-500 focus:border-transparent"
               >
-                <option value="UTC +07:00 - Asia / Jakarta">UTC +07:00 - Asia / Jakarta</option>
-                <option value="UTC -05:00 - America / New York">UTC -05:00 - America / New York</option>
-                <option value="UTC +00:00 - Europe / London">UTC +00:00 - Europe / London</option>
-                <option value="UTC +08:00 - Asia / Singapore">UTC +08:00 - Asia / Singapore</option>
+                {timezoneOptions.map((tz) => (
+                  <option key={tz.value} value={tz.value}>
+                    {tz.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

@@ -12,7 +12,7 @@ import {
   ExternalLink,
   ChevronRight,
 } from 'lucide-react';
-import Link from 'next/link';
+import { usePaymentModal } from '@/contexts/PaymentModalContext';
 import type { UserEntitlements, UpgradeRecommendation } from '@/lib/services/entitlement-service';
 import { formatResetLabel } from '@/lib/utils/reset-countdown';
 
@@ -33,6 +33,7 @@ export const ContextualLimitModal: React.FC<ContextualLimitModalProps> = ({
   triggerType = 'application',
   onManualApplyFallback,
 }) => {
+  const { openPaymentModal } = usePaymentModal();
   if (!isOpen || !entitlements) return null;
 
   const isStarter = entitlements.plan === 'starter';
@@ -135,14 +136,21 @@ export const ContextualLimitModal: React.FC<ContextualLimitModalProps> = ({
                 </div>
               </div>
 
-              <Link
-                href="/dashboard/billing"
-                onClick={onClose}
-                className="w-full py-2.5 rounded-xl text-xs font-black bg-[#013f2e] hover:brightness-95 text-white shadow-md transition-all flex items-center justify-center gap-1.5 mt-2"
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  openPaymentModal({
+                    preselectedPlanKey: 'focused_monthly',
+                    triggerContext: 'contextual-limit-modal',
+                    returnUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+                  });
+                }}
+                className="w-full py-2.5 rounded-xl text-xs font-black bg-[#013f2e] hover:brightness-95 text-white shadow-md transition-all flex items-center justify-center gap-1.5 mt-2 cursor-pointer"
               >
                 <span>Upgrade to Focused</span>
                 <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+              </button>
             </div>
           )}
 

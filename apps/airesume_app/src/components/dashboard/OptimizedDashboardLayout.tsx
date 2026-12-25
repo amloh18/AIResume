@@ -13,6 +13,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import GlobalSearchBar from '@/components/layout/GlobalSearchBar';
 import NotificationCenter from '@/components/notifications/NotificationCenter';
 import RecentAppliedJobsHeader from '@/components/layout/RecentAppliedJobsHeader';
+import AutoApplyQueueWidget from '@/components/applications/AutoApplyQueueWidget';
+import ZoomGuard from '@/components/editor/ZoomGuard';
 import MoriCopilotSidebar from '@/components/dashboard/MoriCopilotSidebar';
 import { MoriSidebarTriggerIcon } from '@/components/mori';
 import Logo from '@/components/ui/Logo';
@@ -121,8 +123,12 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
   // App Shell Pattern: Render layout structure immediately, regardless of data loading
   // This provides instant visual feedback and prevents layout shifts
   return (
-    <div className="h-macro app-page-bg layout-stable overflow-hidden">
-      <div className="flex h-full">
+    <div
+      className="min-h-dvh lg:h-macro app-page-bg layout-stable lg:overflow-hidden"
+      data-zoom-guard-root="true"
+    >
+      <ZoomGuard enabled mobileOnly />
+      <div className="flex min-h-dvh lg:h-full">
         {/* Desktop Sidebar - Hidden on sm/md, visible on lg and up */}
         {/* Render sidebar as a standard flex child on desktop so it pushes content naturally */}
          <div
@@ -152,8 +158,8 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
         {/* Main Content - Always render shell to prevent CLS */}
         {/* Removed padding-left hacks since the sticky sidebar naturally pushes this flex-1 container */}
         <div className="flex flex-col flex-1 layout-stable relative z-0 transition-all duration-300 min-w-0">
-          {/* Global Header — balanced 3-column grid keeps search centered over page content */}
-          <header className="w-full h-14 bg-white dark:bg-[#141810] grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 sm:px-6 z-[60] sticky top-0 flex-shrink-0">
+          {/* Global Header — flex justify-between on mobile so right icons stay right-aligned; 3-col grid on tablet+ */}
+          <header className="w-full h-14 bg-white dark:bg-[#141810] flex items-center justify-between tablet:grid tablet:grid-cols-[1fr_auto_1fr] gap-2 px-3 sm:px-6 z-[60] sticky top-0 flex-shrink-0">
             {/* Left: Mobile Logo + Hamburger Menu Toggle (empty 1fr balancer on lg+) */}
             <div className="flex items-center gap-2 justify-self-start">
               <Link
@@ -179,10 +185,11 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
               <GlobalSearchBar mode="desktop" />
             </div>
 
-            {/* Right: Applied Jobs + Mobile Search + Notifications + Mori AI */}
+            {/* Right: Applied Jobs + Mobile Search + Status Pill + Notifications + Mori AI */}
             <div className="flex items-center justify-end justify-self-end gap-2 sm:gap-3 flex-shrink-0">
               <RecentAppliedJobsHeader />
               <GlobalSearchBar mode="mobile" />
+              <AutoApplyQueueWidget />
               <NotificationCenter />
               {!isMoriOpen && (
                 <button
@@ -204,8 +211,8 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
           </header>
 
           {/* Page Content */}
-          <main className="flex-1 overflow-auto relative">
-            <div className={`${noPadding ? '' : 'px-6 py-5'} h-full flex flex-col`}>
+          <main className="flex-1 overflow-visible lg:overflow-auto relative pb-[env(safe-area-inset-bottom)]">
+            <div className={`${noPadding ? '' : 'px-4 py-4 sm:px-6 sm:py-5'} h-full flex flex-col`}>
               <CVCheckRedirect>
                 {children}
               </CVCheckRedirect>

@@ -18,8 +18,6 @@ interface CVBuilderProAdapterProps {
   role?: string | null;
   moriChatMode?: boolean;
   isGuestMode?: boolean;
-  /** Lay pages out two per row when the document has 2+ pages (wide editor state). */
-  spread?: boolean;
   /** Reports the canvas' natural height so the shell can shrink the frame to the page. */
   onCanvasContentHeightChange?: (height: number) => void;
 }
@@ -31,7 +29,7 @@ const stripHtml = (value: string) => value.replace(/<[^>]+>/g, '').trim();
 // builders used there, and keeping both sides in one module stops the
 // canvas ↔ Unified round trip from drifting apart.
 
-const CVBuilderProAdapter = forwardRef<CVCanvasBuilderRef, CVBuilderProAdapterProps>(({ cvData, template, onDataChange, onTemplateChange, theme, readOnly = false, cvId, jobId, role, moriChatMode = false, isGuestMode = false, spread = false, onCanvasContentHeightChange }: CVBuilderProAdapterProps, ref) => {
+const CVBuilderProAdapter = forwardRef<CVCanvasBuilderRef, CVBuilderProAdapterProps>(({ cvData, template, onDataChange, onTemplateChange, theme, readOnly = false, cvId, jobId, role, moriChatMode = false, isGuestMode = false, onCanvasContentHeightChange }: CVBuilderProAdapterProps, ref) => {
   const canvasData = useMemo(() => normalizeCvDataForCanvas(cvData), [cvData]);
 
   const handleDataChange = useCallback((rawData: any) => {
@@ -417,7 +415,6 @@ const CVBuilderProAdapter = forwardRef<CVCanvasBuilderRef, CVBuilderProAdapterPr
       role={role}
       moriChatMode={moriChatMode}
       isGuestMode={isGuestMode}
-      spread={spread}
       onCanvasContentHeightChange={onCanvasContentHeightChange}
     />
   );

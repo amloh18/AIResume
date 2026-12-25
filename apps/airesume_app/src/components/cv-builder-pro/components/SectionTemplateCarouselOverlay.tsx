@@ -28,6 +28,7 @@ interface SectionTemplateCarouselOverlayProps {
   workspaceRef: React.RefObject<HTMLDivElement | null>;
   onSelectSnippet: (snippetId: string) => void;
   onClose: () => void;
+  onBackdropClose?: () => void;
 }
 
 interface MeasuredBoxes {
@@ -84,6 +85,7 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
   workspaceRef,
   onSelectSnippet,
   onClose,
+  onBackdropClose,
 }) => {
   const prefersReducedMotion = useReducedMotion();
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -416,7 +418,13 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
     const holeTop = Math.max(0, frameTop);
     const holeRight = Math.min(overlayWidth, frameLeft + frameWidth);
     const holeBottom = Math.min(overlayHeight, frameTop + frameHeight);
-    const cutoutClipPath = `polygon(evenodd, 0px 0px, 100% 0px, 100% 100%, 0px 100%, 0px 0px, ${holeLeft}px ${holeTop}px, ${holeLeft}px ${holeBottom}px, ${holeRight}px ${holeBottom}px, ${holeRight}px ${holeTop}px, ${holeLeft}px ${holeTop}px)`;
+    const holeWidth = Math.max(0, holeRight - holeLeft);
+    const holeHeight = Math.max(0, holeBottom - holeTop);
+    const r = Math.min(12, holeWidth / 2, holeHeight / 2);
+    const cutoutClipPath =
+      holeWidth > 0 && holeHeight > 0 && r > 0
+        ? `path(evenodd, "M 0 0 H ${overlayWidth} V ${overlayHeight} H 0 Z M ${holeLeft + r} ${holeTop} H ${holeRight - r} A ${r} ${r} 0 0 1 ${holeRight} ${holeTop + r} V ${holeBottom - r} A ${r} ${r} 0 0 1 ${holeRight - r} ${holeBottom} H ${holeLeft + r} A ${r} ${r} 0 0 1 ${holeLeft} ${holeBottom - r} V ${holeTop + r} A ${r} ${r} 0 0 1 ${holeLeft + r} ${holeTop} Z")`
+        : `polygon(evenodd, 0px 0px, 100% 0px, 100% 100%, 0px 100%, 0px 0px, ${holeLeft}px ${holeTop}px, ${holeLeft}px ${holeBottom}px, ${holeRight}px ${holeBottom}px, ${holeRight}px ${holeTop}px, ${holeLeft}px ${holeTop}px)`;
 
     return {
       frameTop,
@@ -468,14 +476,14 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
         <>
           <div
             aria-hidden="true"
-            onClick={onClose}
+            onClick={() => (onBackdropClose ? onBackdropClose() : onClose())}
             className={`absolute inset-0 pointer-events-auto transition-opacity duration-200 ${
-              isDarkUI ? 'bg-black/50' : 'bg-slate-900/25'
+              isDarkUI ? 'bg-black/45' : 'bg-slate-900/20'
             }`}
             style={{
-              // Cut out the active document section rect so the selected section renders 100% sharp with zero blur/dimming
+              // Rounded cutout around the active section; per-section spotlight blur handles the rest
+              // so the selected section renders 100% sharp with zero backdrop blur bleed.
               clipPath: layout.cutoutClipPath,
-              backdropFilter: 'blur(2px)',
             }}
           />
 
@@ -491,10 +499,11 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
               boxShadow: '0 0 0 1px rgba(16,185,129,0.22), 0 14px 34px rgba(132,204,22,0.22)',
             }}
           >
-            {/* Top label bar matching reference ("HEADER STYLE  ✓ Selected: ...") */}
+            {/* Centered top style bar ("HEADER STYLE  ✓ Selected: ...") */}
             <div
-              className={`pointer-events-auto absolute left-0 right-0 flex items-center justify-between gap-2 min-w-0 ${
-                layout.labelInsideTop ? 'top-1.5 px-2' : '-top-9'
+              data-section-style-bar
+              className={`pointer-events-auto absolute left-0 right-0 flex items-center justify-center gap-2 min-w-0 ${
+                layout.labelInsideTop ? 'top-1.5 px-2' : '-top-8'
               }`}
             >
               <div
@@ -740,38 +749,111 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
               })}
             </>
           ) : (
-            /* Narrow / Zoomed-in Fallback: floating bottom dock inside the preview */
+            /* Narrow / Zoomed-in Fallback: horizontal scrollable thumbnail cards dock */
             <div
+              data-mobile-style-dock="true"
               onClick={(e) => e.stopPropagation()}
-              className={`pointer-events-auto absolute bottom-16 left-1/2 -translate-x-1/2 z-[80] max-w-[calc(100%-24px)] rounded-2xl border px-3 py-2 flex items-center gap-2.5 backdrop-blur-md ${cardSurface}`}
+              className={`pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-20px)] max-w-[520px] rounded-2xl border px-2 py-2 flex items-center gap-1.5 backdrop-blur-md shadow-2xl ${cardSurface}`}
             >
               <button
                 type="button"
                 onClick={() => handleStep(-1)}
                 aria-label="Previous style"
                 style={{ touchAction: 'manipulation' }}
-                className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 cursor-pointer ${navBtnClass}`}
+                className={`w-8 h-8 rounded-full border flex items-center justify-center shrink-0 cursor-pointer ${navBtnClass}`}
               >
-                <ChevronLeft size={16} />
+                <ChevronLeft size={15} />
               </button>
-              <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide px-1">
+              <div
+                ref={(el) => {
+                  if (!el) return;
+                  if (el.dataset.lastIdx === String(activeIndex)) return;
+                  el.dataset.lastIdx = String(activeIndex);
+                  const activeCard = el.querySelector<HTMLElement>('[data-active-thumb="true"]');
+                  if (activeCard) {
+                    const targetLeft =
+                      activeCard.offsetLeft - el.clientWidth / 2 + activeCard.clientWidth / 2;
+                    el.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+                  }
+                }}
+                className="flex items-stretch gap-2 overflow-x-auto scrollbar-hide px-0.5 py-0.5 flex-1 min-w-0"
+              >
                 {snippets.map((snippet, idx) => {
                   const isCurrent = idx === activeIndex;
                   return (
                     <button
                       key={snippet.id}
                       type="button"
+                      data-active-thumb={isCurrent ? 'true' : undefined}
                       onClick={() => selectByIndex(idx, idx >= activeIndex ? 1 : -1)}
                       style={{ touchAction: 'manipulation' }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer ${
+                      className={`w-[128px] shrink-0 rounded-xl overflow-hidden border transition-all text-left flex flex-col cursor-pointer ${
                         isCurrent
-                          ? 'bg-[#84cc16] text-gray-950 border-[#84cc16] font-bold shadow-sm'
+                          ? 'border-[#84cc16] ring-2 ring-[#84cc16]/40 shadow-md'
                           : isDarkUI
-                          ? 'bg-white/5 text-gray-300 border-white/10 hover:border-emerald-500/50'
-                          : 'bg-gray-50 text-gray-700 border-black/10 hover:border-emerald-500/50'
+                          ? 'border-white/10 hover:border-emerald-500/50 opacity-85'
+                          : 'border-black/10 hover:border-emerald-500/50 opacity-90'
                       }`}
                     >
-                      {snippet.name}
+                      <div className="w-full overflow-hidden pointer-events-none select-none bg-white">
+                        <CanvasContext.Provider value={previewContext}>
+                          <SnippetPreviewFrame
+                            scale={0.3}
+                            design={design}
+                            height={isHeader ? 68 : 88}
+                            align={isHeader ? 'center' : 'top'}
+                            backgroundColor={isDarkSidebar ? design?.sidebarBgColor : '#ffffff'}
+                          >
+                            <snippet.render
+                              data={previewData}
+                              Editable={SnippetPreviewReadOnly}
+                              zoneId={isSidebar ? 'sidebar' : 'main'}
+                              isNarrow={isSidebar}
+                              isDark={isDarkSidebar}
+                              design={design}
+                              showIcons={design?.showContactIcons ?? true}
+                              activeTemplate={activeTemplate}
+                              layoutZones={zones}
+                              Title={({ titleKey }: any) => {
+                                const fallbackTitle =
+                                  typeof titleKey === 'string'
+                                    ? titleKey.charAt(0).toUpperCase() + titleKey.slice(1)
+                                    : 'Section';
+                                const titleVal =
+                                  getNestedValue(previewData, `sectionTitles.${titleKey}`) ||
+                                  fallbackTitle;
+                                return (
+                                  <TitleRenderer
+                                    isDark={isDarkSidebar}
+                                    showIcons={design?.showHeaderIcons}
+                                    titleKey={titleKey}
+                                  >
+                                    <SnippetPreviewReadOnly
+                                      path={`sectionTitles.${titleKey}`}
+                                      overrideValue={titleVal}
+                                      nowrap
+                                    />
+                                  </TitleRenderer>
+                                );
+                              }}
+                              moveEntry={() => {}}
+                              deleteEntry={() => {}}
+                              readOnly={true}
+                            />
+                          </SnippetPreviewFrame>
+                        </CanvasContext.Provider>
+                      </div>
+                      <div
+                        className={`px-2 py-1 text-[10px] truncate w-full border-t ${
+                          isCurrent
+                            ? 'bg-[#84cc16] text-gray-950 font-bold border-[#84cc16]'
+                            : isDarkUI
+                            ? 'bg-[#171c13] text-gray-200 font-medium border-white/10'
+                            : 'bg-gray-50 text-gray-800 font-medium border-black/10'
+                        }`}
+                      >
+                        {snippet.name}
+                      </div>
                     </button>
                   );
                 })}
@@ -781,9 +863,9 @@ export const SectionTemplateCarouselOverlay: React.FC<SectionTemplateCarouselOve
                 onClick={() => handleStep(1)}
                 aria-label="Next style"
                 style={{ touchAction: 'manipulation' }}
-                className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 cursor-pointer ${navBtnClass}`}
+                className={`w-8 h-8 rounded-full border flex items-center justify-center shrink-0 cursor-pointer ${navBtnClass}`}
               >
-                <ChevronRight size={16} />
+                <ChevronRight size={15} />
               </button>
               <button
                 type="button"

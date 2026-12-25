@@ -31,6 +31,7 @@ import guestCVService from '@/lib/services/guestCVService';
 import { checkSyntaxAndGrammar } from '@/lib/utils/offline-grammar-check';
 import { Button } from '@/components/ui/button';
 import toast from '@/lib/hot-toast';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import LetterGuidePanel from '@/components/resume-enhancer/panels/LetterGuidePanel';
 import MoriCoverLetterChat from '@/components/resume-enhancer/panels/MoriCoverLetterChat';
 
@@ -584,7 +585,7 @@ export default function Step4CoverLetter({ onComplete }: Step4CoverLetterProps) 
             }`}
             title="Mori Chat"
           >
-            <Sparkles size={16} />
+            <MoriAssistantIcon size={16} />
           </button>
         </div>
 

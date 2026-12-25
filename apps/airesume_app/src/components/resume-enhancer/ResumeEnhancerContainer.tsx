@@ -24,6 +24,7 @@ import { UnifiedCVDataStructure } from '@/types/unified-cv-schema';
 import { ITemplate } from '@/types/template';
 import NotificationCenter from '@/components/notifications/NotificationCenter';
 import RecentAppliedJobsHeader from '@/components/layout/RecentAppliedJobsHeader';
+import AutoApplyQueueWidget from '@/components/applications/AutoApplyQueueWidget';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import GlobalSearchBar from '@/components/layout/GlobalSearchBar';
 import OptimizedNavigation from '@/components/dashboard/OptimizedNavigation';
@@ -68,7 +69,6 @@ import { getAnalysisModeWithValidation, hasAnalysisContextChanged, type Analysis
 import { invalidateStep1Cache } from './steps/Step1Dashboard';
 import { extractBodyFromContent } from '@/lib/utils/coverLetterUtils';
 import ZoomGuard from '@/components/editor/ZoomGuard';
-import OnScreenKeyboard from '@/components/editor/OnScreenKeyboard';
 
 /**
  * Signature of the user-authored CV content (no `metadata`).
@@ -3769,13 +3769,12 @@ export default function ResumeEnhancerContainer({
   // review) so pinch/ctrl-wheel gestures can't break the fixed editor shell.
   // Canvas containers keep their own zoom controls — see ZoomGuard.
   const isZoomGuardedStep = state.currentStep >= 2 || showTemplateOverlay;
-  const showOnScreenKeyboard = isZoomGuardedStep && isMobileViewport;
 
   if (isLoading && !showTemplateOverlay && requestedStep !== 2) {
     // Keep the editor chrome visible while the document loads: header skeleton + a
     // step-aware body skeleton (CV sheet + control panel, or letter sheet + panel).
     return (
-      <div className="h-macro dashboard-workspace flex flex-col overflow-hidden w-full" role="status" aria-label="Loading document">
+      <div className="fixed inset-0 lg:static lg:h-macro dashboard-workspace flex flex-col overflow-hidden w-full pb-[env(safe-area-inset-bottom)]" role="status" aria-label="Loading document">
         {/* Editor header skeleton — static chrome */}
         <header className="editor-header relative h-14 flex items-center justify-between gap-2 px-3 sm:px-6 bg-[var(--header-bg)] sticky top-0 z-[60]">
           <div className="flex items-center gap-3 min-w-0">
@@ -3936,10 +3935,11 @@ export default function ResumeEnhancerContainer({
   }
 
   return (
-    <div className="h-macro dashboard-workspace flex overflow-hidden w-full" data-zoom-guard-root={isZoomGuardedStep || undefined}>
+    <div
+      className="fixed inset-0 lg:static lg:h-macro dashboard-workspace flex overflow-hidden w-full pb-[env(safe-area-inset-bottom)]"
+      data-zoom-guard-root={isZoomGuardedStep || undefined}
+    >
       <ZoomGuard enabled={isZoomGuardedStep} />
-      {/* On-screen keyboard (mobile only) for canvas text editing on steps 2-5 */}
-      {showOnScreenKeyboard && <OnScreenKeyboard />}
       {/* Desktop Sidebar - Hidden on sm/md, visible on lg and up */}
       {state.currentStep === 1 && (
         <div
@@ -4097,7 +4097,7 @@ export default function ResumeEnhancerContainer({
 
         {/* Actions - Right side */}
         <div className={`flex items-center space-x-1 sm:space-x-2 shrink-0 ${
-          (state.currentStep > 1 || state.isTemplateOverlayOpen) ? 'lg:w-[280px] justify-end' : ''
+          (state.currentStep > 1 || state.isTemplateOverlayOpen) ? 'lg:min-w-[280px] justify-end' : ''
         }`}>
 
           {/* The onboarding "Save & Continue" button used to live here. It is now
@@ -4112,6 +4112,9 @@ export default function ResumeEnhancerContainer({
               Guest
             </span>
           )}
+
+          {/* Application Status Pill */}
+          <AutoApplyQueueWidget />
 
           {/* Theme Toggle */}
           <div className="shrink-0">

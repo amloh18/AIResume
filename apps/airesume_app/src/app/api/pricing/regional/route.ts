@@ -1,7 +1,10 @@
 // @ts-nocheck pre-existing type escape — removal tracked as R14 in docs/application-automation/fix-tasks.md
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
-import { detectUserRegion } from '@/lib/services/regionDetectionService';
+import {
+  detectUserRegionFromIpOrNull,
+  extractRequestRegionHeaders,
+} from '@/lib/services/regionDetectionService';
 
 /**
  * GET /api/pricing/regional?countryCode=IN
@@ -90,14 +93,18 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     let countryCode = searchParams.get('countryCode')?.toUpperCase();
 
-    // Auto-detect from IP if not provided
+    // Auto-detect from edge headers or client IP if not provided
     if (!countryCode) {
-      const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || undefined;
-      try {
-        const region = await detectUserRegion(ip);
-        countryCode = region?.countryCode || 'US';
-      } catch {
-        countryCode = 'US';
+      const { countryCode: headerCountryCode, clientIp } = extractRequestRegionHeaders(request.headers);
+      if (headerCountryCode) {
+        countryCode = headerCountryCode;
+      } else {
+        try {
+          const region = await detectUserRegionFromIpOrNull(clientIp);
+          countryCode = region?.countryCode || 'US';
+        } catch {
+          countryCode = 'US';
+        }
       }
     }
 

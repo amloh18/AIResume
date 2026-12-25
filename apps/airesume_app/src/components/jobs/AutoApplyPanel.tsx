@@ -22,15 +22,21 @@ import {
 import toast from '@/lib/hot-toast';
 import Link from 'next/link';
 import { ConnectedJobAccounts } from '@/components/dashboard/settings/ConnectedJobAccounts';
+import { usePaymentModal } from '@/contexts/PaymentModalContext';
 import ContextualLimitModal from './ContextualLimitModal';
 import type { UserEntitlements } from '@/lib/services/entitlement-service';
 import {
   deriveRemoteOnly,
   normalizeWorkplaceData,
+  normalizeWorkplaceTypes,
+  splitCountriesAndCities,
   workplaceLabelToId,
   WORKPLACE_ID_TO_LABEL,
+  SAVED_COUNTRIES_STORAGE_KEY,
+  JOB_SEARCH_PROFILE_UPDATED_EVENT,
   type WorkplaceType,
 } from '@/lib/jobs/workplace';
+import { CountrySelector, COUNTRIES_LIST } from '@/components/jobs/CountrySelector';
 import { readSessionCache, writeSessionCache } from '@/lib/utils/session-cache';
 import { formatResetLabel } from '@/lib/utils/reset-countdown';
 import { useEntitlements } from '@/lib/hooks/useEntitlements';
@@ -138,7 +144,6 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
   );
   const [saving, setSaving] = useState(false);
   const [newRole, setNewRole] = useState('');
-  const [newLocation, setNewLocation] = useState('');
   const [entitlements, setEntitlements] = useState<UserEntitlements | null>(null);
   const [limitModalOpen, setLimitModalOpen] = useState(false);
 
@@ -146,6 +151,7 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
   // below returns a skeleton early, so a hook called after that would change hook
   // order between the loading and loaded renders.
   const { getAutoApplyUsage, plan: currentPlan, planLabel } = useEntitlements();
+  const { openPaymentModal } = usePaymentModal();
   
   const [whatHappensOpen, setWhatHappensOpen] = useState(false);
 
@@ -240,6 +246,49 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
     if (!dataLoaded) return;
     writeSessionCache(prefsCacheKey, { preferences, savedPreferences });
   }, [dataLoaded, preferences, savedPreferences, prefsCacheKey]);
+
+  // Keep synced with changes made on the Jobs page (CountrySelector / Workplace pills)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleExternalProfileUpdate = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      if (!detail || detail.source === 'autoapply-panel') return;
+      setPreferences((prev) => {
+        const nextLocations = Array.isArray(detail.locations) ? detail.locations : prev.locations;
+        const nextWorkplaceTypes = Array.isArray(detail.workplaceTypes)
+          ? normalizeWorkplaceTypes(detail.workplaceTypes)
+          : prev.workplaceTypes;
+        const next: AutoApplyPreferences = {
+          ...prev,
+          locations: nextLocations,
+          workplaceTypes: nextWorkplaceTypes,
+          remoteOnly:
+            typeof detail.remoteOnly === 'boolean'
+              ? detail.remoteOnly
+              : deriveRemoteOnly(nextWorkplaceTypes),
+        };
+        setSavedPreferences((prevSaved) => {
+          if (!prevSaved) return prevSaved;
+          try {
+            const parsed = JSON.parse(prevSaved);
+            return JSON.stringify({
+              ...parsed,
+              locations: next.locations,
+              workplaceTypes: next.workplaceTypes,
+              remoteOnly: next.remoteOnly,
+            });
+          } catch {
+            return prevSaved;
+          }
+        });
+        return next;
+      });
+    };
+    window.addEventListener(JOB_SEARCH_PROFILE_UPDATED_EVENT, handleExternalProfileUpdate);
+    return () => {
+      window.removeEventListener(JOB_SEARCH_PROFILE_UPDATED_EVENT, handleExternalProfileUpdate);
+    };
+  }, []);
 
   const fetchEntitlements = async () => {
     try {
@@ -339,6 +388,26 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
       }
       toast.success('Preferences saved');
       setSavedPreferences(JSON.stringify(preferences));
+      const { countries: savedCountries } = splitCountriesAndCities(payload.locations);
+      if (typeof window !== 'undefined') {
+        try {
+          if (savedCountries.length > 0) {
+            localStorage.setItem(SAVED_COUNTRIES_STORAGE_KEY, JSON.stringify(savedCountries));
+          } else {
+            localStorage.removeItem(SAVED_COUNTRIES_STORAGE_KEY);
+          }
+        } catch {}
+        window.dispatchEvent(
+          new CustomEvent(JOB_SEARCH_PROFILE_UPDATED_EVENT, {
+            detail: {
+              source: 'autoapply-panel',
+              locations: payload.locations,
+              workplaceTypes: preferences.workplaceTypes,
+              remoteOnly: preferences.remoteOnly,
+            },
+          })
+        );
+      }
       await fetchEntitlements();
       onProfileSaved?.();
     } catch (error: any) {
@@ -370,39 +439,91 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
     }));
   };
 
-  const handleAddLocation = (locToAdd?: string) => {
-    const l = (locToAdd || newLocation).trim();
-    if (!l) return;
-    if (preferences.locations.includes(l)) {
-      setNewLocation('');
-      return;
+  const syncLocationAndWorkplace = (nextLocations: string[], nextWorkplaceTypes: WorkplaceType[]) => {
+    const nextRemoteOnly = deriveRemoteOnly(nextWorkplaceTypes);
+    const cleanLocations = nextLocations.filter((l) => !workplaceLabelToId(l.trim()));
+    const { countries: nextCountries } = splitCountriesAndCities(cleanLocations);
+
+    setSavedPreferences((prevSaved) => {
+      if (!prevSaved) return prevSaved;
+      try {
+        const parsed = JSON.parse(prevSaved);
+        return JSON.stringify({
+          ...parsed,
+          locations: cleanLocations,
+          workplaceTypes: nextWorkplaceTypes,
+          remoteOnly: nextRemoteOnly,
+        });
+      } catch {
+        return prevSaved;
+      }
+    });
+
+    if (typeof window !== 'undefined') {
+      try {
+        if (nextCountries.length > 0) {
+          localStorage.setItem(SAVED_COUNTRIES_STORAGE_KEY, JSON.stringify(nextCountries));
+        } else {
+          localStorage.removeItem(SAVED_COUNTRIES_STORAGE_KEY);
+        }
+      } catch {}
+      window.dispatchEvent(
+        new CustomEvent(JOB_SEARCH_PROFILE_UPDATED_EVENT, {
+          detail: {
+            source: 'autoapply-panel',
+            locations: cleanLocations,
+            workplaceTypes: nextWorkplaceTypes,
+            remoteOnly: nextRemoteOnly,
+          },
+        })
+      );
     }
+
+    fetch('/api/job-search-profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        updates: {
+          locations: cleanLocations,
+          workplaceTypes: nextWorkplaceTypes,
+          remoteOnly: nextRemoteOnly,
+        },
+      }),
+    }).catch(() => {});
+  };
+
+  const handleCountriesSelect = (nextCountries: string[]) => {
+    const { cities } = splitCountriesAndCities(preferences.locations);
+    const nextLocations = [...nextCountries, ...cities];
     setPreferences((prev) => ({
       ...prev,
-      locations: [...prev.locations, l],
+      locations: nextLocations,
     }));
-    setNewLocation('');
+    syncLocationAndWorkplace(nextLocations, preferences.workplaceTypes);
   };
 
   const handleRemoveLocation = (loc: string) => {
+    const nextLocations = preferences.locations.filter((l) => l !== loc);
     setPreferences((prev) => ({
       ...prev,
-      locations: prev.locations.filter((l) => l !== loc),
+      locations: nextLocations,
     }));
+    syncLocationAndWorkplace(nextLocations, preferences.workplaceTypes);
   };
 
   const toggleWorkplace = (type: string) => {
     const id: WorkplaceType = workplaceLabelToId(type) || (type.toLowerCase() as WorkplaceType);
-    setPreferences((prev) => {
-      const has = prev.workplaceTypes.includes(id);
-      const next = has ? prev.workplaceTypes.filter((t) => t !== id) : [...prev.workplaceTypes, id];
-      return {
-        ...prev,
-        workplaceTypes: next,
-        // Exclusively remote = remote-only constraint; anything else is open.
-        remoteOnly: deriveRemoteOnly(next),
-      };
-    });
+    const has = preferences.workplaceTypes.includes(id);
+    const nextWorkplaceTypes = has
+      ? preferences.workplaceTypes.filter((t) => t !== id)
+      : [...preferences.workplaceTypes, id];
+    const nextRemoteOnly = deriveRemoteOnly(nextWorkplaceTypes);
+    setPreferences((prev) => ({
+      ...prev,
+      workplaceTypes: nextWorkplaceTypes,
+      remoteOnly: nextRemoteOnly,
+    }));
+    syncLocationAndWorkplace(preferences.locations, nextWorkplaceTypes);
   };
 
   // UI-first loading state: render the real settings layout (headings + card
@@ -416,9 +537,6 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
             <div className="flex items-center gap-2 flex-wrap">
               <Zap className="w-5 h-5 text-lime-600 dark:text-[#013f2e]" />
               <h2 className="text-lg font-bold text-gray-900 dark:text-white">Application Automation</h2>
-              <span className="px-2.5 py-0.5 rounded-md text-xs font-bold dark:border-white/10 bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400">
-                Auto-Apply …
-              </span>
             </div>
             <div className="space-y-2.5 animate-pulse">
               <div className="h-3.5 w-3/4 bg-gray-100 dark:bg-gray-900 rounded" />
@@ -549,7 +667,9 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
 
   const hasChanges = JSON.stringify(preferences) !== savedPreferences && savedPreferences !== '';
   
-  const cityLocations = preferences.locations.filter((l) => !workplaceLabelToId(l.trim()));
+  const { countries: selectedCountries, cities: cityLocations } = splitCountriesAndCities(
+    preferences.locations
+  );
   const workplacePrefs = preferences.workplaceTypes.map((t) => WORKPLACE_ID_TO_LABEL[t] || t);
 
   const getExperienceLabel = (years: number) => {
@@ -579,16 +699,6 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
                   <h2 className="text-lg font-bold text-gray-900 dark:text-white">
                     Application Automation
                   </h2>
-                  <span className={`px-2.5 py-0.5 rounded-md text-xs font-bold border flex items-center gap-1.5 ${
-                    preferences.enabled
-                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                      : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-white/10'
-                  }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${
-                      preferences.enabled ? 'bg-emerald-500' : 'bg-gray-400'
-                    }`} />
-                    Auto-Apply {preferences.enabled ? 'Active' : 'Paused'}
-                  </span>
                 </div>
                 
                 <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 leading-relaxed pt-1">
@@ -664,8 +774,16 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
           {/* Live Usage Progress Block */}
           <div className="p-4 rounded-2xl bg-gray-50 dark:bg-white/[0.02] border border-gray-100 dark:border-white/5 space-y-2 mt-auto">
             <div className="flex items-center justify-between text-xs sm:text-sm">
-              <span className="font-bold text-gray-900 dark:text-white">
-                {currentPlan === 'focused' ? 'Auto-Apply today' : 'Applications this month'}
+              <span className="inline-flex items-center gap-2 font-bold text-gray-900 dark:text-white">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    preferences.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'
+                  }`}
+                  aria-label={preferences.enabled ? 'Auto-Apply active' : 'Auto-Apply paused'}
+                />
+                <span>
+                  {currentPlan === 'focused' ? 'Auto-Apply today' : 'Applications this month'}
+                </span>
               </span>
               <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-gray-200/60 dark:bg-white/10 text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                 {planLabel} · {entitlements?.billingInterval === 'yearly' ? 'Yearly' : 'Monthly'}
@@ -708,7 +826,7 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
             
             <div className="pt-1 flex justify-end">
               <Link
-                href="/dashboard/billing"
+                href="/dashboard/settings?tab=membership"
                 className="text-[11px] font-bold text-lime-600 dark:text-lime-400 hover:underline transition-colors"
               >
                 Manage subscription →
@@ -741,15 +859,16 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
                 </div>
               )}
               
-              {preferences.locations.length > 0 && (
+              {(selectedCountries.length > 0 || cityLocations.length > 0 || workplacePrefs.length > 0) && (
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-lime-600 dark:text-[#013f2e] mt-0.5 shrink-0" />
                   <div>
                     <span className="text-xs text-gray-400 dark:text-gray-500 uppercase tracking-wider font-bold block">Locations & Workplace</span>
                     <span>
                       {[
-                        cityLocations.join(', '), 
-                        workplacePrefs.join(' / ')
+                        selectedCountries.join(', '),
+                        cityLocations.join(', '),
+                        workplacePrefs.join(' / '),
                       ].filter(Boolean).join(' · ')}
                     </span>
                   </div>
@@ -859,13 +978,20 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
               />
             </button>
           ) : (
-            <Link
-              href="/dashboard/billing"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 text-xs font-extrabold transition-colors shrink-0"
+            <button
+              type="button"
+              onClick={() =>
+                openPaymentModal({
+                  preselectedPlanKey: 'focused_monthly',
+                  triggerContext: 'daily-auto-apply-settings',
+                  returnUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-lime-500 hover:bg-lime-400 text-zinc-950 text-xs font-extrabold transition-colors shrink-0 cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" />
               Upgrade to Focused
-            </Link>
+            </button>
           )}
         </div>
 
@@ -874,12 +1000,19 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
             <span>
               Scheduled Daily Job Application (up to 50 auto-applications/day inside your custom time window + daily email metrics report) is exclusive to the <strong className="text-gray-900 dark:text-white">Focused</strong> plan.
             </span>
-            <Link
-              href="/dashboard/billing"
-              className="font-bold text-lime-600 dark:text-lime-400 hover:underline whitespace-nowrap"
+            <button
+              type="button"
+              onClick={() =>
+                openPaymentModal({
+                  preselectedPlanKey: 'focused_monthly',
+                  triggerContext: 'daily-auto-apply-settings',
+                  returnUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+                })
+              }
+              className="font-bold text-lime-600 dark:text-lime-400 hover:underline whitespace-nowrap cursor-pointer"
             >
               View Focused Plan →
-            </Link>
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-gray-100 dark:border-white/5">
@@ -1138,45 +1271,60 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
               </div>
             </div>
 
-            {/* City Locations */}
+            {/* Locations — synced with Jobs Hub CountrySelector */}
             <div className="space-y-2 pt-1">
-              <span className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">Target Cities / Regions</span>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newLocation}
-                  onChange={(e) => setNewLocation(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddLocation())}
-                  placeholder="e.g. Bangalore, London"
-                  className="flex-1 px-4 py-2 text-xs sm:text-sm rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-[#1a230f] text-gray-900 dark:text-white outline-none focus:border-lime-500 shadow-2xs"
+              <span className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider block">
+                Location
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <CountrySelector
+                  value={selectedCountries}
+                  onChange={handleCountriesSelect}
+                  align="left"
+                  variant="default"
                 />
-                <button
-                  type="button"
-                  onClick={() => handleAddLocation()}
-                  className="px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-white/10 dark:hover:bg-white/20 text-gray-800 dark:text-white rounded-xl text-xs sm:text-sm font-bold transition-colors shadow-2xs shrink-0"
-                >
-                  Add
-                </button>
               </div>
 
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {cityLocations.map((loc) => (
-                  <span
-                    key={loc}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-gray-100 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-xs font-medium text-gray-700 dark:text-gray-300"
-                  >
-                    <span>{loc}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveLocation(loc)}
-                      aria-label={`Remove ${loc}`}
-                      className="hover:text-red-500 ml-0.5"
+              {(selectedCountries.length > 0 || cityLocations.length > 0) && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {selectedCountries.map((country) => {
+                    const countryObj = COUNTRIES_LIST.find((c) => c.name === country);
+                    return (
+                      <span
+                        key={country}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-lime-50/70 dark:bg-lime-950/30 border border-lime-200 dark:border-lime-800/50 rounded-xl text-xs font-medium text-lime-900 dark:text-lime-200"
+                      >
+                        {countryObj?.flag && <span>{countryObj.flag}</span>}
+                        <span>{country}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveLocation(country)}
+                          aria-label={`Remove ${country}`}
+                          className="hover:text-red-500 ml-0.5"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                  {cityLocations.map((loc) => (
+                    <span
+                      key={loc}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-gray-100 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-xs font-medium text-gray-700 dark:text-gray-300"
                     >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
+                      <span>{loc}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveLocation(loc)}
+                        aria-label={`Remove ${loc}`}
+                        className="hover:text-red-500 ml-0.5"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

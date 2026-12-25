@@ -1021,8 +1021,10 @@ export default function Step1Dashboard({
   const kpiStats = React.useMemo(() => {
     const now = Date.now();
     const weekMs = 7 * 24 * 60 * 60 * 1000;
+    const nonArchivedCVs = existingCVs.filter((cv) => cv.status !== 'archived');
+    const nonArchivedOwnedCVs = userOwnedCVs.filter((cv) => cv.status !== 'archived');
 
-    const cvsThisWeek = userOwnedCVs.filter((c) => {
+    const cvsThisWeek = nonArchivedOwnedCVs.filter((c) => {
       const t = new Date(c.createdAt || c.updatedAt).getTime();
       return !isNaN(t) && now - t < weekMs;
     }).length;
@@ -1032,15 +1034,17 @@ export default function Step1Dashboard({
       return !isNaN(t) && now - t < weekMs;
     }).length;
 
-    const scoredCVs = userOwnedCVs.filter(cv => getScoreForCV(cv) !== undefined);
+    const scoredCVs = nonArchivedCVs.filter(cv => getScoreForCV(cv) !== undefined);
     const avgAts = scoredCVs.length > 0 
       ? Math.round(scoredCVs.reduce((sum, cv) => sum + (getScoreForCV(cv) ?? 0), 0) / scoredCVs.length) 
       : 0;
     const strongAts = scoredCVs.filter(cv => (getScoreForCV(cv) ?? 0) >= 70).length;
-    const journeyCount = existingCVs.filter(isJourneyCv).length;
+    const journeyCount = nonArchivedCVs.filter(isJourneyCv).length;
+    const totalCvCount = nonArchivedCVs.length;
+    const totalDocCount = totalCvCount + allCoverLetters.length;
 
     return {
-      cvCount: userOwnedCVs.length,
+      cvCount: nonArchivedOwnedCVs.length,
       cvsThisWeek,
       clCount: allCoverLetters.length,
       coverLettersThisWeek,
@@ -1048,12 +1052,40 @@ export default function Step1Dashboard({
       strongAts,
       scoredCount: scoredCVs.length,
       journeyCount,
+      totalCvCount,
+      totalDocCount,
     };
   }, [userOwnedCVs, allCoverLetters, existingCVs, getScoreForCV]);
 
   const [filterType, setFilterType] = useState<'all' | 'cv' | 'cover-letter' | 'master' | 'standalone' | 'journey' | 'interview-ready' | 'archived'>('all');
 
   const kpiMetrics = React.useMemo(() => [
+    {
+      id: 'avg-ats',
+      label: 'Avg. ATS Score',
+      value: kpiStats.avgAts > 0 ? `${kpiStats.avgAts}%` : '—',
+      icon: <Target size={16} strokeWidth={1.75} />,
+      trend: kpiStats.scoredCount > 0 ? `Across ${kpiStats.scoredCount} scored` : 'No scores yet',
+      trendUp: kpiStats.avgAts >= 70,
+      active: false,
+      onClick: () => {
+        setFilterType(prev => (prev === 'interview-ready' ? 'all' : 'interview-ready'));
+      },
+    },
+    {
+      id: 'interview-ready',
+      label: 'Interview Ready',
+      value: String(kpiStats.strongAts),
+      icon: <Award size={16} strokeWidth={1.75} />,
+      trend: kpiStats.strongAts > 0 
+        ? `${Math.round((kpiStats.strongAts / Math.max(kpiStats.scoredCount, 1)) * 100)}% scored ≥ 70%` 
+        : (kpiStats.totalCvCount > 0 ? 'Aim for 70%+ score' : 'Create a resume'),
+      trendUp: kpiStats.strongAts > 0,
+      active: filterType === 'interview-ready',
+      onClick: () => {
+        setFilterType(prev => (prev === 'interview-ready' ? 'all' : 'interview-ready'));
+      },
+    },
     {
       id: 'resumes',
       label: 'Resumes',
@@ -1079,32 +1111,6 @@ export default function Step1Dashboard({
       },
     },
     {
-      id: 'avg-ats',
-      label: 'Avg. ATS Score',
-      value: kpiStats.avgAts > 0 ? `${kpiStats.avgAts}%` : '—',
-      icon: <Target size={16} strokeWidth={1.75} />,
-      trend: kpiStats.scoredCount > 0 ? `Across ${kpiStats.scoredCount} scored` : 'No scores yet',
-      trendUp: kpiStats.avgAts >= 70,
-      active: filterType === 'interview-ready',
-      onClick: () => {
-        setFilterType(prev => (prev === 'interview-ready' ? 'all' : 'interview-ready'));
-      },
-    },
-    {
-      id: 'interview-ready',
-      label: 'Interview Ready',
-      value: String(kpiStats.strongAts),
-      icon: <Award size={16} strokeWidth={1.75} />,
-      trend: kpiStats.strongAts > 0 
-        ? `${Math.round((kpiStats.strongAts / Math.max(kpiStats.scoredCount, 1)) * 100)}% scored ≥ 70%` 
-        : (kpiStats.cvCount > 0 ? 'Aim for 70%+ score' : 'Create a resume'),
-      trendUp: kpiStats.strongAts > 0,
-      active: filterType === 'interview-ready',
-      onClick: () => {
-        setFilterType(prev => (prev === 'interview-ready' ? 'all' : 'interview-ready'));
-      },
-    },
-    {
       id: 'tailored',
       label: 'Tailored to Jobs',
       value: String(kpiStats.journeyCount),
@@ -1119,10 +1125,10 @@ export default function Step1Dashboard({
     {
       id: 'total-documents',
       label: 'Total Documents',
-      value: String(kpiStats.cvCount + kpiStats.clCount),
+      value: String(kpiStats.totalDocCount),
       icon: <FileText size={16} strokeWidth={1.75} />,
-      trend: `${kpiStats.cvCount} resumes · ${kpiStats.clCount} cover letters`,
-      trendUp: kpiStats.cvCount + kpiStats.clCount > 0,
+      trend: `${kpiStats.totalCvCount} resumes · ${kpiStats.clCount} cover letters`,
+      trendUp: kpiStats.totalDocCount > 0,
       active: filterType === 'all',
       onClick: () => {
         setFilterType('all');
@@ -1496,25 +1502,20 @@ export default function Step1Dashboard({
       if (filterType === 'archived') return isArchived;
       if (isArchived) return false;
       /*
-        The "Tailored to Jobs" filter is the one place journey CVs are listed —
-        it is an explicit request for them. Every other view shows only the CVs
-        the user owns, so generated per-job documents do not crowd the library.
+        "All Documents" (filterType === 'all') shows every non-archived document
+        including Profile CV, Custom/Other CVs, Tailored/Job-Based CVs, and
+        Cover Letters (matching the Total Documents KPI).
       */
-      if (filterType === 'journey') return isJourneyCv(cv);
-      if (isJourneyCv(cv)) return false;
-      /*
-        The profile is identified by `cvType` *or* the master flag. A CV whose profile
-        flag was set by the old "make primary" flow kept `cvType: 'standalone'`, so
-        filtering on the type alone produced an empty "Profile CV" view even though
-        the profile existed (and the KPI above still counted it).
-      */
-      const isMaster = cv.cvType === 'master' || (cv.metadata as any)?.isMaster === true;
-      if (filterType === 'master') return isMaster;
-      if (filterType === 'all' || filterType === 'cv') return true;
+      if (filterType === 'all') return true;
       if (filterType === 'interview-ready') {
         const score = getScoreForCV(cv);
         return score !== undefined && score >= 70;
       }
+      if (filterType === 'journey') return isJourneyCv(cv);
+      if (isJourneyCv(cv)) return false;
+      const isMaster = cv.cvType === 'master' || (cv.metadata as any)?.isMaster === true;
+      if (filterType === 'master') return isMaster;
+      if (filterType === 'cv') return true;
       if (isMaster) return false;
       return cv.cvType === filterType;
     });
@@ -2163,25 +2164,29 @@ export default function Step1Dashboard({
                     <div className="flex items-center bg-white dark:bg-[#141810] p-1 rounded-xl border border-gray-200 dark:border-white/10 shadow-2xs w-fit h-10">
                       <button
                         onClick={() => handleViewLayoutChange('grid')}
-                        className={`flex items-center gap-1 px-4 h-full rounded-lg text-xs font-bold transition-all ${
+                        title="Grid view"
+                        aria-label="Grid view"
+                        className={`flex items-center gap-1 px-2.5 sm:px-4 h-full rounded-lg text-xs font-bold transition-all ${
                           viewLayout === 'grid'
                             ? 'bg-[#013f2e] text-white dark:bg-[#36D39B] dark:text-[#013f2e] shadow-md'
                             : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
                         }`}
                       >
                         <Grid className="w-3.5 h-3.5" />
-                        Grid
+                        <span className="hidden sm:inline">Grid</span>
                       </button>
                       <button
                         onClick={() => handleViewLayoutChange('list')}
-                        className={`flex items-center gap-1 px-4 h-full rounded-lg text-xs font-bold transition-all ${
+                        title="List view"
+                        aria-label="List view"
+                        className={`flex items-center gap-1 px-2.5 sm:px-4 h-full rounded-lg text-xs font-bold transition-all ${
                           viewLayout === 'list'
                             ? 'bg-[#013f2e] text-white dark:bg-[#36D39B] dark:text-[#013f2e] shadow-md'
                             : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
                         }`}
                       >
                         <List className="w-3.5 h-3.5" />
-                        List
+                        <span className="hidden sm:inline">List</span>
                       </button>
                     </div>
                   </div>

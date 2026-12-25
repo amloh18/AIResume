@@ -3,7 +3,8 @@
 
 import React, { useState, useEffect, useImperativeHandle, forwardRef, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { GripVertical, Download, Plus, LayoutTemplate, Save, RefreshCw, Layers, Check, Search, Filter, Briefcase, PlusCircle, Trash2, ChevronUp, ChevronDown, ImageIcon, ArrowRight, Loader2, PlayCircle, Eye, MousePointer2, Wand2, Quote, FileText, Palette, FileJson, X, Sparkles, Copy, CopyCheck, AlertCircle, Undo, Redo, Bug } from 'lucide-react';
+import { GripVertical, Download, Plus, LayoutTemplate, Save, RefreshCw, Layers, Check, Search, Filter, Briefcase, PlusCircle, Trash2, ChevronUp, ChevronDown, ImageIcon, ArrowRight, Loader2, PlayCircle, Eye, MousePointer2, Wand2, Quote, FileText, Palette, FileJson, X, Copy, CopyCheck, AlertCircle, Undo, Redo, Bug } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import { CANVAS_TEMPLATES, SNIPPETS, TITLE_STYLES, SNIPPET_FAMILIES, ATS_SNIPPETS } from './registry';
 import { EditableField, CanvasSnippet, CanvasZone, StaticLayoutRenderer, FloatingToolbar, CanvasToolRail, CanvasContext } from './components/CoreUI';
 import { AnalysisHighlightOverlay } from './components/AnalysisHighlightOverlay';
@@ -108,12 +109,6 @@ export interface CVCanvasBuilderProps {
   role?: string | null;
   moriChatMode?: boolean;
   isGuestMode?: boolean;
-  /**
-   * When true and the document has 2+ pages, the canvas lays pages out two per
-   * row (a "spread") instead of a single centered column. The editor uses this
-   * for its wide, panel-closed state.
-   */
-  spread?: boolean;
   /**
    * Reports the canvas' natural content height (pages + canvas padding + the
    * strip the zoom/page tools occupy). The editor shell uses it to shrink the
@@ -277,7 +272,7 @@ const FloatingAICard = ({ pointSuggestion, setPointSuggestion, handleFetchSugges
           <div className="flex flex-col gap-2">
             <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">Targeted Refinement</p>
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => handleFetchSuggestion('star')} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 rounded-lg text-small font-bold transition-all border border-blue-500/20"><Sparkles size={12}/> STAR Method</button>
+              <button onClick={() => handleFetchSuggestion('star')} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 rounded-lg text-small font-bold transition-all border border-blue-500/20"><MoriAssistantIcon size={12}/> STAR Method</button>
               <button onClick={() => handleFetchSuggestion('quantify')} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 rounded-lg text-small font-bold transition-all border border-purple-500/20"># Quantify</button>
               <button onClick={() => handleFetchSuggestion('concise')} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 rounded-lg text-small font-bold transition-all border border-orange-500/20">✂️ Concise</button>
               <button onClick={() => handleFetchSuggestion('action_verbs')} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg text-small font-bold transition-all border border-emerald-500/20">🚀 Power Verbs</button>
@@ -467,7 +462,7 @@ const pickAddTargetZone = (zones: Record<string, any[]>, templateType?: string) 
   return keys.find((key) => key !== 'header') || keys[0] || 'main';
 };
 
-const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ cvData, onDataChange, theme = 'dark', template, onTemplateChange, readOnly = false, cvId, jobId, role, moriChatMode = false, isGuestMode = false, spread = false, onCanvasContentHeightChange }, ref) => {
+const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ cvData, onDataChange, theme = 'dark', template, onTemplateChange, readOnly = false, cvId, jobId, role, moriChatMode = false, isGuestMode = false, onCanvasContentHeightChange }, ref) => {
   // Page count and viewport are tracked before the fit hook below so auto-fit
   // can account for the doubled document width when pages are laid out side by
   // side.
@@ -601,27 +596,8 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
   // a Letter document stops being auto-fit against the fixed A4 width.
   const activePageWidthPx = getPageDimensions(design.pageSize).widthPx;
   const activePageHeightPx = getPageDimensions(design.pageSize).heightPx;
-  // Mirrors the responsive `--cv-page-gap` produced by computeCanvasLayoutMetrics
-  // so the auto-fit width matches the rendered spread exactly.
   const spreadGapPx = viewport.width < 768 ? 24 : viewport.width < 1280 ? 32 : 40;
 
-  /* ─── Two-up needs ROOM, not just a closed panel ────────────────────────
-   * `spread` arrives from the editor shell as `!activeUtilityPanel`, i.e. it
-   * says "the panel is closed, so the canvas is wide". That is a statement about
-   * the EDITOR layout, not about the screen. On a ~1000px viewport the workspace
-   * is roughly 1000px wide while two A4 pages plus their gutter need ~1630px, so
-   * the spread was laid out into a box that could never hold it: the auto-fit
-   * fell to its 50% floor and both pages rendered too small to read.
-   *
-   * So gate it on a MEASUREMENT. `spreadHasRoom` is set by the ResizeObserver
-   * below from the same expression the fit uses for the spread width, plus the
-   * fit's own horizontal padding — so "it fits" here means exactly "the auto-fit
-   * will not have to scale the spread down to place it".
-   *
-   * Starts FALSE on purpose: the first paint is single-column and the observer
-   * promotes it a frame later. Starting optimistic would flash a two-up layout
-   * into a container that cannot hold it, which is the bug being fixed. */
-  const [spreadHasRoom, setSpreadHasRoom] = useState(false);
   const isStyleSelectorMode = Boolean(!readOnly && replacingSnippet && !replacingSnippet.isAdd);
   const activeStyleBlockId: string | undefined = isStyleSelectorMode
     ? zones?.[replacingSnippet.zoneId]?.[replacingSnippet.index]?.id
@@ -643,8 +619,7 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
     return 0;
   }, [isStyleSelectorMode, activeStyleBlockId, pageAssignments]);
 
-  const isSpread = spread && totalPagesCount === 2 && spreadHasRoom && !isStyleSelectorMode;
-  const documentFitWidthPx = isSpread ? activePageWidthPx * 2 + spreadGapPx : activePageWidthPx;
+  const documentFitWidthPx = activePageWidthPx;
   // Space reserved under the sheet for the zoom / page-size / undo tools, which
   // are pinned to the bottom of the workspace. Without it they would overlap the
   // page once the canvas shrinks to hug the content. Declared up here (rather
@@ -672,23 +647,17 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
 
   const [workspaceHeight, setWorkspaceHeight] = useState(0);
 
-  /* Keeps `spreadHasRoom` honest — see the note where it is declared.
-   *
-   * Observed on the WORKSPACE, not the window: the workspace is the element the
-   * auto-fit measures, and it is what changes when the utility panel opens. */
   useEffect(() => {
     const el = workspaceRef.current;
     if (!el) return undefined;
     const measure = () => {
-      const needed = activePageWidthPx * 2 + spreadGapPx + FIT_PADDING_X_PX;
-      setSpreadHasRoom(el.clientWidth >= needed);
       setWorkspaceHeight(el.clientHeight);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [activePageWidthPx, spreadGapPx]);
+  }, []);
 
   // Element whose measured height is the canvas' natural content height.
   const canvasContentRef = useRef<HTMLDivElement | null>(null);
@@ -707,7 +676,7 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [totalPagesCount, isSpread, activePageHeightPx]);
+  }, [totalPagesCount, activePageHeightPx]);
 
   useEffect(() => {
     if (!isStyleSelectorMode) return;
@@ -720,7 +689,7 @@ const CVCanvasEngine = forwardRef<CVCanvasBuilderRef, CVCanvasBuilderProps>(({ c
   }, [isStyleSelectorMode, styleSelectorPageIdx, workspaceRef]);
 
   const visiblePagesCount = isStyleSelectorMode ? 1 : totalPagesCount;
-  const rows = isSpread ? Math.ceil(visiblePagesCount / 2) : visiblePagesCount;
+  const rows = visiblePagesCount;
   const estimatedUnscaledHeight = rows * activePageHeightPx + Math.max(0, rows - 1) * spreadGapPx;
   const unscaledHeight = contentNaturalHeight > 0 ? contentNaturalHeight : estimatedUnscaledHeight;
   const scaledHeight = Math.round(unscaledHeight * (zoom / 100));
@@ -1400,7 +1369,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
       observer.disconnect();
       window.removeEventListener('resize', report);
     };
-  }, [onCanvasContentHeightChange, layoutMetrics.workspacePaddingY, readOnly, zoom, totalPagesCount, isSpread]);
+  }, [onCanvasContentHeightChange, layoutMetrics.workspacePaddingY, readOnly, zoom, totalPagesCount]);
 
   const canvasStyleVars = useMemo(() => ({
     width: 'var(--cv-page-width)',
@@ -2154,11 +2123,28 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
   };
 
   const handleReplaceClick = (zoneId: string, index: number, currentType: string) => {
+    const bareZone = bareCanvasZoneId(zoneId);
+    const block = zones?.[bareZone]?.[index];
+    if (block?.id && selectedBlockIdRef.current !== block.id) {
+      setSelectedBlockId(block.id);
+    }
+    if (
+      replacingSnippet &&
+      !replacingSnippet.isAdd &&
+      replacingSnippet.zoneId === bareZone &&
+      replacingSnippet.index === index &&
+      replacingSnippet.currentType === currentType
+    ) {
+      return;
+    }
     const category = SNIPPETS[currentType]?.category;
     setActiveSidebar(null);
     setIsTemplateModalOpen(false);
     window.dispatchEvent(new CustomEvent('close-utility-panel', { detail: { keepReplacing: true } }));
-    setReplacingSnippet({ zoneId: bareCanvasZoneId(zoneId), index, currentType, category, isAdd: false });
+    setReplacingSnippet({ zoneId: bareZone, index, currentType, category, isAdd: false });
+    window.dispatchEvent(new CustomEvent('mori-remeasure'));
+    setTimeout(() => window.dispatchEvent(new CustomEvent('mori-remeasure')), 140);
+    setTimeout(() => window.dispatchEvent(new CustomEvent('mori-remeasure')), 300);
   };
   /**
    * Open the section catalogue, or add a KNOWN style immediately.
@@ -3087,15 +3073,9 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
     return (
       <div
         id="cv-document-root"
-        className={`cv-document ${
-          isSpread
-            ? 'grid grid-cols-2 items-start justify-items-center gap-[var(--cv-page-gap)]'
-            : 'flex flex-col items-center gap-[var(--cv-page-gap)]'
-        }`}
+        className="cv-document flex flex-col items-center gap-[var(--cv-page-gap)]"
         style={{
-          width: isSpread
-            ? 'calc(var(--cv-page-width) * 2 + var(--cv-page-gap))'
-            : 'var(--cv-page-width)',
+          width: 'var(--cv-page-width)',
         }}
       >
         {pages.map(pageIdx => {
@@ -3419,11 +3399,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                   "this is editable" hover tint. */}
               <div
                 className="cv-document-wrapper relative"
-                style={
-                  isSpread
-                    ? { ...canvasStyleVars, width: 'calc(var(--cv-page-width) * 2 + var(--cv-page-gap))' }
-                    : canvasStyleVars
-                }
+                style={canvasStyleVars}
               >
                 {renderCanvasLayout()}
                 {debugMode && debugInfo && (
@@ -3469,7 +3445,17 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
               zoom={zoom}
               workspaceRef={workspaceRef}
               onSelectSnippet={(snippetId) => executeReplaceOrAdd(snippetId, replacingSnippet)}
-              onClose={() => setReplacingSnippet(null)}
+              onClose={() => {
+                setReplacingSnippet(null);
+                window.dispatchEvent(new CustomEvent('mori-remeasure'));
+                setTimeout(() => window.dispatchEvent(new CustomEvent('mori-remeasure')), 140);
+              }}
+              onBackdropClose={() => {
+                setReplacingSnippet(null);
+                setSelectedBlockId(null);
+                window.dispatchEvent(new CustomEvent('mori-close-menus'));
+                window.dispatchEvent(new CustomEvent('mori-remeasure'));
+              }}
             />
           )}
 
@@ -4037,7 +4023,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                     onClick={() => void openSkillsSuggestions()}
                     className="w-full mt-1.5 justify-center px-3 py-1.5 text-xs font-bold rounded-lg uppercase tracking-wider border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5 hover:bg-emerald-500/15 transition-all shadow-xs"
                   >
-                    <Sparkles size={12} />
+                    <MoriAssistantIcon size={12} />
                     AI Skill Recommendations
                   </button>
                 )}
@@ -4101,7 +4087,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
                           )}
                           {isRecommended && !isCurrent && (
                             <span className="bg-emerald-500/10 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[7px] px-1.5 py-0.5 rounded font-bold tracking-widest uppercase flex items-center gap-0.5">
-                              <Sparkles size={7}/> RECOMMEND
+                              <MoriAssistantIcon size={7}/> RECOMMEND
                             </span>
                           )}
                           {isATS && (
@@ -4294,6 +4280,9 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
          * mask. The blur is applied per section rather than to the page: a
          * filter on an ancestor cannot be undone by a descendant, so blurring
          * the page would blur the selected section too. */
+        .cv-section-wrapper {
+          border-radius: 0.75rem;
+        }
         .cv-has-selection .cv-section-wrapper {
           filter: blur(2px);
           opacity: 0.4;
@@ -4302,6 +4291,7 @@ ${JSON.stringify(DEFAULT_UNIFIED_CV_DATA, null, 2)}`;
         .cv-has-selection .cv-section-wrapper[data-selected="true"] {
           filter: none;
           opacity: 1;
+          border-radius: 0.75rem;
         }
         /* ─── ONE BORDER ON THE SELECTED SECTION ────────────────────
          * The section frame owns the only lime box. Anything nested inside it

@@ -977,22 +977,24 @@ export default function CommsPanel({ metrics, initialJobId }: { metrics?: any; i
           {/* Compose — a new message, not a reply to a thread */}
           <button
             onClick={openCompose}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#013f2e] dark:bg-[#36D39B] dark:text-gray-950 rounded-lg hover:bg-[#025c43] dark:hover:bg-[#2ec58f] transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-[#013f2e] dark:bg-[#36D39B] dark:text-gray-950 rounded-lg hover:bg-[#025c43] dark:hover:bg-[#2ec58f] transition-colors shadow-2xs"
             title="Write a new email from your application address"
+            aria-label="Compose email"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Compose</span>
+            <span className="hidden sm:inline">Compose</span>
           </button>
 
           {/* Sync Button */}
           <button
             onClick={handleSync}
             disabled={syncing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg hover:bg-gray-50 dark:hover:bg-white/10 transition-colors shadow-2xs disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-lg hover:bg-gray-50 dark:hover:bg-white/10 transition-colors shadow-2xs disabled:opacity-50"
             title="Sync latest emails from mail server"
+            aria-label={syncing ? 'Syncing inbox' : 'Sync inbox'}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            <span>{syncing ? 'Syncing...' : 'Sync Inbox'}</span>
+            <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync Inbox'}</span>
           </button>
         </div>
       </div>

@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import {
   Globe,
-  Briefcase,
   Linkedin,
   Sparkles,
   CheckCircle2,
@@ -12,6 +11,7 @@ import {
   Settings2,
   Puzzle,
 } from 'lucide-react';
+import { IndeedIcon, NaukriIcon } from '@/components/icons/PortalBrandIcons';
 import toast from '@/lib/hot-toast';
 import {
   JOB_SOURCE_PROVIDERS,
@@ -28,8 +28,8 @@ import PortalConnectModal from './PortalConnectModal';
 import PortalManageDialog from './PortalManageDialog';
 
 const SOURCE_ICONS: Record<JobSourceProvider, React.ComponentType<{ className?: string }>> = {
-  naukri: Globe,
-  indeed: Briefcase,
+  naukri: NaukriIcon,
+  indeed: IndeedIcon,
   linkedin: Linkedin,
 };
 

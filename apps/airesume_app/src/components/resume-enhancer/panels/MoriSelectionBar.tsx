@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, Sparkles } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import { moriChatStore } from '@/lib/stores/moriChatStore';
 
 export type MoriDocument = 'cv' | 'cover-letter';
@@ -78,7 +79,7 @@ const ASK_PLACEHOLDER = 'ASK Mori AI for adjustments';
 /* ── Geometry ─────────────────────────────────────────────────────────────── */
 const MARGIN = 12;
 /** Gap between the target, the search bar, the chips and the conversation. */
-const GAP = 10;
+const GAP = 6;
 const BAR_W = 340;
 const BAR_H = 44;
 const CHIP_H = 28;
@@ -167,6 +168,7 @@ const MoriSelectionBar: React.FC<MoriSelectionBarProps> = ({ document: doc, enab
   const [sheetRect, setSheetRect] = useState<DOMRect | null>(null);
   /** The bottom page controls container — used to align the full-CV bar inline with controls. */
   const [controlsRect, setControlsRect] = useState<DOMRect | null>(null);
+  const [isCarouselOpen, setIsCarouselOpen] = useState(false);
   const [value, setValue] = useState('');
 
   /** The suggestion-pill stack. */
@@ -352,6 +354,7 @@ const MoriSelectionBar: React.FC<MoriSelectionBarProps> = ({ document: doc, enab
       setSheetRect(sheet ? sheet.getBoundingClientRect() : null);
       const pageControls = document.querySelector('[data-canvas-page-controls]') as HTMLElement | null;
       setControlsRect(pageControls ? pageControls.getBoundingClientRect() : null);
+      setIsCarouselOpen(Boolean(document.querySelector('[data-section-carousel-overlay]')));
     };
     measure();
 
@@ -362,9 +365,14 @@ const MoriSelectionBar: React.FC<MoriSelectionBarProps> = ({ document: doc, enab
       window.setTimeout(measure, 280);
     };
     window.addEventListener('cv-canvas-reordered', onCanvasReordered);
+    window.addEventListener('mori-remeasure', onCanvasReordered);
 
-    const ro = typeof ResizeObserver !== 'undefined' && anchor.el ? new ResizeObserver(measure) : null;
-    if (ro && anchor.el) ro.observe(anchor.el);
+    const workspaceEl = document.querySelector('[data-cv-workspace]') as HTMLElement | null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro) {
+      if (anchor.el) ro.observe(anchor.el);
+      if (workspaceEl) ro.observe(workspaceEl);
+    }
 
     const zoomLayer = document.querySelector('[data-cv-zoom-layer]');
     const mo = zoomLayer && typeof MutationObserver !== 'undefined' ? new MutationObserver(measure) : null;
@@ -375,6 +383,7 @@ const MoriSelectionBar: React.FC<MoriSelectionBarProps> = ({ document: doc, enab
     window.addEventListener('resize', measure);
     return () => {
       window.removeEventListener('cv-canvas-reordered', onCanvasReordered);
+      window.removeEventListener('mori-remeasure', onCanvasReordered);
       ro?.disconnect();
       mo?.disconnect();
       scrollContainers.forEach(c => c.removeEventListener('scroll', measure));
@@ -459,29 +468,46 @@ const MoriSelectionBar: React.FC<MoriSelectionBarProps> = ({ document: doc, enab
   const rawChipsLeft = sheetRect
     ? sheetRect.right + GAP
     : chipRightLimit - CHIP_MAX_W;
+  const gutterAvailable = sheetRect ? chipRightLimit - (sheetRect.right + GAP) : 0;
+  const placeChipsBelowBar = isCarouselOpen || !sheetRect || gutterAvailable < 185;
   const chipsLeft = Math.max(MARGIN, Math.min(rawChipsLeft, viewportW - MARGIN - CHIP_MIN_W));
   const chipStackW = Math.min(CHIP_MAX_W, Math.max(CHIP_MIN_W, chipRightLimit - chipsLeft));
 
   /* ── Vertical ──────────────────────────────────────────────────────────────
    * Only the bar has to be placed now: the conversation lives in the editor's
    * AI panel, so nothing has to be reserved beside the target for it. */
+  const mobileDockEl = typeof document !== 'undefined'
+    ? (document.querySelector('[data-mobile-style-dock]') as HTMLElement | null)
+    : null;
+  const mobileDockRect = mobileDockEl && mobileDockEl.offsetHeight > 0
+    ? mobileDockEl.getBoundingClientRect()
+    : null;
+  const bottomBoundary = Math.min(
+    viewportH - MARGIN,
+    mobileDockRect ? mobileDockRect.top - GAP : viewportH - MARGIN,
+    !isDocument && controlsRect && controlsRect.height > 0 && controlsRect.top > rect.top
+      ? controlsRect.top - GAP
+      : viewportH - MARGIN
+  );
+
   let barTop: number;
+  let placedAboveSection = false;
 
   if (isDocument) {
-    /* Pinned inline with the bottom page controls; the conversation grows
-       UPWARD from the bar, leaving the paper itself uncovered. */
+    /* Pinned inline with the bottom page controls. */
     if (controlsRect && controlsRect.height > 0) {
-      barTop = controlsRect.top + (controlsRect.height - BAR_H) / 2;
+      barTop = Math.min(
+        controlsRect.top + (controlsRect.height - BAR_H) / 2,
+        Math.max(MARGIN, viewportH - MARGIN - BAR_H)
+      );
     } else {
       const frame = canvasRect;
       const bottom = frame ? frame.bottom : viewportH;
-      barTop = clamp(bottom - MARGIN - BAR_H, MARGIN, viewportH - MARGIN - BAR_H);
+      barTop = clamp(bottom - MARGIN - BAR_H, MARGIN, Math.max(MARGIN, viewportH - MARGIN - BAR_H));
     }
   } else {
-    /* Outside the section, centred on it. Prefer BELOW: the conversation then
-       opens into the empty paper under the section, which is what keeps the
-       section visible while the chat is expanded. Above is the fallback for a
-       section that runs past the bottom of the viewport.
+    /* Outside the section, centred on it. Prefer BELOW close to the section edge.
+       Above is the fallback when below collides with the viewport bottom or bottom dock.
        When placed ABOVE, offset so the top format rail (CanvasToolRail) remains
        completely visible. */
     const toolrailEl = typeof document !== 'undefined'
@@ -489,26 +515,30 @@ const MoriSelectionBar: React.FC<MoriSelectionBarProps> = ({ document: doc, enab
       : null;
     const isToolrailVisible = toolrailEl && !toolrailEl.classList.contains('invisible') && toolrailEl.offsetHeight > 0;
     const toolrailRect = isToolrailVisible ? toolrailEl.getBoundingClientRect() : null;
-    const toolrailOffset = 54; // 36px bar height + 14px gap + 4px breather
+    const toolrailOffset = 48; // 36px bar height + 6px gap + 6px breather
     const effectiveTopAnchor = (toolrailRect && toolrailRect.top < rect.top && toolrailRect.bottom <= rect.top + 10)
       ? toolrailRect.top
       : rect.top - toolrailOffset;
 
-    const roomBelow = viewportH - MARGIN - rect.bottom;
+    const maxBarTop = Math.max(MARGIN, bottomBoundary - BAR_H);
+    const roomBelow = bottomBoundary - rect.bottom;
     const roomAbove = effectiveTopAnchor - MARGIN;
     const belowFits = roomBelow >= BAR_H + GAP;
     const aboveFits = roomAbove >= BAR_H + GAP;
     const placeBelow = belowFits || !aboveFits;
 
     if (placeBelow) {
-      barTop = clamp(rect.bottom + GAP, MARGIN, viewportH - MARGIN - BAR_H);
+      barTop = clamp(rect.bottom + GAP, MARGIN, maxBarTop);
     } else {
-      barTop = clamp(effectiveTopAnchor - GAP - BAR_H, MARGIN, viewportH - MARGIN - BAR_H);
+      placedAboveSection = true;
+      barTop = clamp(effectiveTopAnchor - GAP - BAR_H, MARGIN, maxBarTop);
     }
   }
 
-  /** The chips ride beside the bar for section AI, but for whole CV they
-      are centered vertically in the viewport aligned with the page right boundary. */
+  /** The chips ride beside the bar in the right gutter when there is room,
+      and sit centered directly below the AI text box on tight layouts or when
+      the section style carousel is open. If there is no vertical room without
+      colliding with the section, bottom controls/dock, or viewport edge, hide them. */
   const chipTop = isDocument
     ? clamp(
         (viewportH - chipsHeight) / 2,
@@ -521,31 +551,70 @@ const MoriSelectionBar: React.FC<MoriSelectionBarProps> = ({ document: doc, enab
         Math.max(MARGIN, viewportH - MARGIN - chipsHeight)
       );
 
+  const barCenter = barLeft + barW / 2;
+  const maxBelowW = Math.min(
+    Math.max(barW + 100, 440),
+    Math.max(barW, (canvasRect ? canvasRect.width - 2 * MARGIN : viewportW - 2 * MARGIN))
+  );
+  const belowChipsLeft = clamp(
+    barCenter - maxBelowW / 2,
+    MARGIN,
+    Math.max(MARGIN, viewportW - MARGIN - maxBelowW)
+  );
+  const belowChipsTop = barTop + BAR_H + 6;
+  const belowChipsClearTop = !placedAboveSection || belowChipsTop + CHIP_H + 4 <= rect.top;
+  const belowChipsClearBottom = belowChipsTop + CHIP_H <= bottomBoundary;
+  const showChips = !isSidebarOpen && (
+    placeChipsBelowBar
+      ? belowChipsClearTop && belowChipsClearBottom
+      : viewportH - 2 * MARGIN >= chipsHeight
+  );
+
   return (
     <>
-      {/* Suggestion chips — in the canvas GUTTER beside the bar, right-aligned
-          against the workspace edge so they never sit on the page. Hidden while
-          the conversation is open or when a sidebar is open so chips do not
-          collide with side panels. */}
-      {!isSidebarOpen && (
-        <div
-          ref={barRef}
-          data-mori-selection-bar
-          className="fixed z-[190] flex flex-col items-start no-print"
-          style={{ top: chipTop, left: chipsLeft, width: chipStackW, gap: CHIP_GAP }}
-        >
-          {suggestions.map((s) => (
-            <button
-              key={s.label}
-              type="button"
-              onClick={() => send(s.prompt)}
-              style={{ height: CHIP_H, maxWidth: CHIP_MAX_W }}
-              className={`truncate rounded-full px-3.5 text-xs font-semibold transition-colors duration-150 ${CHIP_SURFACE}`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
+      {/* Suggestion chips — centered directly below the AI text box on tight
+          layouts or when the section style overlay is active, otherwise in the
+          right canvas gutter beside the sheet. */}
+      {showChips && (
+        placeChipsBelowBar ? (
+          <div
+            ref={barRef}
+            data-mori-selection-bar
+            className="fixed z-[190] flex flex-wrap items-center justify-center gap-1.5 no-print"
+            style={{ top: belowChipsTop, left: belowChipsLeft, width: maxBelowW }}
+          >
+            {suggestions.map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                onClick={() => send(s.prompt)}
+                style={{ height: CHIP_H, maxWidth: CHIP_MAX_W }}
+                className={`truncate rounded-full px-3.5 text-xs font-semibold transition-colors duration-150 ${CHIP_SURFACE}`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div
+            ref={barRef}
+            data-mori-selection-bar
+            className="fixed z-[190] flex flex-col items-start no-print"
+            style={{ top: chipTop, left: chipsLeft, width: chipStackW, gap: CHIP_GAP }}
+          >
+            {suggestions.map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                onClick={() => send(s.prompt)}
+                style={{ height: CHIP_H, maxWidth: CHIP_MAX_W }}
+                className={`truncate rounded-full px-3.5 text-xs font-semibold transition-colors duration-150 ${CHIP_SURFACE}`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )
       )}
 
       {/* The search bar — centred on the target and, for a section, sitting
@@ -560,7 +629,7 @@ const MoriSelectionBar: React.FC<MoriSelectionBarProps> = ({ document: doc, enab
         className={`fixed z-[190] flex items-center gap-2 rounded-2xl pl-3.5 pr-1.5 py-1.5 no-print ${SURFACE}`}
         style={{ top: barTop, left: barLeft, width: barW, height: BAR_H }}
       >
-        <Sparkles size={14} className="shrink-0 text-emerald-500 dark:text-emerald-400" />
+        <MoriAssistantIcon size={14} className="shrink-0 text-emerald-500 dark:text-emerald-400" />
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}

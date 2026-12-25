@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Briefcase, Zap, CheckCircle2, ArrowRight, Shield } from 'lucide-react';
+import { Zap, CheckCircle2, ArrowRight, Shield } from 'lucide-react';
+import { IndeedIcon } from '@/components/icons/PortalBrandIcons';
 import PortalConnectModal from '../settings/PortalConnectModal';
 import { CHIP_INLINE, CHIP_TONES } from '@/components/ui/chip-styles';
 
@@ -22,8 +23,8 @@ export const IndeedConnectCard: React.FC<IndeedConnectCardProps> = ({ onConnecte
           {/* Top Header */}
           <div className="flex items-start justify-between gap-3 mb-3">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/25 shrink-0">
-                <Briefcase className="w-6 h-6" />
+              <div className="w-11 h-11 rounded-xl bg-[#003A9B] flex items-center justify-center text-white shadow-md shadow-[#003A9B]/25 shrink-0">
+                <IndeedIcon className="w-6 h-6" />
               </div>
               <div>
                 <div className="flex items-center gap-2">

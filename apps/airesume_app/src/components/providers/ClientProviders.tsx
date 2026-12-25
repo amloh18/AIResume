@@ -22,7 +22,6 @@ import AuthModal from '@/components/auth/AuthModal';
 import ReactQueryProvider from './ReactQueryProvider';
 import ToastSuppressionGate from './ToastSuppressionGate';
 import GatedHotToaster from './GatedHotToaster';
-import AutoApplyQueueWidget from '@/components/applications/AutoApplyQueueWidget';
 import {
   isSessionFreeLandingPath,
   isSessionIsolatedPath,
@@ -57,7 +56,6 @@ function ConditionalProviders({ children }: { children: ReactNode }) {
                 <SessionCleanup />
                 {showSessionOverlays && <Toaster />}
                 <GatedHotToaster />
-                {showSessionOverlays && <AutoApplyQueueWidget />}
                 <ToastSuppressionGate />
                 <AuthModal />
                 {children}

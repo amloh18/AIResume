@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import posthog from 'posthog-js';
 import Logo from '@/components/ui/Logo';
-import { X, Check, CreditCard, Zap, Star, Shield, Crown, Gift, Brain, Users, Globe, ArrowRight, Target, BarChart3, Download, FileText, CheckCircle, ChevronDown, ChevronUp, Info, Sparkles } from 'lucide-react';
+import { X, Check, CreditCard, Zap, Star, Shield, Crown, Gift, Brain, Users, Globe, ArrowLeft, ArrowRight, Target, BarChart3, Download, FileText, CheckCircle, ChevronDown, ChevronUp, Info, Sparkles } from 'lucide-react';
 import { PricingPlan } from '@/types/pricing';
 import { usePricingPlans, DatabasePricingPlan } from '@/lib/hooks/usePricingPlans';
 import toast from '@/lib/hot-toast';
@@ -799,9 +799,18 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
         }
       } else {
         // Regular payment flow — redirect to provider checkout
+        const tz =
+          typeof Intl !== 'undefined'
+            ? Intl.DateTimeFormat().resolvedOptions().timeZone
+            : '';
+        const inferredCountryCode =
+          locationData?.countryCode ||
+          (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta' ? 'IN' : undefined);
         const body = {
           planKey: selectedPlan.key,
           interval: getBillingInterval(selectedPlan),
+          countryCode: inferredCountryCode,
+          currency: locationData?.currency || hookResult.selectedCurrency || undefined,
           discountCode: appliedDiscount?.code || undefined,
           couponCode: appliedDiscount?.code || undefined,
           returnUrl: returnUrl || window.location.href,
@@ -1129,7 +1138,7 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 
               {/* Right Side - Payment Interface */}
               <div className="w-full tablet:w-[58%] bg-[var(--bg-primary)] overflow-y-auto overscroll-contain flex flex-col">
-                <div className={`${step === 2 ? 'p-4 sm:px-6 sm:py-5' : 'p-6 sm:p-8'} w-full flex flex-col justify-between min-h-full bg-transparent`}>
+                <div className={`${step === 2 ? 'p-3 sm:px-5 sm:py-4' : 'p-6 sm:p-8'} w-full flex flex-col justify-between min-h-full bg-transparent`}>
 
                 {/* Header */}
                 {/* Header moved inside plans container */}
@@ -1421,22 +1430,24 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 
                   {
                     step === 2 && selectedPlan && (
-                      <div className="flex flex-col flex-1 w-full justify-center items-center max-w-2xl mx-auto">
-                        <div className="w-full max-w-md mx-auto flex flex-col">
-                          {/* Inline Heading + Back to Plans */}
-                          <div className="flex items-center justify-between gap-3 pr-9 mb-0.5">
-                            <h2 className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
-                              Complete Your Order
-                            </h2>
+                      <div className="flex flex-col flex-1 w-full justify-center items-center mx-auto">
+                        <div className="w-full max-w-xl mx-auto flex flex-col">
+                          {/* Back Icon + Complete Your Order */}
+                          <div className="flex items-center gap-2 pr-9 mb-0.5">
                             <button
                               type="button"
                               onClick={() => setStep(1)}
-                              className="inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wide text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors shrink-0"
+                              aria-label="Back to plans"
+                              title="Back to plans"
+                              className="p-1.5 -ml-1 rounded-lg text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
                             >
-                              <span>← Back to Plans</span>
+                              <ArrowLeft className="w-4 h-4" />
                             </button>
+                            <h2 className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
+                              Complete Your Order
+                            </h2>
                           </div>
-                          <p className="text-[11px] text-gray-500 dark:text-gray-400 text-left mb-2.5">
+                          <p className="text-[11px] text-gray-500 dark:text-gray-400 text-left mb-3">
                             Please review your subscription details below
                           </p>
 
@@ -1506,10 +1517,12 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
 
                             if (transitionInfo.isDowngrade) {
                               return (
-                                <div className="mx-3.5 mt-2.5 px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-500/30 text-left">
-                                  <p className="text-[11px] leading-snug text-amber-800 dark:text-amber-300">
-                                    <span className="font-semibold uppercase tracking-wide mr-1">Downgrade Scheduled:</span>
-                                    <span className="text-amber-700 dark:text-amber-400">{transitionInfo.message}</span>
+                                <div className="px-4 py-2 border-b border-gray-200/60 dark:border-white/10 text-left">
+                                  <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+                                    <span className="font-semibold text-gray-700 dark:text-gray-200 mr-1.5">
+                                      Downgrade Scheduled:
+                                    </span>
+                                    <span>{transitionInfo.message}</span>
                                   </p>
                                 </div>
                               );
@@ -1520,17 +1533,15 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                               const extensionDays = targetPrice > 0 ? Math.round(prorationCredit / (targetPrice / daysInPeriod)) : 0;
 
                               return (
-                                <div className="mx-3.5 mt-2.5 px-3 py-2 rounded-xl bg-teal-50/70 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-500/30 text-left">
-                                  <p className="text-[11px] leading-snug">
-                                    <span className="font-semibold text-teal-800 dark:text-teal-300 uppercase tracking-wide mr-1.5">
+                                <div className="px-4 py-2 border-b border-gray-200/60 dark:border-white/10 text-left">
+                                  <p className="text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+                                    <span className="font-semibold text-gray-700 dark:text-gray-200 mr-1.5">
                                       Immediate Plan Switch
                                     </span>
-                                    <span className="text-gray-600 dark:text-gray-400">
-                                      {transitionInfo.message}
-                                    </span>
+                                    <span>{transitionInfo.message}</span>
                                   </p>
                                   {prorationCredit > 0 && extensionDays > 0 && (
-                                    <p className="text-[10.5px] text-teal-700 dark:text-teal-400 font-semibold mt-0.5 leading-snug">
+                                    <p className="text-[10.5px] text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">
                                       Proration credit of {getCurrencySymbol()}{prorationCredit.toFixed(2)} extends your new plan by {extensionDays} days.
                                     </p>
                                   )}
@@ -1587,38 +1598,26 @@ const UniversalPaymentModal: React.FC<UniversalPaymentModalProps> = ({
                               </span>
                             </div>
 
-                            <div className="flex justify-between text-gray-600 dark:text-gray-400 text-xs">
-                              <span>Discount</span>
-                              <span className={appliedDiscount ? 'text-teal-600 dark:text-teal-400 font-bold' : 'text-gray-500'}>
-                                {appliedDiscount ? (
-                                  <>
-                                    {(() => {
-                                      const regionalPrice = selectedPlan ? (selectedPlan as any).regionalPricing : null;
-                                      const currencySymbol = regionalPrice?.currencySymbol || regionalPricing?.currencySymbol || getCurrencySymbol();
-                                      const discountAmount = getPlanPrice(selectedPlan) - getFinalPrice();
-                                      const currency = regionalPrice?.currency || regionalPricing?.currency || 'USD';
-                                      const isUSD = currency === 'USD';
-                                      if (isUSD) {
-                                        return `-${currencySymbol}${discountAmount.toFixed(2)}`;
-                                      } else {
-                                        const usdDiscountAmount = getUSDPlanPrice(selectedPlan) - getUSDFinalPrice();
-                                        return `-$${usdDiscountAmount.toFixed(2)} (~${currencySymbol}${discountAmount.toFixed(2)})`;
-                                      }
-                                    })()}
-                                  </>
-                                ) : (
-                                  <>
-                                    {(() => {
-                                      const regionalPrice = selectedPlan ? (selectedPlan as any).regionalPricing : null;
-                                      const currencySymbol = regionalPrice?.currencySymbol || regionalPricing?.currencySymbol || getCurrencySymbol();
-                                      const currency = regionalPrice?.currency || regionalPricing?.currency || 'USD';
-                                      const isUSD = currency === 'USD';
-                                      return isUSD ? `-${currencySymbol}0.00` : `-$0.00 (~${currencySymbol}0.00)`;
-                                    })()}
-                                  </>
-                                )}
-                              </span>
-                            </div>
+                            {appliedDiscount && (
+                              <div className="flex justify-between text-gray-600 dark:text-gray-400 text-xs">
+                                <span>Discount</span>
+                                <span className="text-teal-600 dark:text-teal-400 font-bold">
+                                  {(() => {
+                                    const regionalPrice = selectedPlan ? (selectedPlan as any).regionalPricing : null;
+                                    const currencySymbol = regionalPrice?.currencySymbol || regionalPricing?.currencySymbol || getCurrencySymbol();
+                                    const discountAmount = getPlanPrice(selectedPlan) - getFinalPrice();
+                                    const currency = regionalPrice?.currency || regionalPricing?.currency || 'USD';
+                                    const isUSD = currency === 'USD';
+                                    if (isUSD) {
+                                      return `-${currencySymbol}${discountAmount.toFixed(2)}`;
+                                    } else {
+                                      const usdDiscountAmount = getUSDPlanPrice(selectedPlan) - getUSDFinalPrice();
+                                      return `-$${usdDiscountAmount.toFixed(2)} (~${currencySymbol}${discountAmount.toFixed(2)})`;
+                                    }
+                                  })()}
+                                </span>
+                              </div>
+                            )}
 
                             {/* Proration Credit Row */}
                             {(() => {

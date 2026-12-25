@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
 
 interface CategoryScore {
   name: string;
@@ -19,7 +19,7 @@ interface ATSRadialGaugeProps {
   cvType?: string;
   isAnalyzing?: boolean;
   onRefresh?: () => void;
-  onAskMori?: () => void;
+  targetPositionSlot?: React.ReactNode;
   categoryScores?: CategoryScore[];
   onHoverMetric?: (item: any, severity: 'critical' | 'warning' | 'strength' | 'action' | 'info', clientY?: number) => void;
   onLeaveMetric?: () => void;
@@ -56,7 +56,7 @@ export const ATSRadialGauge: React.FC<ATSRadialGaugeProps> = ({
   cvType,
   isAnalyzing = false,
   onRefresh,
-  onAskMori,
+  targetPositionSlot,
   categoryScores = [],
   onHoverMetric,
   onLeaveMetric,
@@ -130,17 +130,6 @@ export const ATSRadialGauge: React.FC<ATSRadialGaugeProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {onAskMori && (
-              <button
-                type="button"
-                onClick={onAskMori}
-                className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-300 bg-white/70 dark:bg-white/10 hover:bg-white dark:hover:bg-white/15 border border-black/5 dark:border-white/10 transition-all"
-                title="Optimize score with AI"
-                aria-label="Optimize score with AI"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-              </button>
-            )}
             {onRefresh && (
               <button
                 type="button"
@@ -159,6 +148,13 @@ export const ATSRadialGauge: React.FC<ATSRadialGaugeProps> = ({
             )}
           </div>
         </div>
+
+        {/* Merged Target Position */}
+        {targetPositionSlot && (
+          <div className="relative z-20 mt-3 pt-2.5 border-t border-black/10 dark:border-white/10">
+            {targetPositionSlot}
+          </div>
+        )}
 
         {/* Radial Tick Gauge SVG */}
         <div className="relative z-10 flex flex-col items-center mt-1">

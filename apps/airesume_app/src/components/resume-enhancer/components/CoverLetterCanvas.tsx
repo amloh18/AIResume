@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Maximize2, FileText, Layout, Sparkles, LayoutTemplate } from 'lucide-react';
+import { ZoomIn, ZoomOut, Maximize2, FileText, Layout, LayoutTemplate } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import CoverLetterLayoutEngine, {
   type CoverLetterDesignProps,
 } from '@/components/cover-letter-engine/CoverLetterLayoutEngine';
@@ -254,7 +255,7 @@ const CoverLetterCanvas: React.FC<CoverLetterCanvasProps> = ({
         onClick={() => onToggleMoriChat?.()}
         title="Ask Mori to improve"
       >
-        <Sparkles size={13} />
+        <MoriAssistantIcon size={13} />
       </button>
     </>
   ) : selectedUnit === 'body' ? (
@@ -264,7 +265,7 @@ const CoverLetterCanvas: React.FC<CoverLetterCanvasProps> = ({
       onClick={() => onToggleMoriChat?.()}
       title="Ask Mori to improve"
     >
-      <Sparkles size={13} />
+      <MoriAssistantIcon size={13} />
     </button>
   ) : null;
 
@@ -399,7 +400,7 @@ const CoverLetterCanvas: React.FC<CoverLetterCanvasProps> = ({
                   className="px-3 py-2 rounded-lg text-xs font-bold border border-gray-200 dark:border-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 transition-colors inline-flex items-center gap-1.5"
                   title={hasJob ? 'Open the letter panel to generate a draft' : 'Add a job description first'}
                 >
-                  <Sparkles size={12} className="text-emerald-500" />
+                  <MoriAssistantIcon size={12} className="text-emerald-500" />
                   Generate with AI
                 </button>
               </div>

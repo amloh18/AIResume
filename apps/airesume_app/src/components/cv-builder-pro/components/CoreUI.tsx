@@ -3,7 +3,8 @@
 
 import React, { useRef, useEffect, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { ImageIcon, Plus, X, RefreshCw, ChevronUp, ChevronDown, Trash2, PlusCircle, Wand2, Bold, Italic, Underline, List, AlignLeft, AlignCenter, AlignRight, AlignJustify, Sparkles, ChevronLeft, ChevronRight, Columns } from 'lucide-react';
+import { ImageIcon, Plus, X, ChevronUp, ChevronDown, Trash2, PlusCircle, Wand2, Bold, Italic, Underline, List, AlignLeft, AlignCenter, AlignRight, AlignJustify, ChevronLeft, ChevronRight, Columns } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import { SNIPPETS, TITLE_STYLES } from '../registry';
 import { buildHybridBands, type HybridBlock } from '../hybrid-flow';
 import { suggestNextSections } from '../section-suggestions';
@@ -49,7 +50,7 @@ export const TOOLRAIL_HEIGHT_PX = 36;
  * clear the section frame's outward expansion (see SECTION_FRAME_INSET_*), or
  * the bar reads as a second border on it.
  */
-export const TOOLRAIL_GAP_PX = 14;
+export const TOOLRAIL_GAP_PX = 6;
 /** Smallest distance kept between the bar and the edge of the visible canvas. */
 export const TOOLRAIL_EDGE_X_PX = 8;
 /**
@@ -775,9 +776,15 @@ export const EditableField = ({ data: explicitData, path, multiline, onChange: e
         }
         const hostRect = host.getBoundingClientRect();
         const anchorRect = anchor.getBoundingClientRect();
+        const styleBar = document.querySelector('[data-section-style-bar]') as HTMLElement | null;
+        const styleBarRect = styleBar ? styleBar.getBoundingClientRect() : null;
+        const topAnchor =
+          styleBarRect && styleBarRect.height > 0 && styleBarRect.top < anchorRect.top
+            ? Math.min(anchorRect.top, styleBarRect.top)
+            : anchorRect.top;
         const next = computeToolRailPosition({
           anchor: {
-            top: anchorRect.top,
+            top: topAnchor,
             bottom: anchorRect.bottom,
             left: anchorRect.left,
             width: anchorRect.width,
@@ -820,9 +827,16 @@ export const EditableField = ({ data: explicitData, path, multiline, onChange: e
         window.setTimeout(measure, 270);
       };
       window.addEventListener('cv-canvas-reordered', onCanvasReordered);
-      // The bar changes width when the field-formatting group appears/disappears.
+      window.addEventListener('mori-remeasure', onCanvasReordered);
+      // The bar changes width when the field-formatting group appears/disappears,
+      // and the host/anchor shift horizontally when panels or style overlays toggle.
       const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-      if (observer && barRef.current) observer.observe(barRef.current);
+      if (observer) {
+        if (barRef.current) observer.observe(barRef.current);
+        observer.observe(host);
+        const anchorEl = findAnchor();
+        if (anchorEl) observer.observe(anchorEl);
+      }
 
       return () => {
         window.cancelAnimationFrame(raf);
@@ -830,6 +844,7 @@ export const EditableField = ({ data: explicitData, path, multiline, onChange: e
         host.removeEventListener('scroll', measure);
         window.removeEventListener('resize', measure);
         window.removeEventListener('cv-canvas-reordered', onCanvasReordered);
+        window.removeEventListener('mori-remeasure', onCanvasReordered);
         observer?.disconnect();
       };
     }, [selectedBlockId, focusNode, zoom]);
@@ -877,7 +892,7 @@ export const EditableField = ({ data: explicitData, path, multiline, onChange: e
               className="h-7 pl-2 pr-2.5 flex flex-row items-center gap-1.5 rounded-xl bg-[#013f2e] hover:bg-[#02523c] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-[10px] font-bold uppercase tracking-wider transition-all duration-150 hover:scale-[1.04] active:scale-95 shadow-sm"
               title="AI actions for this CV"
             >
-              <Sparkles size={12} className="shrink-0" />
+              <MoriAssistantIcon size={12} className="shrink-0" />
               AI
             </button>
           )}
@@ -1279,13 +1294,6 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
           </button>
         </div>
       )}
-      <button
-        onClick={() => onReplace(zoneId, index, instance.type)}
-        className={`${TOOLRAIL_BTN} hover:text-gray-800 dark:hover:text-white hover:scale-105 active:scale-95`}
-        title="Change Style"
-      >
-        <RefreshCw size={13}/>
-      </button>
       {!isHeader && (
         <button
           // Removing a section now also deletes its entries (see
@@ -1427,6 +1435,7 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
      * to select THAT section; leaving focus mode is what clicking the paper or
      * pressing Escape is for. */
     ctx?.setSelectedBlockId?.(instance.id);
+    onReplace?.(zoneId, index, instance.type);
     if (!e.altKey) return;
     e.stopPropagation();
     const text = (e.currentTarget as HTMLElement).innerText || '';
@@ -1476,7 +1485,7 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
   // In chat mode, hovering a section highlights it as a chat target. Suppressed
   // while the section is the SELECTED object: the lime frame already owns that
   // state, and an emerald ring on the same box read as a second border.
-  const moriHoverClass = ctx?.moriChatMode && !isSelected ? 'hover:bg-emerald-500/10 hover:shadow-[0_0_0_2px_rgba(16,185,129,0.4)] rounded-lg transition-all' : '';
+  const moriHoverClass = ctx?.moriChatMode && !isSelected ? 'hover:bg-emerald-500/10 hover:shadow-[0_0_0_2px_rgba(16,185,129,0.4)] rounded-xl transition-all' : '';
   
   return (
     <SnippetContext.Provider value={{ blockId: instance.id, pageIdx, pageAssignments: ctx?.pageAssignments || {} }}>
@@ -1526,7 +1535,7 @@ export const CanvasSnippet = ({ readOnly = false, instance, index, zoneId, cvDat
                  focused field from adding a second lime box inside this one. */
               <div
                 data-section-frame={isSelected ? 'selected' : 'hover'}
-                className={`pointer-events-none absolute rounded-lg transition-[border-color,opacity] duration-150 ease-out ${
+                className={`pointer-events-none absolute rounded-xl transition-[border-color,opacity] duration-150 ease-out ${
                   isSelected
                     ? 'z-20 border border-[#84cc16]'
                     : 'z-[-1] border border-dashed border-transparent bg-[#84cc16]/[0.05] opacity-0 group-hover/inner:opacity-100 group-hover/inner:border-[#84cc16]'

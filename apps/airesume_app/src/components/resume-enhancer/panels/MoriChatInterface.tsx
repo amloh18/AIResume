@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useResumeEnhancer } from '@/contexts/ResumeEnhancerContext';
 import { recoverMoriChatResult, resolveMoriEditTarget, sanitizeMoriChatMessage } from '@/lib/utils/mori-chat-response';
 import MoriChatLimitPanel from '@/components/payment/MoriChatLimitPanel';
-import { MoriMessageBubble, MoriLoadingIndicator, MoriSuggestionChips, MoriProposalCard } from '@/components/mori';
+import { MoriMessageBubble, MoriLoadingIndicator, MoriSuggestionChips, MoriProposalCard, MoriAssistantIcon } from '@/components/mori';
 import type { MoriProposalStatus } from '@/components/mori';
 import { buildMoriProposal, type MoriProposedChange } from '@/lib/utils/mori-proposed-changes';
 import {
@@ -19,7 +19,7 @@ import {
 import { useSession } from 'next-auth/react';
 import { useAuthModalStore } from '@/lib/stores/authModalStore';
 import { 
-  Send, Sparkles, Trash2, ChevronRight, ChevronDown, ChevronUp, MessageSquare, History, Edit2, X, Plus, MousePointer2, Loader2
+  Send, Trash2, ChevronRight, ChevronDown, ChevronUp, MessageSquare, History, Edit2, X, Plus, MousePointer2, Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -555,7 +555,7 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
           onClick={() => openModal({ view: 'signup', callbackUrl: window.location.href })}
           className="w-full h-full flex items-center gap-3 px-4 text-left group"
         >
-          <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" />
+          <MoriAssistantIcon className="w-4 h-4 text-emerald-500 shrink-0" />
           <span className="flex-1 min-w-0 text-[11.5px] text-slate-500 dark:text-slate-400 truncate">
             Sign up to edit your CV with Mori AI
           </span>
@@ -600,9 +600,9 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
             <div className="absolute -top-12 -left-12 w-28 h-28 rounded-full bg-emerald-500/10 dark:bg-emerald-500/20 blur-2xl group-hover:scale-125 transition-transform duration-500 pointer-events-none"></div>
             <div className="absolute -bottom-12 -right-12 w-28 h-28 rounded-full bg-teal-500/10 dark:bg-teal-500/20 blur-2xl group-hover:scale-125 transition-transform duration-500 pointer-events-none"></div>
 
-            {/* Sparkles Icon */}
+            {/* AI Icon */}
             <div className="mx-auto w-12 h-12 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-              <Sparkles className="w-6 h-6 text-white animate-pulse" />
+              <MoriAssistantIcon className="w-6 h-6 text-white animate-pulse" />
             </div>
 
             {/* Typography & Copy */}
@@ -888,7 +888,7 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
               onClick={dock?.onRequestExpand}
               className="w-full h-full flex items-center justify-center gap-2 text-[11.5px] font-semibold text-amber-600 dark:text-amber-400"
             >
-              <Sparkles className="w-4 h-4" /> Mori AI limit reached — tap to view options
+              <MoriAssistantIcon className="w-4 h-4" /> Mori AI limit reached — tap to view options
             </button>
           ) : (
             <MoriChatLimitPanel
@@ -896,9 +896,17 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
             />
           )
         ) : (
-          <div className={`pointer-events-auto relative group transition-all bg-white dark:bg-[var(--bg-primary)] ${collapsed ? 'h-full w-full flex items-center' : 'shadow-xl shadow-slate-200/50 dark:shadow-none border border-slate-200 dark:border-white/10 ' + (currentSelection ? 'rounded-b-xl rounded-t-none border-t-0' : 'rounded-2xl')}`}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!input.trim() || isLoading || limitExhausted) return;
+              dock?.onRequestExpand?.();
+              handleSend();
+            }}
+            className={`pointer-events-auto relative group transition-all bg-white dark:bg-[var(--bg-primary)] ${collapsed ? 'h-full w-full flex items-center' : 'shadow-xl shadow-slate-200/50 dark:shadow-none border border-slate-200 dark:border-white/10 ' + (currentSelection ? 'rounded-b-xl rounded-t-none border-t-0' : 'rounded-2xl')}`}
+          >
             {collapsed && (
-              <Sparkles className="w-4 h-4 text-emerald-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <MoriAssistantIcon className="w-4 h-4 text-emerald-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
             )}
             {/* Chevron-up: brings the chat up from the collapsed bar. Without it
                 the only way back into an ongoing conversation is to start typing. */}
@@ -923,12 +931,16 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
                 if (collapsed && e.target.value.length > 0) dock?.onRequestExpand?.();
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter';
+                if (isEnter && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent?.isComposing) {
                   e.preventDefault();
+                  e.stopPropagation();
+                  if (!input.trim() || isLoading || limitExhausted) return;
                   dock?.onRequestExpand?.();
                   handleSend();
                 }
               }}
+              enterKeyHint="send"
               placeholder={
                 collapsed
                   ? (currentSelection ? 'Instruct Mori to update the selection…' : 'Ask or do anything')
@@ -954,11 +966,7 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
               </div>
             )}
             <button
-              type="button"
-              onClick={() => {
-                dock?.onRequestExpand?.();
-                handleSend();
-              }}
+              type="submit"
               disabled={!input.trim() || isLoading}
               aria-label="Send message"
               className={`absolute right-2 top-1/2 -translate-y-1/2 z-10 p-2 rounded-xl transition-all cursor-pointer ${
@@ -969,7 +977,7 @@ const MoriChatInterface: React.FC<MoriChatInterfaceProps> = ({ dock, embedded = 
             >
               <Send className="w-4 h-4" />
             </button>
-          </div>
+          </form>
         )}
       </div>
       )}

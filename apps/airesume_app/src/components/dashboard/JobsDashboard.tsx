@@ -5,7 +5,8 @@ import type { JobsMetrics, JobListing, JobsFilter } from '@/types/automation-sch
 import { toUserFacingMessage } from '@/lib/utils/user-facing-error';
 import FiltersBar from './JobsDashboard/FiltersBar';
 import JobsErrorState from './JobsDashboard/JobsErrorState';
-import { Sparkles, Zap, Briefcase, Settings, ChevronRight, ArrowUp, Linkedin, Mic, X, Globe, RefreshCw, Loader2, Plus, Bookmark, FileText, Mail, LayoutDashboard, Kanban } from 'lucide-react';
+import { Zap, Briefcase, Settings, ChevronRight, ArrowUp, Linkedin, Mic, X, Globe, RefreshCw, Loader2, Plus, Bookmark, FileText, Mail, LayoutDashboard, Kanban } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import { ResumeEnhancerProvider } from '@/contexts/ResumeEnhancerContext';
 import { ATSProvider } from '@/contexts/ATSContext';
 import DocumentsDashboardView from '@/components/dashboard/documents/DocumentsDashboardView';
@@ -32,7 +33,15 @@ import {
 } from '@/lib/utils/journey-documents';
 import { JobDetailModal } from '@/components/jobs/JobDetailModal';
 import JobSidebar from '@/components/dashboard/jobs/JobSidebar';
-import { detectUserCountry, COUNTRIES_LIST } from '@/components/jobs/CountrySelector';
+import { detectUserCountry } from '@/components/jobs/CountrySelector';
+import {
+  deriveRemoteOnly,
+  normalizeWorkplaceTypes,
+  splitCountriesAndCities,
+  SAVED_COUNTRIES_STORAGE_KEY,
+  JOB_SEARCH_PROFILE_UPDATED_EVENT,
+} from '@/lib/jobs/workplace';
+import { clearSessionCache } from '@/lib/utils/session-cache';
 import { clearSidebarUrlParams } from '@/lib/utils/sidebar-url';
 import { DashboardDataContext } from '@/contexts/DashboardDataContext';
 import { useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
@@ -630,20 +639,27 @@ export default function JobsDashboard() {
           setAutoApplyEnabled(data.profile.autoApplyEnabled === true);
           if (data.profile.applicationMode) setApplicationMode(data.profile.applicationMode);
 
-          // If the user has not explicitly picked countries in this browser yet,
-          // honor valid country selections saved in their JobSearchProfile.
+          // Sync countries from canonical JobSearchProfile (including Settings updates)
           try {
-            const hasLocal = Boolean(localStorage.getItem('morigrid_selected_countries'));
-            if (!hasLocal && Array.isArray(data.profile.locations) && data.profile.locations.length > 0) {
-              const validCountryNames = new Set(COUNTRIES_LIST.map((c) => c.name.toLowerCase()));
-              const profileCountries = data.profile.locations.filter(
-                (loc: string) => typeof loc === 'string' && validCountryNames.has(loc.trim().toLowerCase())
-              );
+            if (Array.isArray(data.profile.locations) && data.profile.locations.length > 0) {
+              const { countries: profileCountries } = splitCountriesAndCities(data.profile.locations);
               if (profileCountries.length > 0) {
                 setCountries(profileCountries);
+                localStorage.setItem(SAVED_COUNTRIES_STORAGE_KEY, JSON.stringify(profileCountries));
               }
             }
           } catch {}
+
+          // Hydrate workplace filter pills from profile when URL doesn't override them
+          if (!searchParams.get('workplaceType') && Array.isArray(data.profile.workplaceTypes)) {
+            const profileWp = normalizeWorkplaceTypes(data.profile.workplaceTypes);
+            if (profileWp.length > 0) {
+              setFilters((prev) => ({
+                ...prev,
+                workplaceType: prev.workplaceType?.length ? prev.workplaceType : profileWp,
+              }));
+            }
+          }
         }
       })
       .catch(() => {});
@@ -1536,21 +1552,103 @@ export default function JobsDashboard() {
     setPage(1);
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem('morigrid_selected_countries', JSON.stringify(newCountries));
+        localStorage.setItem(SAVED_COUNTRIES_STORAGE_KEY, JSON.stringify(newCountries));
       } catch {}
+    }
+    const { cities } = splitCountriesAndCities(userPreferences?.locations || []);
+    const nextLocations = [...newCountries, ...cities];
+    setUserPreferences((prev: any) => (prev ? { ...prev, locations: nextLocations } : prev));
+    clearSessionCache(`autoapply-prefs:${userId || 'anon'}`);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(JOB_SEARCH_PROFILE_UPDATED_EVENT, {
+          detail: { source: 'jobs-dashboard', locations: nextLocations },
+        })
+      );
     }
     // Persist to user's job-search profile
     fetch('/api/job-search-profile', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ updates: { locations: newCountries } }),
+      body: JSON.stringify({ updates: { locations: nextLocations } }),
     }).catch(() => {});
   };
 
   const handleFilterChange = (newFilters: Partial<JobsFilter>) => {
     setFilters((prev) => ({ ...prev, ...newFilters }));
     setPage(1);
+    if ('workplaceType' in newFilters) {
+      const nextWorkplaceTypes = normalizeWorkplaceTypes(newFilters.workplaceType || []);
+      const nextRemoteOnly = deriveRemoteOnly(nextWorkplaceTypes);
+      setUserPreferences((prev: any) =>
+        prev ? { ...prev, workplaceTypes: nextWorkplaceTypes, remoteOnly: nextRemoteOnly } : prev
+      );
+      clearSessionCache(`autoapply-prefs:${userId || 'anon'}`);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent(JOB_SEARCH_PROFILE_UPDATED_EVENT, {
+            detail: {
+              source: 'jobs-dashboard',
+              workplaceTypes: nextWorkplaceTypes,
+              remoteOnly: nextRemoteOnly,
+            },
+          })
+        );
+      }
+      fetch('/api/job-search-profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updates: {
+            workplaceTypes: nextWorkplaceTypes,
+            remoteOnly: nextRemoteOnly,
+          },
+        }),
+      }).catch(() => {});
+    }
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleProfileSynced = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      if (!detail || detail.source === 'jobs-dashboard') return;
+      if (Array.isArray(detail.locations)) {
+        const { countries: syncedCountries } = splitCountriesAndCities(detail.locations);
+        if (syncedCountries.length > 0) {
+          setCountries(syncedCountries);
+          try {
+            localStorage.setItem(SAVED_COUNTRIES_STORAGE_KEY, JSON.stringify(syncedCountries));
+          } catch {}
+        }
+      }
+      if (Array.isArray(detail.workplaceTypes)) {
+        const syncedWp = normalizeWorkplaceTypes(detail.workplaceTypes);
+        setFilters((prev) => ({
+          ...prev,
+          workplaceType: syncedWp.length > 0 ? syncedWp : undefined,
+        }));
+      }
+      setUserPreferences((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              ...(Array.isArray(detail.locations) ? { locations: detail.locations } : {}),
+              ...(Array.isArray(detail.workplaceTypes)
+                ? { workplaceTypes: detail.workplaceTypes }
+                : {}),
+              ...(typeof detail.remoteOnly === 'boolean' ? { remoteOnly: detail.remoteOnly } : {}),
+            }
+          : prev
+      );
+      invalidateJobCache();
+      setPage(1);
+    };
+    window.addEventListener(JOB_SEARCH_PROFILE_UPDATED_EVENT, handleProfileSynced);
+    return () => {
+      window.removeEventListener(JOB_SEARCH_PROFILE_UPDATED_EVENT, handleProfileSynced);
+    };
+  }, []);
 
   const handleResetFilters = () => {
     setFilters({
@@ -1965,7 +2063,7 @@ export default function JobsDashboard() {
               !(filters.roles && filters.roles.length > 0) && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[#013f2e]/20 dark:border-[#36D39B]/25 bg-[#013f2e]/[0.04] dark:bg-[#36D39B]/[0.06]">
                 <div className="flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 mt-0.5 shrink-0 text-[#013f2e] dark:text-[#36D39B]" />
+                  <MoriAssistantIcon className="w-4 h-4 mt-0.5 shrink-0 text-[#013f2e] dark:text-[#36D39B]" />
                   <div className="text-xs">
                     <p className="font-bold text-gray-900 dark:text-white">
                       Add your target roles to unlock Recommended
@@ -2321,6 +2419,22 @@ export default function JobsDashboard() {
                   if (data?.profile) {
                     setUserPreferences(data.profile);
                     setAutoApplyEnabled(data.profile.autoApplyEnabled === true);
+                    if (Array.isArray(data.profile.locations)) {
+                      const { countries: savedCountries } = splitCountriesAndCities(data.profile.locations);
+                      if (savedCountries.length > 0) {
+                        setCountries(savedCountries);
+                        try {
+                          localStorage.setItem(SAVED_COUNTRIES_STORAGE_KEY, JSON.stringify(savedCountries));
+                        } catch {}
+                      }
+                    }
+                    if (Array.isArray(data.profile.workplaceTypes)) {
+                      const savedWp = normalizeWorkplaceTypes(data.profile.workplaceTypes);
+                      setFilters((prev) => ({
+                        ...prev,
+                        workplaceType: savedWp.length > 0 ? savedWp : undefined,
+                      }));
+                    }
                   }
                 })
                 .catch(() => {});

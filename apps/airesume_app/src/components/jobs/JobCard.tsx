@@ -11,9 +11,14 @@ import { extractJobRealSkills } from '@/lib/jobs/roleSkillsMap';
 import { getCurrencySymbol, getJobCardColorClass } from '@/lib/config/job-constants';
 import { CHIP_INLINE, CHIP_TONES, metricTone, type ChipTone } from '@/components/ui/chip-styles';
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
   MapPin,
   CheckCircle2,
-  Sparkles,
   Loader2,
   Check,
   Bookmark,
@@ -30,6 +35,7 @@ import {
   ShieldCheck,
   Eye,
 } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 
 /**
  * Tracker snapshot for a job the user has already saved.
@@ -382,56 +388,81 @@ export function JobCard({
 
           <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
             {job.sponsorshipInfo && (
-              <div className="relative group/sponsor">
-                <span
-                  tabIndex={0}
-                  onClick={(e) => e.stopPropagation()}
-                  className={
-                    job.sponsorshipInfo.sponsors
-                      ? `${CHIP_INLINE} bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-500/35 font-semibold cursor-help`
-                      : `${CHIP_INLINE} bg-slate-500/10 text-slate-600 dark:bg-white/5 dark:text-slate-400 border-slate-400/25 font-medium cursor-help`
-                  }
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      job.sponsorshipInfo.sponsors ? 'bg-emerald-500' : 'bg-slate-400'
-                    }`}
-                  />
-                  <span>{job.sponsorshipInfo.sponsors ? 'Sponsors' : 'No Sponsor'}</span>
-                </span>
-
-                {/* Detail Tooltip on Hover / Focus */}
-                <div
-                  role="tooltip"
-                  className="pointer-events-none invisible opacity-0 group-hover/sponsor:visible group-hover/sponsor:opacity-100 group-focus-within/sponsor:visible group-focus-within/sponsor:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-1.5 z-40 w-64 rounded-xl border border-gray-200 dark:border-white/15 bg-white dark:bg-[#141a12] p-3 shadow-xl text-left"
-                >
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        job.sponsorshipInfo.sponsors ? 'bg-emerald-500' : 'bg-slate-400'
-                      }`}
-                    />
-                    <span className="text-[11px] font-bold text-gray-900 dark:text-white">
-                      {job.sponsorshipInfo.tooltipTitle}
-                    </span>
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-gray-600 dark:text-gray-300">
-                    {job.sponsorshipInfo.tooltipDetail}
-                  </p>
-                  {job.sponsorshipInfo.source && (
-                    <p className="mt-1.5 text-[10px] font-medium text-gray-400 dark:text-gray-500">
-                      Source: {job.sponsorshipInfo.source}
+              <TooltipProvider delayDuration={120}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={(e) => e.stopPropagation()}
+                      className={
+                        job.sponsorshipInfo.sponsors
+                          ? `${CHIP_INLINE} bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border-emerald-500/35 font-semibold cursor-help`
+                          : `${CHIP_INLINE} bg-slate-500/10 text-slate-600 dark:bg-white/5 dark:text-slate-400 border-slate-400/25 font-medium cursor-help`
+                      }
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          job.sponsorshipInfo.sponsors ? 'bg-emerald-500' : 'bg-slate-400'
+                        }`}
+                      />
+                      <span>{job.sponsorshipInfo.sponsors ? 'Sponsors' : 'No Sponsor'}</span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    align="center"
+                    sideOffset={8}
+                    collisionPadding={12}
+                    className="z-[100] w-64 rounded-xl border border-gray-200 dark:border-white/15 bg-white dark:bg-[#141a12] p-3 shadow-xl text-left text-gray-900 dark:text-white"
+                  >
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          job.sponsorshipInfo.sponsors ? 'bg-emerald-500' : 'bg-slate-400'
+                        }`}
+                      />
+                      <span className="text-[11px] font-bold text-gray-900 dark:text-white">
+                        {job.sponsorshipInfo.tooltipTitle}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-gray-600 dark:text-gray-300">
+                      {job.sponsorshipInfo.tooltipDetail}
                     </p>
-                  )}
-                </div>
-              </div>
+                    {job.sponsorshipInfo.source && (
+                      <p className="mt-1.5 text-[10px] font-medium text-gray-400 dark:text-gray-500">
+                        Source: {job.sponsorshipInfo.source}
+                      </p>
+                    )}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
             )}
 
             {score > 0 && (
-              <div className={metricTone(matchTier.tone)}>
-                <span className={`w-1.5 h-1.5 rounded-full ${matchTier.dotClass}`} />
-                <span>{score}% · {matchTier.label}</span>
-              </div>
+              <TooltipProvider delayDuration={120}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`${score}% ${matchTier.label}`}
+                      className={`${metricTone(matchTier.tone)} cursor-help`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${matchTier.dotClass}`} />
+                      <span>{score}%</span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    align="center"
+                    sideOffset={6}
+                    collisionPadding={12}
+                    className="z-[100] rounded-lg border border-gray-200 dark:border-white/15 bg-white dark:bg-[#141a12] px-2.5 py-1.5 text-[11px] font-semibold text-gray-900 dark:text-white shadow-lg"
+                  >
+                    {matchTier.label}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
             )}
           </div>
         </div>
@@ -586,7 +617,7 @@ export function JobCard({
                         : 'bg-gray-900 hover:bg-black dark:bg-[#013f2e] dark:hover:brightness-95'
                     }`}
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <MoriAssistantIcon className="w-3.5 h-3.5" />
                     <span>Apply with AIResume</span>
                   </button>
                 </div>

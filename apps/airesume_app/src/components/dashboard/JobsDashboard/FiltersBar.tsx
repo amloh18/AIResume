@@ -17,7 +17,9 @@ import {
   Settings,
   RefreshCw,
   Loader2,
+  Linkedin,
 } from 'lucide-react';
+import { IndeedIcon, NaukriIcon } from '@/components/icons/PortalBrandIcons';
 import { CountrySelector } from '@/components/jobs/CountrySelector';
 import {
   JOB_SOURCE_DESCRIPTORS,
@@ -118,31 +120,11 @@ export default function FiltersBar({
     setActiveDropdown((prev) => (prev === name ? null : name));
   };
 
-  const visibleWorkplaceOptions = useMemo(() => {
-    const isRemoteActive = (filters.workplaceType || []).includes('remote');
-    const isOnsiteActive = (filters.workplaceType || []).includes('onsite');
-
-    return WORKPLACE_OPTIONS.filter((wp) => {
-      if (wp.id === 'onsite' && isRemoteActive) return false;
-      if (wp.id === 'remote' && isOnsiteActive) return false;
-      return true;
-    });
-  }, [filters.workplaceType]);
-
   const handleToggleWorkplace = (type: string) => {
     const current = filters.workplaceType || [];
-    let updated: string[];
-    if (current.includes(type)) {
-      updated = current.filter((t) => t !== type);
-    } else {
-      if (type === 'remote') {
-        updated = [...current.filter((t) => t !== 'onsite'), 'remote'];
-      } else if (type === 'onsite') {
-        updated = [...current.filter((t) => t !== 'remote'), 'onsite'];
-      } else {
-        updated = [...current, type];
-      }
-    }
+    const updated = current.includes(type)
+      ? current.filter((t) => t !== type)
+      : [...current, type];
     onChange({ workplaceType: updated.length ? updated : undefined });
   };
 
@@ -366,6 +348,12 @@ export default function FiltersBar({
 
             {connectedPortals.map((conn) => {
               const active = filters.portalSource === conn.source;
+              const PortalIcon =
+                conn.source === 'naukri'
+                  ? NaukriIcon
+                  : conn.source === 'indeed'
+                  ? IndeedIcon
+                  : Linkedin;
               return (
                 <button
                   key={conn.source}
@@ -378,14 +366,7 @@ export default function FiltersBar({
                       : 'text-white/70 hover:text-white font-medium'
                   }`}
                 >
-                  <span
-                    className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center text-[9px] font-black shrink-0 ${
-                      active ? 'bg-white/20 dark:bg-black/15' : 'bg-white/10'
-                    }`}
-                    aria-hidden="true"
-                  >
-                    {conn.name.charAt(0)}
-                  </span>
+                  <PortalIcon className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden sm:inline">{conn.name}</span>
                 </button>
               );
@@ -539,7 +520,7 @@ export default function FiltersBar({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {/* Workplace Type Pills */}
             <div className="flex items-center gap-1 shrink-0">
-              {visibleWorkplaceOptions.map((wp) => {
+              {WORKPLACE_OPTIONS.map((wp) => {
                 const active = (filters.workplaceType || []).includes(wp.id);
                 return (
                   <button

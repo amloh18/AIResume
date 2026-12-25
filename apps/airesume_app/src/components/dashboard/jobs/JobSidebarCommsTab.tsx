@@ -5,7 +5,6 @@ import {
   Mail,
   Send,
   RefreshCw,
-  Sparkles,
   Loader2,
   AlertCircle,
   CheckCircle,
@@ -13,6 +12,7 @@ import {
   ExternalLink,
   MessageSquare,
 } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import { EmailDetail, type Communication } from './CommsPanel';
 import { readSessionCache, writeSessionCache } from '@/lib/utils/session-cache';
 import {
@@ -361,7 +361,7 @@ export default function JobSidebarCommsTab({
               disabled={generatingEmail}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg bg-[#013f2e] text-white dark:bg-[#36D39B] dark:text-gray-950 hover:opacity-90 disabled:opacity-60"
             >
-              {generatingEmail ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+              {generatingEmail ? <Loader2 className="w-3 h-3 animate-spin" /> : <MoriAssistantIcon className="w-3 h-3" />}
               <span>{generatingEmail ? 'Activating…' : 'Activate Application Inbox'}</span>
             </button>
           )}
@@ -437,7 +437,7 @@ export default function JobSidebarCommsTab({
               disabled={draftingAi}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 dark:bg-[#36D39B] text-white dark:text-gray-950 text-xs font-bold hover:opacity-95 disabled:opacity-50"
             >
-              {draftingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              {draftingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MoriAssistantIcon className="w-3.5 h-3.5" />}
               <span>{draftingAi ? 'Drafting…' : 'Draft with AI'}</span>
             </button>
           </div>

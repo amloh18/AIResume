@@ -27,9 +27,15 @@ import { useEffect } from 'react';
  * - Gesture: Safari's proprietary Gesture* events are prevented to stop
  *   pinch-zoom on iOS Safari.
  */
-export default function ZoomGuard({ enabled }: { enabled: boolean }) {
+export default function ZoomGuard({ enabled, mobileOnly = false }: { enabled: boolean; mobileOnly?: boolean }) {
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
+    if (mobileOnly) {
+      const isMobile =
+        window.matchMedia('(max-width: 1023px)').matches ||
+        window.matchMedia('(pointer: coarse)').matches;
+      if (!isMobile) return;
+    }
 
     const wheelZoomBlocker = (e: WheelEvent) => {
       // Ctrl/Cmd+wheel is the browser page-zoom shortcut. Only block it when
@@ -113,7 +119,7 @@ export default function ZoomGuard({ enabled }: { enabled: boolean }) {
         viewportMeta.setAttribute('content', originalViewportContent);
       }
     };
-  }, [enabled]);
+  }, [enabled, mobileOnly]);
 
   if (!enabled) return null;
 

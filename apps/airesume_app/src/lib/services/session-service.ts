@@ -3,6 +3,13 @@ import LoginSession, { ILoginSession } from '@/models/LoginSession';
 import { getConnection } from '@/lib/database';
 
 const SESSION_MAX_AGE_DAYS = 7;
+const MAX_ACTIVE_SESSIONS_PER_USER = 20;
+
+function normalizeSessionIp(rawIp?: string): string {
+  if (!rawIp) return 'unknown';
+  const first = rawIp.split(',')[0]?.trim();
+  return first || 'unknown';
+}
 
 function parseUserAgent(ua: string): { device: string; browser: string; os: string } {
   let device = 'unknown';
@@ -96,7 +103,7 @@ export async function upsertLoginSession(
   const insert = {
     userId: new mongoose.Types.ObjectId(params.userId),
     jti: params.jti,
-    ip: params.ip || 'unknown',
+    ip: normalizeSessionIp(params.ip),
     userAgent: params.userAgent || '',
     device,
     browser,
@@ -131,29 +138,71 @@ export class SessionService {
   static async createSession(params: SessionRecordParams): Promise<ILoginSession> {
     await getConnection();
 
-    // If logging in on the same browser/device, supersede any old active sessions
-    // from this exact client so orphaned duplicate sessions do not accumulate.
-    if (params.userId && params.userAgent && params.userAgent.trim().length > 0) {
-      try {
-        await LoginSession.updateMany(
-          {
-            userId: new mongoose.Types.ObjectId(params.userId),
-            userAgent: params.userAgent,
-            ip: params.ip || 'unknown',
-            jti: { $ne: params.jti },
-            revokedAt: { $exists: false },
-          },
-          { $set: { revokedAt: new Date() } }
-        );
-      } catch (err) {
-        console.warn('Non-critical: Failed to supersede previous browser sessions:', err);
-      }
+    const userObjectId = new mongoose.Types.ObjectId(params.userId);
+    const now = new Date();
+    const cleanIp = normalizeSessionIp(params.ip);
+
+    // Purge expired rows for this user so historical dead sessions never accumulate.
+    try {
+      await LoginSession.deleteMany({
+        userId: userObjectId,
+        expiresAt: { $lte: now },
+      });
+    } catch (err) {
+      console.warn('Non-critical: Failed to prune expired sessions:', err);
     }
 
-    const session = await SessionService.ensureSession(params);
+    // Supersede active duplicate sessions from the same client/browser (even when
+    // mobile/Cloudflare IP rotates) or matching IP+provider when User-Agent is absent.
+    try {
+      const supersedeFilter: Record<string, unknown> =
+        params.userAgent && params.userAgent.trim().length > 0
+          ? {
+              userId: userObjectId,
+              userAgent: params.userAgent,
+              jti: { $ne: params.jti },
+              revokedAt: { $exists: false },
+            }
+          : {
+              userId: userObjectId,
+              ip: cleanIp,
+              provider: params.provider || 'credentials',
+              jti: { $ne: params.jti },
+              revokedAt: { $exists: false },
+            };
+
+      await LoginSession.updateMany(supersedeFilter, { $set: { revokedAt: now } });
+    } catch (err) {
+      console.warn('Non-critical: Failed to supersede previous browser sessions:', err);
+    }
+
+    const session = await SessionService.ensureSession({ ...params, ip: cleanIp });
     if (!session) {
       throw new Error(`Failed to record login session for jti ${params.jti}`);
     }
+
+    // Cap active non-revoked sessions per user so repeated automated/headless logins stay bounded.
+    try {
+      const activeIds = await LoginSession.find({
+        userId: userObjectId,
+        revokedAt: { $exists: false },
+        expiresAt: { $gt: now },
+      })
+        .sort({ lastActiveAt: -1 })
+        .skip(MAX_ACTIVE_SESSIONS_PER_USER)
+        .select('_id')
+        .lean();
+
+      if (activeIds.length > 0) {
+        await LoginSession.updateMany(
+          { _id: { $in: activeIds.map((d) => d._id) } },
+          { $set: { revokedAt: now } }
+        );
+      }
+    } catch (err) {
+      console.warn('Non-critical: Failed to enforce per-user active session cap:', err);
+    }
+
     return session;
   }
 
@@ -246,13 +295,24 @@ export class SessionService {
       return 0;
     }
     await getConnection();
+    const userObjectId = new mongoose.Types.ObjectId(userId);
+    const now = new Date();
+
+    // Clean up expired sessions separately so they do not inflate the active revoked count.
+    await LoginSession.deleteMany({
+      userId: userObjectId,
+      jti: { $ne: currentJti },
+      expiresAt: { $lte: now },
+    });
+
     const result = await LoginSession.updateMany(
       {
-        userId: new mongoose.Types.ObjectId(userId),
+        userId: userObjectId,
         jti: { $ne: currentJti },
         revokedAt: { $exists: false },
+        expiresAt: { $gt: now },
       },
-      { $set: { revokedAt: new Date() } }
+      { $set: { revokedAt: now } }
     );
     return result.modifiedCount;
   }

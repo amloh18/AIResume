@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { X, ChevronLeft, ChevronRight, Check, Upload, Loader2 } from 'lucide-react';
+import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import DocumentTabs, { type EditorDocument } from './DocumentTabs';
 
 /**
@@ -157,14 +158,8 @@ const JsonPreview: React.FC = () => (
 
 const AiPreview: React.FC = () => (
   <span className="up-pv">
-    <span className="up-ai" aria-hidden="true">
-      <i className="up-ai-bubble a" />
-      <i className="up-ai-bubble b" />
-      <i className="up-ai-dots">
-        <b />
-        <b />
-        <b />
-      </i>
+    <span className="up-ai flex items-center justify-center" aria-hidden="true">
+      <MoriAssistantIcon size={24} className="text-emerald-600 dark:text-emerald-400" />
     </span>
   </span>
 );
