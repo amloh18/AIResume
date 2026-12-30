@@ -911,11 +911,11 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
         ))}
       </div>
 
-      <div className="bg-white dark:bg-[#141810] border border-gray-200/90 dark:border-white/10 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          {/* Left Controls: Search & Filters */}
-          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
-            <div className="relative flex-1 min-w-[200px] max-w-md">
+      <div className="bg-white dark:bg-[#141810] border border-gray-200/90 dark:border-white/10 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-3">
+          {/* Row 1 (mobile): Search + Source filter inline */}
+          <div className="flex items-center gap-2 sm:gap-2.5 lg:flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0 lg:max-w-md">
               <SearchInput
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -927,6 +927,7 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
 
             <Dropdown
               size="md"
+              className="shrink-0"
               value={sourceFilter}
               onChange={setSourceFilter}
               options={[
@@ -935,74 +936,82 @@ export function ApplicationsPanel({ userId: propUserId, metrics }: ApplicationsP
                 { id: 'extension', label: 'Extension' },
               ]}
             />
-
-            <Dropdown
-              size="md"
-              value={sortBy}
-              onChange={(val) => setSortBy(val as any)}
-              options={[
-                { id: 'appliedAt', label: 'Sort by Date Applied' },
-                { id: 'matchScore', label: 'Sort by Match Score' },
-                { id: 'company', label: 'Sort by Company' },
-                { id: 'lastUpdated', label: 'Sort by Last Updated' },
-              ]}
-            />
-
-            <IconButton
-              variant="secondary"
-              size="md"
-              tooltip={sortOrder === 'desc' ? 'Sort Ascending' : 'Sort Descending'}
-              aria-label="Toggle sort order"
-              onClick={() => setSortOrder(sortOrder === 'desc' ? 'asc' : 'desc')}
-            >
-              <ArrowUpDown className="w-4 h-4" />
-            </IconButton>
           </div>
 
-          {/* Right Controls: View Switcher & Action CTAs */}
-          <div className="flex items-center gap-2.5 shrink-0 self-start lg:self-auto h-10">
-            <div className="flex items-center h-10 p-1 rounded-xl bg-gray-100/90 dark:bg-white/5 border border-gray-200/50 dark:border-white/5 shadow-2xs">
-              <button
-                type="button"
-                onClick={() => handleViewModeChange('list')}
-                className={`h-full px-2.5 sm:px-3.5 rounded-[8px] text-xs font-semibold transition-all duration-150 ease-out flex items-center gap-1.5 ${
-                  viewMode === 'list'
-                    ? 'bg-white dark:bg-[#1a230f] text-gray-900 dark:text-white shadow-xs font-bold'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white font-medium'
-                }`}
-                title="Table view"
-                aria-label="List view"
+          {/* Row 2 (mobile): Sort by Date + Sort Order + Kanban/List + Add (+) all inline */}
+          <div className="flex items-center justify-between lg:justify-end gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 flex-1 min-w-0 sm:flex-none">
+              <Dropdown
+                size="md"
+                className="flex-1 min-w-0 sm:flex-none"
+                triggerClassName="w-full sm:w-auto"
+                value={sortBy}
+                onChange={(val) => setSortBy(val as any)}
+                options={[
+                  { id: 'appliedAt', label: 'Sort by Date Applied' },
+                  { id: 'matchScore', label: 'Sort by Match Score' },
+                  { id: 'company', label: 'Sort by Company' },
+                  { id: 'lastUpdated', label: 'Sort by Last Updated' },
+                ]}
+              />
+
+              <IconButton
+                variant="secondary"
+                size="md"
+                className="shrink-0"
+                tooltip={sortOrder === 'desc' ? 'Sort Ascending' : 'Sort Descending'}
+                aria-label="Toggle sort order"
+                onClick={() => setSortOrder(sortOrder === 'desc' ? 'asc' : 'desc')}
               >
-                <List className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">List</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleViewModeChange('kanban')}
-                className={`h-full px-2.5 sm:px-3.5 rounded-[8px] text-xs font-semibold transition-all duration-150 ease-out flex items-center gap-1.5 ${
-                  viewMode === 'kanban'
-                    ? 'bg-white dark:bg-[#1a230f] text-gray-900 dark:text-white shadow-xs font-bold'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white font-medium'
-                }`}
-                title="Kanban view"
-                aria-label="Kanban view"
-              >
-                <Columns3 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Kanban</span>
-              </button>
+                <ArrowUpDown className="w-4 h-4" />
+              </IconButton>
             </div>
 
-            <Button
-              variant="primary"
-              size="md"
-              onClick={handleAddJob}
-              title="Add Job"
-              aria-label="Add Job"
-              className="px-2.5 sm:px-4"
-              leftIcon={<Plus className="w-4 h-4 stroke-[2.5]" />}
-            >
-              <span className="hidden sm:inline">Add Job</span>
-            </Button>
+            {/* View Switcher & Add CTA */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 h-10">
+              <div className="flex items-center h-10 p-1 rounded-xl bg-gray-100/90 dark:bg-white/5 border border-gray-200/50 dark:border-white/5 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => handleViewModeChange('list')}
+                  className={`h-full px-2 sm:px-3.5 rounded-[8px] text-xs font-semibold transition-all duration-150 ease-out flex items-center gap-1.5 ${
+                    viewMode === 'list'
+                      ? 'bg-white dark:bg-[#1a230f] text-gray-900 dark:text-white shadow-xs font-bold'
+                      : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white font-medium'
+                  }`}
+                  title="Table view"
+                  aria-label="List view"
+                >
+                  <List className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">List</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleViewModeChange('kanban')}
+                  className={`h-full px-2 sm:px-3.5 rounded-[8px] text-xs font-semibold transition-all duration-150 ease-out flex items-center gap-1.5 ${
+                    viewMode === 'kanban'
+                      ? 'bg-white dark:bg-[#1a230f] text-gray-900 dark:text-white shadow-xs font-bold'
+                      : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white font-medium'
+                  }`}
+                  title="Kanban view"
+                  aria-label="Kanban view"
+                >
+                  <Columns3 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Kanban</span>
+                </button>
+              </div>
+
+              <Button
+                variant="primary"
+                size="md"
+                onClick={handleAddJob}
+                title="Add Job"
+                aria-label="Add Job"
+                className="px-2.5 sm:px-4 shrink-0"
+                leftIcon={<Plus className="w-4 h-4 stroke-[2.5]" />}
+              >
+                <span className="hidden sm:inline">Add Job</span>
+              </Button>
+            </div>
           </div>
         </div>
 

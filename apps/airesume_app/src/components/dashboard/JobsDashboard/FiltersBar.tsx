@@ -375,25 +375,23 @@ export default function FiltersBar({
         </div>
 
         {/* ================================================================= */}
-        {/* ROW 1: Search Bar, Country Selector & Search Button */}
-        {/* Mobile: search full-width, then country + button on next line    */}
-        {/* Desktop: all three inline in one row                              */}
-        {/*                                                                   */}
-        {/* z-30 is load-bearing, not decoration. CountrySelector renders an  */}
-        {/* absolutely-positioned panel, but `absolute` + `z-[100]` can only  */}
-        {/* win INSIDE the stacking context of this row. Because each sibling */}
-        {/* row sets its own z-index, the rows must therefore be ordered      */}
-        {/* explicitly: hero z-10 < filter chips z-20 < this row z-30 — or the */}
-        {/* country panel paints under the filter chips (the reported bug).   */}
+        {/* ROW 1 & ROW 2: Search, Country, Auto-Apply, Filter Chips          */}
+        {/* Mobile:                                                           */}
+        {/*   Row 1: Search Input + Search Button inline                      */}
+        {/*   Row 2: Country Selector + Auto-Apply 0/50 bar inline            */}
+        {/*   Row 3: Filter Chips                                             */}
+        {/* Desktop (sm+):                                                    */}
+        {/*   Row 1: Search Input + Country Selector + Search Button          */}
+        {/*   Row 2: Auto-Apply 0/50 bar + Filter Chips                       */}
         {/* ================================================================= */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             onSearch?.();
           }}
-          className="relative z-30 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:gap-3 w-full"
+          className="relative z-30 flex flex-wrap items-center gap-2 sm:gap-3 w-full"
         >
-          <div className="w-full sm:flex-1 sm:min-w-0">
+          <div className="order-1 flex-1 min-w-[calc(100%-64px)] sm:min-w-0 sm:order-1">
             <SearchInput
               value={filters.searchText || ''}
               onChange={(e) => onChange({ searchText: e.target.value || undefined })}
@@ -402,33 +400,34 @@ export default function FiltersBar({
               size="md"
             />
           </div>
-          <div className="flex items-center gap-2 sm:shrink-0">
+
+          <button
+            type="submit"
+            aria-label="Search jobs"
+            className="order-2 sm:order-3 h-10 px-3.5 sm:px-5 rounded-xl bg-[var(--accent-primary)] text-white dark:text-black text-sm font-bold flex items-center justify-center gap-2 hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
+          >
+            <Search className="w-4 h-4" />
+            <span className="hidden sm:inline">Search</span>
+          </button>
+
+          <div className="order-3 sm:order-2 relative z-30 shrink-0 min-w-0">
             <CountrySelector
               value={countries}
               onChange={onCountriesChange}
               align="right"
               variant="default"
             />
-            <button
-              type="submit"
-              className="h-10 px-5 rounded-xl bg-[var(--accent-primary)] text-white dark:text-black text-sm font-bold flex items-center gap-2 hover:opacity-90 transition-opacity shrink-0 cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-              <span className="hidden sm:inline">Search</span>
-            </button>
           </div>
-        </form>
 
-        {/* ================================================================= */}
-        {/* ROW 2: Filter Chips — collapsed rows on mobile, single row desktop */}
-        {/* z-20: kept below ROW 1 (z-30) so the country panel overlays these  */}
-        {/* chips; kept above the hero (z-10) to keep the order monotonic.     */}
-        {/* ================================================================= */}
-        <div className="relative z-20 space-y-2 sm:space-y-0 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 text-xs">
-          {/* Row 2a: Auto-Apply Bar — swapped into bottom-left slot */}
-          <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+          <div
+            className="hidden sm:block sm:basis-full sm:h-0 sm:-my-1 sm:order-4"
+            aria-hidden="true"
+          />
+
+          {/* Auto-Apply Bar: inline with Country Selector on mobile, bottom-left on desktop */}
+          <div className="order-4 sm:order-5 flex items-center gap-2 flex-1 min-w-0 sm:flex-none">
             <div
-              className={`shrink-0 h-9 px-1 rounded-xl border flex items-center gap-1 text-[11px] sm:text-xs font-bold transition-all shadow-2xs w-full sm:w-auto justify-between sm:justify-start ${
+              className={`shrink-0 h-10 sm:h-9 px-1 rounded-xl border flex items-center gap-1 text-[11px] sm:text-xs font-bold transition-all shadow-2xs w-full sm:w-auto justify-between sm:justify-start ${
                 autoApplyQuota.enabled
                   ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-300 border-emerald-300 dark:border-emerald-600/50'
                   : 'bg-[var(--bg-tertiary)] dark:bg-white/5 backdrop-blur-sm text-gray-600 dark:text-gray-300 border-[var(--border-primary)]'
@@ -437,7 +436,7 @@ export default function FiltersBar({
               <button
                 type="button"
                 onClick={handleAutoApplyClick}
-                className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 hover:opacity-80 transition-opacity cursor-pointer"
+                className="flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2.5 hover:opacity-80 transition-opacity cursor-pointer min-w-0"
                 title={
                   autoApplyQuota.enabled
                     ? `Auto-Apply Active (${autoApplyQuota.used}/${autoApplyQuota.limit}). A slot is used when the tailored CV / cover letter is generated, whether or not the form is submitted. Click to pause.`
@@ -445,15 +444,15 @@ export default function FiltersBar({
                 }
               >
                 <Zap
-                  className={`w-4 h-4 transition-transform ${
+                  className={`w-4 h-4 shrink-0 transition-transform ${
                     autoApplyQuota.enabled
                       ? 'fill-emerald-600 text-emerald-600 dark:fill-lime-400 dark:text-lime-400'
                       : 'text-gray-400 dark:text-gray-500 stroke-[1.75]'
                   }`}
                 />
-                <span className="font-extrabold tracking-tight">Auto-Apply</span>
+                <span className="font-extrabold tracking-tight truncate">Auto-Apply</span>
                 <span
-                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-black tracking-tight ${
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-black tracking-tight shrink-0 ${
                     autoApplyQuota.remaining !== null && autoApplyQuota.remaining <= 0
                       ? 'bg-red-500/20 text-red-700 dark:bg-red-400/20 dark:text-red-300'
                       : autoApplyQuota.enabled
@@ -473,7 +472,7 @@ export default function FiltersBar({
                 )}
               </button>
 
-              <span className="h-4 w-px bg-gray-200 dark:bg-white/10" />
+              <span className="h-4 w-px bg-gray-200 dark:bg-white/10 shrink-0" />
 
               <button
                 type="button"
@@ -481,7 +480,7 @@ export default function FiltersBar({
                   e.stopPropagation();
                   onOpenSettings?.();
                 }}
-                className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer shrink-0"
                 title="Job Search & Auto-Apply Settings"
               >
                 <Settings className="w-3.5 h-3.5" />
@@ -489,35 +488,37 @@ export default function FiltersBar({
             </div>
           </div>
 
-          {/*
-            Instant sync for the active portal. Calls the existing
-            POST /api/portal-connections/:provider/sync, which runs a fetch pass
-            and reports how many jobs were created/updated.
-          */}
-          {filters.portalSource && (
-            <button
-              type="button"
-              onClick={() => onSyncPortal?.(filters.portalSource as JobSourceProvider)}
-              disabled={syncingPortal === filters.portalSource}
-              title={`Fetch the latest jobs from ${JOB_SOURCE_DESCRIPTORS[filters.portalSource as JobSourceProvider]?.name || 'this portal'}`}
-              className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
-                syncingPortal === filters.portalSource
-                  ? 'border-[var(--border-primary)] bg-[var(--bg-tertiary)] dark:bg-white/5 text-gray-500 cursor-wait'
-                  : 'border-[var(--border-primary)] bg-white/5 backdrop-blur-sm text-white/80 hover:text-white hover:bg-white/10 cursor-pointer'
-              }`}
-            >
-              {syncingPortal === filters.portalSource ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="w-3.5 h-3.5" />
-              )}
-              <span className="hidden sm:inline">Sync Latest Jobs</span>
-              <span className="sm:hidden">Sync</span>
-            </button>
-          )}
+          {/* Filter Chips & Portal Sync — kept below CountrySelector (z-20 < z-30) */}
+          <div className="order-5 sm:order-6 relative z-20 w-full sm:w-auto sm:flex-1 flex flex-wrap items-center gap-2 sm:justify-end text-xs">
+            {/*
+              Instant sync for the active portal. Calls the existing
+              POST /api/portal-connections/:provider/sync, which runs a fetch pass
+              and reports how many jobs were created/updated.
+            */}
+            {filters.portalSource && (
+              <button
+                type="button"
+                onClick={() => onSyncPortal?.(filters.portalSource as JobSourceProvider)}
+                disabled={syncingPortal === filters.portalSource}
+                title={`Fetch the latest jobs from ${JOB_SOURCE_DESCRIPTORS[filters.portalSource as JobSourceProvider]?.name || 'this portal'}`}
+                className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition-colors ${
+                  syncingPortal === filters.portalSource
+                    ? 'border-[var(--border-primary)] bg-[var(--bg-tertiary)] dark:bg-white/5 text-gray-500 cursor-wait'
+                    : 'border-[var(--border-primary)] bg-white/5 backdrop-blur-sm text-white/80 hover:text-white hover:bg-white/10 cursor-pointer'
+                }`}
+              >
+                {syncingPortal === filters.portalSource ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">Sync Latest Jobs</span>
+                <span className="sm:hidden">Sync</span>
+              </button>
+            )}
 
-          {/* Row 2b: Quick filter chips — wrap on mobile, inline on desktop */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Quick filter chips */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
             {/* Workplace Type Pills */}
             <div className="flex items-center gap-1 shrink-0">
               {WORKPLACE_OPTIONS.map((wp) => {
@@ -681,7 +682,8 @@ export default function FiltersBar({
               Reset filters ({activeFilterCount})
             </button>
           )}
-        </div>
+          </div>
+        </form>
       </div>
     </div>
   );

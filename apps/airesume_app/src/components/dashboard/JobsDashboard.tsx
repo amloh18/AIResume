@@ -2371,26 +2371,7 @@ export default function JobsDashboard() {
         )}
 
         {activeTab === 'comms' && (
-          // Height comes from the flex chain above (`flex-1 min-h-0`), not from a
-          // magic number.
-          //
-          // This previously read `h-[calc(100vh-320px)] min-h-[520px]`. The 320px
-          // was a stale estimate of the chrome above the panel (header h-14,
-          // frame py-5, header block, space-y-6, frame padding) — the real total
-          // is ~192px. So the wrapper was ~122px shorter than the space actually
-          // available, which is the dead area that appeared below the email list
-          // and got worse as the viewport got taller. `min-h-[520px]` also
-          // silently overrode the calc on shorter viewports.
-          //
-          // `min-h-0` is required: without it a flex item refuses to shrink below
-          // its content size and the chain does nothing.
-          //
-          // No bottom padding here. There used to be a `pb-6`, which stacked on the
-          // route shell's `py-4 md:py-6` and left 48px under the panel against the
-          // 24px `gap-6` above it — measured on a 2x screenshot as 99 device px
-          // (panel edge y=193 to card edge y=292). The shell already supplies the
-          // bottom spacing for every tab, so this wrapper only insets horizontally.
-          <div className="flex-1 min-h-0 flex flex-col px-6">
+          <div className="flex-1 min-h-0 flex flex-col px-0 -mx-1 sm:-mx-2">
             <CommsPanel
               initialJobId={
                 (searchParams.get('tab') === 'comms' || searchParams.get('tab') === 'communications')

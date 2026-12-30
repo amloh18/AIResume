@@ -23,7 +23,6 @@ import ErrorBoundary from './ErrorBoundary';
 import { UnifiedCVDataStructure } from '@/types/unified-cv-schema';
 import { ITemplate } from '@/types/template';
 import NotificationCenter from '@/components/notifications/NotificationCenter';
-import RecentAppliedJobsHeader from '@/components/layout/RecentAppliedJobsHeader';
 import AutoApplyQueueWidget from '@/components/applications/AutoApplyQueueWidget';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import GlobalSearchBar from '@/components/layout/GlobalSearchBar';
@@ -4119,11 +4118,6 @@ export default function ResumeEnhancerContainer({
           {/* Theme Toggle */}
           <div className="shrink-0">
             <ThemeToggle variant="pill" />
-          </div>
-
-          {/* Recent Applied Jobs */}
-          <div className="shrink-0">
-            <RecentAppliedJobsHeader />
           </div>
 
           {/* Notification Center */}

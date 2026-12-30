@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -1257,7 +1258,7 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
 
   const limitExhausted = Boolean(quota?.limitExhausted);
 
-  return (
+  const sidebarTree = (
     <>
       {/* Mobile/tablet backdrop when overlaying */}
       <AnimatePresence>
@@ -1268,7 +1269,7 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/55 backdrop-blur-[2px] z-[85] lg:hidden"
+            className="fixed inset-0 bg-black/55 backdrop-blur-[2px] z-[115] lg:hidden"
             onClick={onClose}
             aria-hidden="true"
           />
@@ -1277,6 +1278,7 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
 
       {/* Docked right sidebar on desktop, full fixed overlay on mobile (< 1024px) */}
       <motion.aside
+        key={isDesktopLayout ? 'mori-desktop' : 'mori-mobile'}
         id="mori-copilot-sidebar"
         aria-label="Mori AI Assistant"
         aria-hidden={!isOpen}
@@ -1285,13 +1287,13 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
         animate={
           isDesktopLayout
             ? { width: isOpen ? desktopWidth : 0, opacity: isOpen ? 1 : 0 }
-            : { x: isOpen ? '0%' : '100%', opacity: isOpen ? 1 : 0 }
+            : { x: isOpen ? 0 : '100%', opacity: isOpen ? 1 : 0 }
         }
         transition={SIDEBAR_SPRING}
         className={
           isDesktopLayout
             ? 'relative shrink-0 h-full overflow-hidden z-20'
-            : `fixed inset-0 sm:inset-y-0 sm:left-auto sm:right-0 z-[90] w-full sm:w-[92%] sm:max-w-[428px] h-[100dvh] p-2 ${
+            : `fixed inset-0 sm:inset-y-0 sm:left-auto sm:right-0 z-[120] w-full sm:w-[92%] sm:max-w-[428px] h-[100dvh] p-2 ${
                 !isOpen ? 'pointer-events-none' : ''
               }`
         }
@@ -2191,4 +2193,10 @@ export default function MoriCopilotSidebar({ isOpen, onClose }: MoriCopilotSideb
       )}
     </>
   );
+
+  if (hasMounted && !isDesktopLayout && typeof document !== 'undefined') {
+    return createPortal(sidebarTree, document.body);
+  }
+
+  return sidebarTree;
 }

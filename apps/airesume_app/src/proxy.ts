@@ -5,6 +5,7 @@ import { jwtVerify } from 'jose';
 import { log } from '@/lib/edge-logger';
 import { isAuthorizedCronRequest } from '@/lib/auth/cronAuth';
 import { CORRELATION_HEADER, resolveCorrelationId } from '@/lib/observability/correlation-id';
+import { isAllowedExtensionOrigin } from '@/lib/utils/cors-helpers';
 
 const protectedRoutes = [
   '/dashboard',
@@ -120,14 +121,32 @@ export default async function proxy(req: NextRequest) {
   downstreamHeaders.set(CORRELATION_HEADER, correlationId);
   downstreamHeaders.set('x-pathname', pathname);
 
+  const origin = req.headers.get('origin');
+  const allowedExtensionOrigin =
+    pathname.startsWith('/api/') && isAllowedExtensionOrigin(origin) ? (origin as string) : null;
+
   const tag = <T extends NextResponse>(res: T): T => {
     res.headers.set(CORRELATION_HEADER, correlationId);
+    if (allowedExtensionOrigin) {
+      res.headers.set('Access-Control-Allow-Origin', allowedExtensionOrigin);
+      res.headers.set('Access-Control-Allow-Credentials', 'true');
+      res.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cookie');
+      res.headers.set('Access-Control-Max-Age', '86400');
+      res.headers.set('Vary', 'Origin');
+    }
     return res;
   };
   const pass = () => tag(NextResponse.next({ request: { headers: downstreamHeaders } }));
   const json = (body: any, init?: ResponseInit) => tag(NextResponse.json(body, init));
   const redirect = (url: URL) => tag(NextResponse.redirect(url));
   const ctx = (extra: Record<string, any> = {}) => ({ correlationId, ...extra });
+
+  // Answer CORS preflight for browser extension origins on any /api/* route
+  // before auth checks reject credential-less OPTIONS requests with 401.
+  if (pathname.startsWith('/api/') && method === 'OPTIONS' && allowedExtensionOrigin) {
+    return tag(new NextResponse(null, { status: 200 }));
+  }
 
   // Skip static assets and internal Next.js assets.
   //

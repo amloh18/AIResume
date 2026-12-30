@@ -6,6 +6,7 @@ import User from '@/models/User';
 import JobApplication from '@/models/JobApplication';
 import { IndeedApplyService } from '@/lib/services/indeedApplyService';
 import { checkForDuplicate } from '@/lib/jobs/deduplicate';
+import { persistQuestionAnswers } from '@/lib/jobs/extensionAnswerBank';
 
 /**
  * POST /api/jobs/indeed/auto-apply
@@ -108,6 +109,21 @@ export async function POST(request: NextRequest) {
     // 3. Add to the tracker as SAVED. Nothing has been submitted, so nothing may say it was.
     const dedup = await checkForDuplicate(auth.userId, title, company, jobUrl);
     if (dedup.isDuplicate && dedup.existingJob) {
+      if (answers.length > 0) {
+        await persistQuestionAnswers({
+          userId: auth.userId,
+          entries: answers.map((a) => ({
+            question: a.question,
+            answer: String(a.answer ?? ''),
+            source: 'auto_apply',
+            confidence: a.confidence,
+          })),
+          source: 'auto_apply',
+          applicationId: String(dedup.existingJob._id || (dedup.existingJob as any).id || ''),
+          jobTitle: title,
+          company,
+        }).catch(() => {});
+      }
       return NextResponse.json({
         success: true,
         duplicate: true,
@@ -160,6 +176,22 @@ export async function POST(request: NextRequest) {
     await User.findByIdAndUpdate(auth.userId, {
       $inc: { 'credits.totalCreated.jobs': 1 },
     });
+
+    if (answers.length > 0) {
+      await persistQuestionAnswers({
+        userId: auth.userId,
+        entries: answers.map((a) => ({
+          question: a.question,
+          answer: String(a.answer ?? ''),
+          source: 'auto_apply',
+          confidence: a.confidence,
+        })),
+        source: 'auto_apply',
+        applicationId: String(jobApplication._id),
+        jobTitle: title,
+        company,
+      }).catch((err) => console.warn('Indeed auto-apply AnswerBank sync warning:', err));
+    }
 
     return NextResponse.json({
       success: true,

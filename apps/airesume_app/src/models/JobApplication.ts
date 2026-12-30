@@ -221,6 +221,16 @@ export interface IJobApplication extends Document {
     capturedAt?: Date;
     verificationConfidence?: number;
   };
+  screeningAnswers?: Array<{
+    id?: string;
+    question: string;
+    answer: string;
+    source?: 'auto_apply' | 'ai' | 'copied' | 'manual';
+    confidence?: number;
+    copiedAt?: Date;
+    createdAt?: Date;
+    updatedAt?: Date;
+  }>;
   // ── Retry / Backoff (Phase 6) ──────────────────────────────────────
   nextRetryAt?: Date;
   retryBackoffMs: number;
@@ -590,6 +600,20 @@ const jobApplicationSchema = new Schema<IJobApplication>({
     capturedAt: { type: Date },
     verificationConfidence: { type: Number },
   },
+  screeningAnswers: [{
+    id: { type: String, trim: true },
+    question: { type: String, required: true, trim: true, maxlength: 1000 },
+    answer: { type: String, trim: true, default: '', maxlength: 5000 },
+    source: {
+      type: String,
+      enum: ['auto_apply', 'ai', 'copied', 'manual'],
+      default: 'auto_apply',
+    },
+    confidence: { type: Number, min: 0, max: 1 },
+    copiedAt: { type: Date },
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now },
+  }],
   // ── Retry / Backoff ───────────────────────────────────────────────
   nextRetryAt: { type: Date },
   retryBackoffMs: { type: Number, default: 0 },

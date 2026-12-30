@@ -156,15 +156,30 @@ export interface IUser extends Document {
   website?: string;
   linkedin?: string;
   github?: string;
+  portfolio?: string;
   summary?: string;
   company?: string;
   address?: string;
+  addressDetails?: {
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+    countryCode?: string;
+  };
   jobTitle?: string;
   industry?: string;
   experience?: 'entry' | 'mid' | 'senior' | 'executive';
   dateOfBirth?: string;
   gender?: string;
   nationality?: string;
+  answerBank?: Record<string, unknown> | Array<Record<string, unknown>>;
+  extensionAiUsage?: {
+    monthlyCount: number;
+    totalCount: number;
+    resetAt: Date;
+    lastUsedAt?: Date;
+  };
 
   // Admin tracking fields
   lastLogin?: Date;
@@ -268,6 +283,7 @@ export interface IUser extends Document {
     experience_level?: string;
     salary_range?: string;
     visa_required?: boolean;
+    willing_to_relocate?: boolean;
     search_status?: string;
     monthly_volume?: string;
     tracker_interest?: string;
@@ -710,6 +726,11 @@ const userSchema = new Schema<IUser>({
     trim: true,
     maxlength: [200, 'GitHub URL cannot exceed 200 characters']
   },
+  portfolio: {
+    type: String,
+    trim: true,
+    maxlength: [200, 'Portfolio URL cannot exceed 200 characters']
+  },
   summary: {
     type: String,
     trim: true,
@@ -724,6 +745,23 @@ const userSchema = new Schema<IUser>({
     type: String,
     trim: true,
     maxlength: [200, 'Address cannot exceed 200 characters']
+  },
+  addressDetails: {
+    city: { type: String, trim: true, maxlength: 100 },
+    state: { type: String, trim: true, maxlength: 100 },
+    postalCode: { type: String, trim: true, maxlength: 30 },
+    country: { type: String, trim: true, maxlength: 100 },
+    countryCode: { type: String, trim: true, maxlength: 10 },
+  },
+  answerBank: {
+    type: Schema.Types.Mixed,
+    default: {},
+  },
+  extensionAiUsage: {
+    monthlyCount: { type: Number, default: 0, min: 0 },
+    totalCount: { type: Number, default: 0, min: 0 },
+    resetAt: { type: Date },
+    lastUsedAt: { type: Date },
   },
   jobTitle: {
     type: String,
@@ -894,6 +932,7 @@ const userSchema = new Schema<IUser>({
     experience_level: { type: String },
     salary_range: { type: String },
     visa_required: { type: Boolean },
+    willing_to_relocate: { type: Boolean },
     search_status: { type: String },
     monthly_volume: { type: String },
     tracker_interest: { type: String },

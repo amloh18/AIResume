@@ -19,6 +19,14 @@ import {
   resolveCorrelationId,
   runWithCorrelation,
 } from '@/lib/observability/correlation';
+import {
+  normalizeAnswerBankArray,
+  persistQuestionAnswers,
+} from '@/lib/jobs/extensionAnswerBank';
+import {
+  generateExtensionQuestionAnswers,
+  normalizeExtensionQuestions,
+} from '@/lib/jobs/extensionAnswerQuestions';
 
 /**
  * POST /api/jobs/auto-apply
@@ -59,6 +67,7 @@ async function enqueueAutoApply(request: NextRequest) {
       atsType,
       source,
       screeningQuestions = [],
+      screeningAnswers = [],
       mode: requestedMode,
     } = body;
 
@@ -317,6 +326,94 @@ async function enqueueAutoApply(request: NextRequest) {
           source: 'automation',
         }],
       });
+    }
+
+    // Save any screening question-answers supplied or generated during auto-apply
+    // so they appear in the Journey Sidebar Answer Bank and User.answerBank.
+    try {
+      const providedAnswers = Array.isArray(screeningAnswers)
+        ? screeningAnswers
+            .filter((sa: any) => typeof sa?.question === 'string' && typeof sa?.answer === 'string' && sa.answer.trim())
+            .map((sa: any) => ({
+              question: sa.question.trim(),
+              answer: sa.answer.trim(),
+              source: 'auto_apply' as const,
+              confidence: typeof sa.confidence === 'number' ? sa.confidence : undefined,
+            }))
+        : [];
+
+      let generatedFromQuestions: Array<{
+        question: string;
+        answer: string;
+        source: 'auto_apply';
+        confidence?: number;
+      }> = [];
+
+      if (Array.isArray(screeningQuestions) && screeningQuestions.length > 0) {
+        const userBank = normalizeAnswerBankArray((user as any)?.answerBank);
+        const bankByQuestion = new Map(userBank.map((e) => [e.question.toLowerCase(), e.answer]));
+        const normalizedQs = normalizeExtensionQuestions(
+          screeningQuestions.map((q: any, idx: number) =>
+            typeof q === 'string'
+              ? { fieldId: `q_${idx}`, label: q }
+              : { fieldId: q?.fieldId || q?.id || `q_${idx}`, label: q?.label || q?.question || '', ...q }
+          )
+        );
+
+        const missingQs = [];
+        for (const q of normalizedQs) {
+          const existing = bankByQuestion.get(q.label.toLowerCase());
+          if (existing) {
+            generatedFromQuestions.push({
+              question: q.label,
+              answer: existing,
+              source: 'auto_apply',
+              confidence: 1,
+            });
+          } else {
+            missingQs.push(q);
+          }
+        }
+
+        if (missingQs.length > 0) {
+          try {
+            const aiAnswers = await generateExtensionQuestionAnswers(
+              auth.userId,
+              missingQs,
+              { title, company, location, description, url: resolvedJobUrl },
+              userBank
+            );
+            const labelById = new Map(missingQs.map((q) => [q.fieldId, q.label]));
+            for (const ans of aiAnswers) {
+              const qLabel = labelById.get(ans.fieldId);
+              if (qLabel && ans.answer) {
+                generatedFromQuestions.push({
+                  question: qLabel,
+                  answer: ans.answer,
+                  source: 'auto_apply',
+                  confidence: ans.confidence,
+                });
+              }
+            }
+          } catch {
+            // Non-fatal: enqueue must proceed even if AI generation is unavailable
+          }
+        }
+      }
+
+      const combinedAnswers = [...providedAnswers, ...generatedFromQuestions];
+      if (combinedAnswers.length > 0) {
+        await persistQuestionAnswers({
+          userId: auth.userId,
+          entries: combinedAnswers,
+          source: 'auto_apply',
+          applicationId: jobApp._id.toString(),
+          jobTitle: title,
+          company,
+        });
+      }
+    } catch (ansErr) {
+      console.warn('Auto-apply AnswerBank persistence warning:', ansErr);
     }
 
     /*

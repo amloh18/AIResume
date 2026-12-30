@@ -14,6 +14,8 @@
 
 import mongoose from 'mongoose';
 import { CV, User } from '@/models';
+import JobSearchProfile from '@/models/JobSearchProfile';
+import { normalizeAnswerBankArray, type AnswerBankEntry } from '@/lib/jobs/extensionAnswerBank';
 
 export interface AutofillWorkEntry {
   company: string;
@@ -84,6 +86,7 @@ export interface AutofillProfile {
   work: AutofillWorkEntry[];
   education: AutofillEducationEntry[];
   skills: string[];
+  answerBank: AnswerBankEntry[];
   certifications: Array<{ name: string; issuer?: string; date?: string }>;
   languages: Array<{ language: string; fluency?: string }>;
   resume: {
@@ -211,14 +214,22 @@ function skillsFromCV(cv: any): string[] {
  * because that is what the user edits in Settings.
  */
 export async function buildAutofillProfile(userId: string): Promise<AutofillProfile> {
-  const [user, cv] = await Promise.all([
+  const userObjectId = mongoose.Types.ObjectId.isValid(userId)
+    ? new mongoose.Types.ObjectId(userId)
+    : null;
+
+  const [user, cv, jobSearchProfile] = await Promise.all([
     User.findById(userId).lean<any>(),
     loadMasterCV(userId),
+    userObjectId
+      ? JobSearchProfile.findOne({ userId: userObjectId }).lean<any>().catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const basics = cv?.cvData?.basics || {};
   const onboarding = user?.onboarding || {};
   const prefs = user?.autoApplyPreferences || {};
+  const addr = user?.addressDetails || {};
   const links = profilesFromCV(cv);
 
   const fullNameFromCV = str(basics.name);
@@ -228,9 +239,54 @@ export async function buildAutofillProfile(userId: string): Promise<AutofillProf
   const fallbackSplit = fullNameFromCV ? splitName(fullNameFromCV) : { firstName: '', lastName: '' };
 
   const cvLocation = basics.location || {};
-  const rawLocation = str(user?.location) || str(cvLocation.city);
+  const city = str(cvLocation.city) || str(addr.city);
+  const state = str(cvLocation.region) || str(addr.state);
+  const postalCode = str(cvLocation.postalCode) || str(addr.postalCode);
+  const countryCode = str(cvLocation.countryCode) || str(addr.countryCode);
+  const country = str(addr.country) || countryCode;
+  const rawLocation = str(user?.location) || city;
   const work = workFromCV(cv);
   const current = work.find((entry) => entry.current) || work[0];
+
+  const targetRolesSource = Array.isArray(jobSearchProfile?.targetRoles) && jobSearchProfile.targetRoles.length > 0
+    ? jobSearchProfile.targetRoles
+    : onboarding.target_roles;
+  const workplaceTypesSource = Array.isArray(jobSearchProfile?.workplaceTypes) && jobSearchProfile.workplaceTypes.length > 0
+    ? jobSearchProfile.workplaceTypes
+    : onboarding.workplace_types;
+  const locationsSource = Array.isArray(jobSearchProfile?.locations) && jobSearchProfile.locations.length > 0
+    ? jobSearchProfile.locations
+    : onboarding.locations;
+
+  const salaryMin = typeof jobSearchProfile?.minSalary === 'number' && jobSearchProfile.minSalary > 0
+    ? jobSearchProfile.minSalary
+    : typeof onboarding.salary_min === 'number'
+      ? onboarding.salary_min
+      : typeof prefs.minSalary === 'number' && prefs.minSalary > 0
+        ? prefs.minSalary
+        : undefined;
+
+  const salaryCurrency =
+    str(jobSearchProfile?.salaryCurrency) ||
+    str(onboarding.salary_currency) ||
+    str(prefs.salaryCurrency) ||
+    'USD';
+
+  const noticePeriodDays =
+    typeof jobSearchProfile?.maxNoticePeriodDays === 'number'
+      ? jobSearchProfile.maxNoticePeriodDays
+      : typeof onboarding.max_notice_period_days === 'number'
+        ? onboarding.max_notice_period_days
+        : typeof prefs.maxNoticePeriodDays === 'number'
+          ? prefs.maxNoticePeriodDays
+          : undefined;
+
+  const willingToRelocate =
+    typeof onboarding.willing_to_relocate === 'boolean'
+      ? onboarding.willing_to_relocate
+      : Array.isArray(workplaceTypesSource)
+        ? workplaceTypesSource.includes('onsite') || workplaceTypesSource.includes('hybrid')
+        : undefined;
 
   return {
     version: 1,
@@ -246,18 +302,18 @@ export async function buildAutofillProfile(userId: string): Promise<AutofillProf
     },
     address: {
       line1: str(user?.address),
-      city: str(cvLocation.city),
-      state: str(cvLocation.region),
-      postalCode: str(cvLocation.postalCode),
-      country: str(cvLocation.countryCode),
-      countryCode: str(cvLocation.countryCode),
+      city,
+      state,
+      postalCode,
+      country,
+      countryCode,
       raw: rawLocation,
     },
     links: {
       linkedin: str(user?.linkedin) || links.linkedin || '',
       github: str(user?.github) || links.github || '',
       website: str(user?.website) || str(basics.url) || links.website || '',
-      portfolio: links.portfolio || '',
+      portfolio: str(user?.portfolio) || links.portfolio || '',
     },
     headline: {
       currentTitle: str(user?.jobTitle) || current?.title || str(basics.label),
@@ -268,21 +324,20 @@ export async function buildAutofillProfile(userId: string): Promise<AutofillProf
     },
     preferences: {
       expectedSalary: str(onboarding.salary_range),
-      salaryMin: typeof onboarding.salary_min === 'number' ? onboarding.salary_min : undefined,
-      salaryCurrency: str(onboarding.salary_currency) || 'USD',
-      noticePeriodDays: typeof prefs.maxNoticePeriodDays === 'number' ? prefs.maxNoticePeriodDays : undefined,
+      salaryMin,
+      salaryCurrency,
+      noticePeriodDays,
       needsSponsorship:
         typeof onboarding.visa_required === 'boolean' ? onboarding.visa_required : undefined,
-      willingToRelocate: Array.isArray(onboarding.workplace_types)
-        ? onboarding.workplace_types.includes('onsite') || onboarding.workplace_types.includes('hybrid')
-        : undefined,
-      targetRoles: Array.isArray(onboarding.target_roles) ? onboarding.target_roles.map(str).filter(Boolean) : [],
-      workplaceTypes: Array.isArray(onboarding.workplace_types) ? onboarding.workplace_types.map(str) : [],
-      locations: Array.isArray(onboarding.locations) ? onboarding.locations.map(str).filter(Boolean) : [],
+      willingToRelocate,
+      targetRoles: Array.isArray(targetRolesSource) ? targetRolesSource.map(str).filter(Boolean) : [],
+      workplaceTypes: Array.isArray(workplaceTypesSource) ? workplaceTypesSource.map(str).filter(Boolean) : [],
+      locations: Array.isArray(locationsSource) ? locationsSource.map(str).filter(Boolean) : [],
     },
     work,
     education: educationFromCV(cv),
     skills: skillsFromCV(cv),
+    answerBank: normalizeAnswerBankArray(user?.answerBank),
     certifications: (Array.isArray(cv?.cvData?.certificates) ? cv.cvData.certificates : [])
       .map((cert: any) => ({
         name: str(cert?.name),

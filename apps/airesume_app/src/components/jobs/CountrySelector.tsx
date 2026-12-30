@@ -161,7 +161,7 @@ export function CountrySelector({ value, onChange, disabled, align = 'right', va
       {isOpen && (
         <div
           className={`absolute ${
-            align === 'left' ? 'left-0' : 'right-0'
+            align === 'left' ? 'left-0' : 'left-0 sm:left-auto sm:right-0'
           } top-full mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#141810] border border-gray-200 dark:border-white/10 rounded-2xl shadow-2xl z-[100] p-2.5 animate-fadeIn space-y-2`}
         >
           {/* Search Bar */}

@@ -132,6 +132,7 @@ export async function GET(
         date: fu.date instanceof Date ? fu.date.toISOString().split('T')[0] : fu.date
       })),
       attachments: job.attachments || [],
+      screeningAnswers: Array.isArray(jobAny.screeningAnswers) ? jobAny.screeningAnswers : [],
       source: job.source,
       sourceUrl: jobAny.sourceUrl,
       atsScore: jobAny.atsScore,

@@ -12,7 +12,6 @@ import CVCheckRedirect from './CVCheckRedirect';
 import { motion, AnimatePresence } from 'framer-motion';
 import GlobalSearchBar from '@/components/layout/GlobalSearchBar';
 import NotificationCenter from '@/components/notifications/NotificationCenter';
-import RecentAppliedJobsHeader from '@/components/layout/RecentAppliedJobsHeader';
 import AutoApplyQueueWidget from '@/components/applications/AutoApplyQueueWidget';
 import ZoomGuard from '@/components/editor/ZoomGuard';
 import MoriCopilotSidebar from '@/components/dashboard/MoriCopilotSidebar';
@@ -185,11 +184,10 @@ const DashboardContent: React.FC<{ children?: React.ReactNode; noPadding?: boole
               <GlobalSearchBar mode="desktop" />
             </div>
 
-            {/* Right: Applied Jobs + Mobile Search + Status Pill + Notifications + Mori AI */}
+            {/* Right: Status Rail + Mobile Search + Notifications + Mori AI */}
             <div className="flex items-center justify-end justify-self-end gap-2 sm:gap-3 flex-shrink-0">
-              <RecentAppliedJobsHeader />
-              <GlobalSearchBar mode="mobile" />
               <AutoApplyQueueWidget />
+              <GlobalSearchBar mode="mobile" />
               <NotificationCenter />
               {!isMoriOpen && (
                 <button

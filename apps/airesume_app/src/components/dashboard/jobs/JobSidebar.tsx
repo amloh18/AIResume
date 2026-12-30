@@ -116,6 +116,16 @@ interface JobApplication {
   atsAnalysis?: any;
   statusHistory?: any[];
   extractedJd?: any;
+  screeningAnswers?: Array<{
+    id?: string;
+    question: string;
+    answer: string;
+    source?: 'auto_apply' | 'ai' | 'copied' | 'manual';
+    confidence?: number;
+    copiedAt?: string;
+    createdAt?: string;
+    updatedAt?: string;
+  }>;
 }
 
 
@@ -711,6 +721,69 @@ const JobSidebar: React.FC<JobSidebarProps> = ({
       }
     },
     [savedCredential, revealedPassword]
+  );
+
+  // Per-application Answer Bank (generated via Auto-Apply / AI or copied by user)
+  const [screeningAnswers, setScreeningAnswers] = useState<
+    NonNullable<JobApplication['screeningAnswers']>
+  >(() => (Array.isArray(job.screeningAnswers) ? job.screeningAnswers : []));
+  const [copiedAnswerKey, setCopiedAnswerKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setScreeningAnswers(Array.isArray(job.screeningAnswers) ? job.screeningAnswers : []);
+    setCopiedAnswerKey(null);
+  }, [jobId, job.screeningAnswers]);
+
+  const generatedOrCopiedAnswers = useMemo(() => {
+    if (!Array.isArray(screeningAnswers)) return [];
+    return screeningAnswers.filter((item) => {
+      if (!item?.question?.trim() || !item?.answer?.trim()) return false;
+      return (
+        item.source === 'auto_apply' ||
+        item.source === 'ai' ||
+        item.source === 'copied' ||
+        Boolean(item.copiedAt)
+      );
+    });
+  }, [screeningAnswers]);
+
+  const handleCopyAnswerBankItem = useCallback(
+    async (item: NonNullable<JobApplication['screeningAnswers']>[number], idx: number) => {
+      if (!item?.answer) return;
+      try {
+        await navigator.clipboard?.writeText(item.answer);
+        const key = `${item.question}_${idx}`;
+        setCopiedAnswerKey(key);
+        setTimeout(() => {
+          setCopiedAnswerKey((prev) => (prev === key ? null : prev));
+        }, 2000);
+        toast.success('Answer copied to clipboard');
+
+        if (jobId) {
+          const res = await authenticatedFetch(`/api/jobs/${encodeURIComponent(jobId)}/answers`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: item.id,
+              question: item.question,
+              answer: item.answer,
+              source: item.source || 'copied',
+              confidence: item.confidence,
+              markCopied: true,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (Array.isArray(data?.screeningAnswers)) {
+              setScreeningAnswers(data.screeningAnswers);
+            }
+          }
+        }
+      } catch {
+        toast.error('Could not copy answer');
+      }
+    },
+    [jobId]
   );
 
   // Dynamic data hooks
@@ -4239,6 +4312,74 @@ ${userName}`
                         </div>
                       );
                     })()}
+
+                    {/* Answer Bank — shown under Application journey only when answers were generated or copied */}
+                    {generatedOrCopiedAnswers.length > 0 && (
+                      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-white/10 dark:bg-white/5">
+                        <div className="flex items-center justify-between gap-2 px-4 pb-2.5 pt-3.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                              Answer Bank
+                            </span>
+                            <span className="inline-flex items-center rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                              {generatedOrCopiedAnswers.length}
+                            </span>
+                          </div>
+                          <a
+                            href="/profile#answer-bank"
+                            className="text-[10px] font-bold text-[#013f2e] hover:underline dark:text-emerald-400"
+                          >
+                            Manage all
+                          </a>
+                        </div>
+                        <div className="divide-y divide-gray-100 border-t border-gray-100 dark:divide-white/5 dark:border-white/5">
+                          {generatedOrCopiedAnswers.map((item, idx) => {
+                            const key = `${item.question}_${idx}`;
+                            const isCopiedNow = copiedAnswerKey === key;
+                            const badgeLabel =
+                              item.source === 'auto_apply'
+                                ? 'Auto-Apply'
+                                : item.source === 'ai'
+                                  ? 'AI'
+                                  : 'Copied';
+                            return (
+                              <div key={key} className="px-4 py-3 space-y-1.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="text-[11px] font-semibold text-gray-800 dark:text-gray-200 leading-snug">
+                                    {item.question}
+                                  </p>
+                                  <span className="shrink-0 rounded-md bg-gray-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-gray-600 dark:bg-white/10 dark:text-gray-300">
+                                    {badgeLabel}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] leading-relaxed text-gray-600 dark:text-gray-400 whitespace-pre-wrap">
+                                  {item.answer}
+                                </p>
+                                <div className="flex items-center justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopyAnswerBankItem(item, idx)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2 py-1 text-[10px] font-bold text-gray-700 transition hover:bg-gray-50 dark:border-white/10 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10"
+                                  >
+                                    {isCopiedNow ? (
+                                      <>
+                                        <Check className="h-3 w-3 text-emerald-500" />
+                                        <span>Copied</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3 w-3 text-gray-500 dark:text-gray-400" />
+                                        <span>Copy</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Quality gate — its own card because it scores the CV itself,
                         not this application's position. */}
