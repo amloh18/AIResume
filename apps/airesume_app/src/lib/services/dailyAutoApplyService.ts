@@ -18,7 +18,7 @@ import { getOrComputeProfile, type NormalizedUserProfile } from '@/lib/search/us
 import { masterCVFilter } from '@/lib/cv/master-cv';
 import { mixedIdFilter } from '@/lib/utils/mixed-id';
 import { sanitizeJobApplicationSource } from '@/lib/jobs/jobApplicationSource';
-import { sendEmail } from '@/lib/email-service';
+import { enqueueCommunicationEmailIntent } from '@/lib/worker-email-client';
 import { getCronSecrets } from '@/lib/auth/cronAuth';
 import { getWorkerHealthUrl } from '@/lib/worker-health';
 import type { ATSType } from '@/types/automation-schema';
@@ -564,116 +564,35 @@ class DailyAutoApplyService {
     }
 
     const quota = await AutoApplyQuotaService.checkQuota(userId);
-    const dailyLimitSet = Math.min(50, profile.dailyAutoApply?.dailyLimit || 10);
-    const firstName = escapeHtml(user.firstName || 'there');
     const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://buildairesume.com').replace(/\/+$/, '');
-
     const totalProcessed = windowApps.length;
     const subject = `Daily Job Application Report (${localDateLabel}): ${appliedCount} applied, ${totalProcessed} processed`;
+    const dailyLimitSet = Math.min(50, profile.dailyAutoApply?.dailyLimit || 10);
 
-    const rowsHtml = windowApps
-      .slice(0, 12)
-      .map((app) => {
-        const s = app.internalStatus || app.status;
-        const badge =
-          app.status === 'applied' || s === 'applied'
-            ? { label: 'Applied', color: '#10b981' }
-            : s === 'action_required' || s === 'review_required'
-              ? { label: 'Needs Action', color: '#f59e0b' }
-              : s === 'failed' || s === 'automation_failed'
-                ? { label: 'Failed', color: '#ef4444' }
-                : { label: 'Queued / Processing', color: '#84cc16' };
-
-        return `
-          <tr>
-            <td style="padding:10px 12px;border-bottom:1px solid #273021;color:#f4f7f1;font-size:13px;">
-              <strong>${escapeHtml(app.jobTitle || 'Role')}</strong><br/>
-              <span style="color:#9ca3af;font-size:12px;">${escapeHtml(app.company || 'Company')}</span>
-            </td>
-            <td style="padding:10px 12px;border-bottom:1px solid #273021;text-align:right;white-space:nowrap;">
-              <span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;color:${badge.color};border:1px solid ${badge.color}55;">
-                ${badge.label}
-              </span>
-            </td>
-          </tr>`;
-      })
-      .join('');
-
-    const html = `
-      <div style="background:#0c1310;color:#f4f7f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:32px 16px;">
-        <div style="max-width:600px;margin:0 auto;background:#141810;border:1px solid #273021;border-radius:20px;padding:28px;">
-          <p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#a3e635;">
-            BuildAIResume · Daily Job Application Report
-          </p>
-          <h1 style="margin:0 0 12px;font-size:22px;color:#ffffff;">
-            Daily Summary for ${escapeHtml(localDateLabel)}
-          </h1>
-          <p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#cbd5e1;">
-            Hi ${firstName}, here are today&apos;s metrics from your automated Daily Job Application run (${escapeHtml(
-              profile.dailyAutoApply?.windowStart || '09:00'
-            )} – ${escapeHtml(profile.dailyAutoApply?.windowEnd || '18:00')} ${escapeHtml(
-              profile.dailyAutoApply?.timezone || 'UTC'
-            )}).
-          </p>
-
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:20px;">
-            <tr>
-              <td width="25%" style="padding:12px;background:#1a2115;border-radius:12px;text-align:center;">
-                <div style="font-size:22px;font-weight:800;color:#a3e635;">${appliedCount}</div>
-                <div style="font-size:11px;color:#9ca3af;margin-top:2px;">Applied</div>
-              </td>
-              <td width="4%"></td>
-              <td width="25%" style="padding:12px;background:#1a2115;border-radius:12px;text-align:center;">
-                <div style="font-size:22px;font-weight:800;color:#fbbf24;">${needsActionCount}</div>
-                <div style="font-size:11px;color:#9ca3af;margin-top:2px;">Needs Action</div>
-              </td>
-              <td width="4%"></td>
-              <td width="25%" style="padding:12px;background:#1a2115;border-radius:12px;text-align:center;">
-                <div style="font-size:22px;font-weight:800;color:#f4f7f1;">${totalProcessed}</div>
-                <div style="font-size:11px;color:#9ca3af;margin-top:2px;">Processed</div>
-              </td>
-              <td width="4%"></td>
-              <td width="25%" style="padding:12px;background:#1a2115;border-radius:12px;text-align:center;">
-                <div style="font-size:22px;font-weight:800;color:#e2e8f0;">${quota.used}/${quota.limit > 0 ? quota.limit : 50}</div>
-                <div style="font-size:11px;color:#9ca3af;margin-top:2px;">Daily Quota</div>
-              </td>
-            </tr>
-          </table>
-
-          <p style="margin:0 0 16px;font-size:12px;color:#9ca3af;">
-            Configured Daily Target: <strong style="color:#ffffff;">${dailyLimitSet} jobs/day</strong> · Remaining Focused Quota Today: <strong style="color:#a3e635;">${quota.remaining ?? 0}</strong>${
-              inProgressCount > 0 ? ` · Still in queue: <strong style="color:#ffffff;">${inProgressCount}</strong>` : ''
-            }${failedCount > 0 ? ` · Failed: <strong style="color:#ef4444;">${failedCount}</strong>` : ''}
-          </p>
-
-          ${
-            rowsHtml
-              ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #273021;margin-bottom:22px;">${rowsHtml}</table>`
-              : `<p style="padding:14px;border-radius:12px;background:#1a2115;color:#cbd5e1;font-size:13px;margin:0 0 22px;">No new matching automatable jobs were queued during today&apos;s window.</p>`
-          }
-
-          <a href="${appUrl}/dashboard/jobs?tab=applications" style="display:inline-block;padding:12px 20px;border-radius:12px;background:#84cc16;color:#0c1310;font-weight:800;font-size:13px;text-decoration:none;">
-            Open Application Tracker →
-          </a>
-        </div>
-      </div>
-    `;
-
-    const text = [
-      `BuildAIResume — Daily Job Application Report (${localDateLabel})`,
-      `Applied: ${appliedCount} | Needs Action: ${needsActionCount} | In Queue: ${inProgressCount} | Failed: ${failedCount} | Processed: ${totalProcessed}`,
-      `Focused Quota Used Today: ${quota.used}/${quota.limit > 0 ? quota.limit : 50} (Remaining: ${quota.remaining ?? 0})`,
-      '',
-      ...windowApps.slice(0, 12).map((a) => `- ${a.jobTitle} at ${a.company} (${a.internalStatus || a.status})`),
-      '',
-      `View Tracker: ${appUrl}/dashboard/jobs?tab=applications`,
-    ].join('\n');
-
-    const emailResult = await sendEmail({
-      to: user.email,
-      subject,
-      html,
-      text,
+    const emailResult = await enqueueCommunicationEmailIntent({
+      idempotencyKey: `daily-report:${userId}:${reportDateKey}`,
+      category: 'lifecycle',
+      sourceType: 'daily_report',
+      templateKey: 'daily_summary',
+      priority: 2,
+      toEmail: user.email,
+      userId,
+      subjectOverride: subject,
+      payload: {
+        firstName: user.firstName,
+        localDateLabel,
+        appliedCount,
+        needsActionCount,
+        processedCount: totalProcessed,
+        quotaUsed: quota.used,
+        quotaLimit: quota.limit > 0 ? quota.limit : 50,
+        apps: windowApps.slice(0, 8).map((a) => ({
+          title: a.jobTitle || 'Role',
+          company: a.company || 'Company',
+          status: a.internalStatus || a.status || 'Queued',
+        })),
+        trackerUrl: `${appUrl}/dashboard/jobs?tab=applications`,
+      },
     });
 
     const sent = Boolean(emailResult?.success);

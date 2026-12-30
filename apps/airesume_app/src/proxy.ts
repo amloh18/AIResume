@@ -28,6 +28,7 @@ const publicRoutes = [
   '/legal',
   '/force-logout',
   '/editor',
+  '/unsubscribe',
   /*
     Public job discovery.
 
@@ -200,6 +201,7 @@ export default async function proxy(req: NextRequest) {
       // Public because these are called before sign-in (or are genuinely public surfaces).
       '/api/cvs/onboarding',
       '/api/public',
+      '/api/email/unsubscribe',
       '/api/webhooks',          // Stripe/Razorpay verify their own signatures
       '/api/health',
       '/api/cv/parse',

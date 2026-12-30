@@ -11,6 +11,7 @@ import {
   Plus,
   ExternalLink,
   MessageSquare,
+  RotateCcw,
 } from 'lucide-react';
 import MoriAssistantIcon from '@/components/mori/MoriAssistantIcon';
 import { EmailDetail, type Communication } from './CommsPanel';
@@ -37,6 +38,7 @@ interface JobSidebarCommsTabProps {
   userId?: string;
   candidateName: string;
   onOpenCommsTab: () => void;
+  onStageReverted?: () => void;
 }
 
 export default function JobSidebarCommsTab({
@@ -44,6 +46,7 @@ export default function JobSidebarCommsTab({
   userId,
   candidateName,
   onOpenCommsTab,
+  onStageReverted,
 }: JobSidebarCommsTabProps) {
   const jobId = String(job._id || job.id || '');
   const jobTitle = job.jobTitle || job.title || 'the role';
@@ -53,6 +56,7 @@ export default function JobSidebarCommsTab({
   const [selectedCommId, setSelectedCommId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [revertingStage, setRevertingStage] = useState(false);
 
   const [assignedEmail, setAssignedEmail] = useState<string>('');
   const [generatingEmail, setGeneratingEmail] = useState(false);
@@ -186,6 +190,34 @@ export default function JobSidebarCommsTab({
       setNotice({ type: 'error', message: 'Failed to sync inbox.' });
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleUndoAutoStage = async () => {
+    if (!jobId) return;
+    setRevertingStage(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/undo-stage`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setNotice({
+          type: 'success',
+          message: `Stage reverted${data.restoredStatus ? ` to ${data.restoredStatus}` : ''}.`,
+        });
+        onStageReverted?.();
+      } else {
+        setNotice({
+          type: 'error',
+          message: data?.error || 'No recent automated stage transition to undo.',
+        });
+      }
+    } catch {
+      setNotice({ type: 'error', message: 'Failed to revert automated stage.' });
+    } finally {
+      setRevertingStage(false);
     }
   };
 
@@ -386,6 +418,16 @@ export default function JobSidebarCommsTab({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
             <span>{syncing ? 'Syncing…' : 'Sync'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleUndoAutoStage}
+            disabled={revertingStage}
+            title="Revert the most recent automated email stage transition"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/10 disabled:opacity-50"
+          >
+            <RotateCcw className={`w-3.5 h-3.5 ${revertingStage ? 'animate-spin' : ''}`} />
+            <span>{revertingStage ? 'Reverting…' : 'Undo Stage'}</span>
           </button>
           <button
             type="button"

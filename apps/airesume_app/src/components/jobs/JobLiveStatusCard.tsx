@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Loader2, AlertCircle, X, Sparkles, ArrowRight, FileText, Send, Clock } from 'lucide-react';
+import { CheckCircle2, Loader2, AlertCircle, X, Sparkles, ArrowRight, FileText, Send, Clock, Monitor } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { JobLiveStatus, useJobLiveStatusStore } from '@/lib/stores/jobLiveStatusStore';
+import LiveWatchDrawer from '@/components/jobs/LiveWatchDrawer';
 
 export interface JobLiveStatusCardProps {
   status: JobLiveStatus;
@@ -21,6 +22,7 @@ export function JobLiveStatusCard({
 }: JobLiveStatusCardProps) {
   const router = useRouter();
   const { decrementTimer, pauseAutoClose, clearStatus } = useJobLiveStatusStore();
+  const [liveOpen, setLiveOpen] = useState(false);
 
   const isSuccess = status.step === 'submitted' || status.success === true;
   const isFailed = status.step === 'failed' || status.success === false;
@@ -250,10 +252,25 @@ export function JobLiveStatusCard({
             </div>
           </div>
         ) : isInProgress ? (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[10px] text-gray-500 dark:text-gray-400">
               <span>{status.step === 'matching' ? 'Matching CV...' : status.step === 'tailoring' ? 'Tailoring documents...' : status.step === 'queued' ? 'Queued for processing...' : 'Submitting to ATS...'}</span>
-              <span className="font-semibold text-emerald-500">{status.progress || 50}%</span>
+              <div className="flex items-center gap-2">
+                {status.jobId && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setLiveOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#013F2E] text-white text-[10px] font-semibold hover:bg-[#02523C]"
+                  >
+                    <Monitor className="w-2.5 h-2.5" />
+                    Watch Live
+                  </button>
+                )}
+                <span className="font-semibold text-emerald-500">{status.progress || 50}%</span>
+              </div>
             </div>
             <div className="w-full h-1 bg-gray-200 dark:bg-white/10 rounded-full overflow-hidden">
               <div
@@ -264,6 +281,15 @@ export function JobLiveStatusCard({
           </div>
         ) : null}
       </div>
+      {status.jobId && (
+        <LiveWatchDrawer
+          applicationId={status.jobId}
+          jobTitle={status.title}
+          company={status.company}
+          isOpen={liveOpen}
+          onClose={() => setLiveOpen(false)}
+        />
+      )}
     </motion.div>
   );
 }

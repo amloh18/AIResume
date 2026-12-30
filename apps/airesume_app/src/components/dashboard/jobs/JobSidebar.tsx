@@ -68,6 +68,7 @@ import { formatQueueEta } from '@/lib/utils/queue-eta';
 import type { BadgeActionId } from '@/lib/utils/application-status-badge';
 import { formatUserFacingReviewReason } from '@/lib/applications/live-progress';
 import { TailoringIssuesPanel } from '@/components/jobs/TailoringIssuesPanel';
+import ReviewApprovalGatePanel from '@/components/jobs/ReviewApprovalGatePanel';
 import { formatUserJobSource } from '@/lib/utils/job-source-display';
 
 interface JobApplication {
@@ -4381,6 +4382,15 @@ ${userName}`
                       </div>
                     )}
 
+                    <ReviewApprovalGatePanel
+                      applicationId={String(job._id || job.id || '')}
+                      jobTitle={job.jobTitle || job.title}
+                      company={typeof job.company === 'string' ? job.company : (job.company as any)?.name}
+                      internalStatus={pipelineInternal}
+                      reviewSnapshot={(job as any).reviewSnapshot || (journeys?.[0] as any)?.reviewSnapshot}
+                      onApproved={() => void onRefresh?.()}
+                    />
+
                     {/* Quality gate — its own card because it scores the CV itself,
                         not this application's position. */}
                     <TailoringIssuesPanel
@@ -4725,6 +4735,7 @@ ${userName}`
                       job={job}
                       userId={user?.id}
                       candidateName={getUserName()}
+                      onStageReverted={onRefresh}
                       onOpenCommsTab={() => {
                         handleCloseSidebar();
                         window.dispatchEvent(new CustomEvent('navigate-to-comms'));

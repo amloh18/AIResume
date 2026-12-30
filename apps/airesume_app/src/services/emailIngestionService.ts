@@ -573,63 +573,25 @@ async function forwardEmailToPersonal(
     return;
   }
 
-  const { createTransporter } = await import('@/lib/email-service');
-  const transporter = createTransporter();
-  if (!transporter) {
-    log.warn('[EmailIngestion] No transporter configured for email forwarding');
-    return;
-  }
-
-  const badgeLabels: Record<string, string> = {
-    INTERVIEW_INVITATION: '🎯 Interview Invitation',
-    OFFER: '🎉 Job Offer Received',
-    ASSESSMENT: '📝 Technical Assessment',
-    APPLICATION_ACKNOWLEDGEMENT: '📬 Application Update',
-  };
-  const categoryLabel = badgeLabels[info.classification] || 'Important Application Update';
-
-  const recipientName = user.firstName ? `${user.firstName}` : 'Candidate';
-  const fwdSubject = `[Action Required: ${categoryLabel}] ${info.subject}`;
-
-  const forwardHtml = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 650px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff; color: #1a202c;">
-      <div style="border-bottom: 2px solid #3b82f6; padding-bottom: 16px; margin-bottom: 20px;">
-        <span style="display: inline-block; background-color: #ebf8ff; color: #2b6cb0; font-weight: 600; font-size: 13px; padding: 4px 12px; border-radius: 9999px; margin-bottom: 8px;">
-          ${categoryLabel}
-        </span>
-        <h2 style="margin: 8px 0 4px 0; color: #1a202c; font-size: 20px;">${info.subject}</h2>
-        <p style="margin: 0; color: #718096; font-size: 13px;">
-          Received on your application email (<strong>${user.stalwartEmail || 'morigrid.com'}</strong>) from <strong>${info.senderName || info.senderEmail}</strong> &lt;${info.senderEmail}&gt;
-        </p>
-      </div>
-
-      <div style="padding: 12px 16px; background-color: #f7fafc; border-left: 4px solid #3b82f6; border-radius: 4px; margin-bottom: 24px;">
-        <p style="margin: 0; font-size: 14px; color: #4a5568;">
-          Hello ${recipientName}, you received a new priority communication regarding your job applications. A copy of the message is provided below:
-        </p>
-      </div>
-
-      <div style="background-color: #ffffff; padding: 16px; border: 1px solid #edf2f7; border-radius: 8px; font-size: 14px; line-height: 1.6; color: #2d3748; margin-bottom: 24px;">
-        ${info.htmlBody ? info.htmlBody : `<pre style="white-space: pre-wrap; font-family: inherit; margin: 0;">${info.textBody || info.bodySnippet}</pre>`}
-      </div>
-
-      <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 12px; color: #a0aec0; text-align: center;">
-        <p style="margin: 0;">Sent via BuildAIResume Application Intelligence Engine • <a href="https://buildairesume.com" style="color: #3b82f6; text-decoration: none;">View in Comms Dashboard</a></p>
-      </div>
-    </div>
-  `;
-
-  const forwardText = `[${categoryLabel}] ${info.subject}\n\nFrom: ${info.senderName || info.senderEmail} <${info.senderEmail}>\nTo: ${user.stalwartEmail}\nDate: ${info.receivedAt.toUTCString()}\n\n---\n\n${info.textBody || info.bodySnippet}\n\n---\nView this message in your BuildAIResume Comms tab.`;
-
-  await transporter.sendMail({
-    from: `"BuildAIResume Alerts" <${process.env.EMAIL_FROM || 'verify@morigrid.com'}>`,
-    to: user.email,
-    subject: fwdSubject,
-    text: forwardText,
-    html: forwardHtml,
+  const { enqueueCommunicationEmailIntent } = await import('@/lib/worker-email-client');
+  await enqueueCommunicationEmailIntent({
+    category: 'notification',
+    sourceType: 'recruiter_mirror',
+    templateKey: 'recruiter_reply_mirror',
+    priority: 1,
+    toEmail: user.email,
+    userId: String(userId),
+    payload: {
+      firstName: user.firstName,
+      stalwartEmail: user.stalwartEmail || 'morigrid.com',
+      senderName: info.senderName,
+      senderEmail: info.senderEmail,
+      originalSubject: info.subject,
+      classification: info.classification,
+      snippet: (info.textBody || info.bodySnippet || '').slice(0, 1200),
+      receivedAt: info.receivedAt,
+    },
   });
-
-  log.info(`[EmailIngestion] 🚀 Forwarded ${info.classification} email to personal inbox ${user.email}`);
 }
 
 /**

@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { format } from 'date-fns';
-import { sendEmail } from '@/lib/email-service';
+import { enqueueCommunicationEmailIntent } from '@/lib/worker-email-client';
 import EmailCampaign from '@/models/admin/EmailCampaign';
 import EmailAutomation from '@/models/EmailAutomation';
 import { getCampaignTemplateById } from '@/lib/campaign-templates';
@@ -204,12 +204,22 @@ class TriggerEmailService {
           : block + htmlContent;
       }
 
-      // 4. Send
-      const sent = await sendEmail({
-        to: user.email,
-        subject,
-        html: htmlContent,
-        text: previewText || subject,
+      // 4. Enqueue for private worker delivery (web app never sends communication emails directly)
+      const sent = await enqueueCommunicationEmailIntent({
+        category: 'lifecycle',
+        sourceType: 'automation',
+        templateKey: input.key,
+        priority: 2,
+        toEmail: user.email,
+        userId: user.id ? String(user.id) : undefined,
+        subjectOverride: subject,
+        fromName: input.fromName,
+        fromEmail: input.fromEmail,
+        payload: {
+          htmlContent,
+          textContent: previewText || subject,
+          automationKey: input.key,
+        },
       });
 
       if (!sent.success) {

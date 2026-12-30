@@ -24,6 +24,7 @@ import Link from 'next/link';
 import { ConnectedJobAccounts } from '@/components/dashboard/settings/ConnectedJobAccounts';
 import { usePaymentModal } from '@/contexts/PaymentModalContext';
 import ContextualLimitModal from './ContextualLimitModal';
+import VoiceAndWatchlistCard from './VoiceAndWatchlistCard';
 import type { UserEntitlements } from '@/lib/services/entitlement-service';
 import {
   deriveRemoteOnly,
@@ -1498,6 +1499,9 @@ export function AutoApplyPanel({ userId, region, onProfileSaved }: AutoApplyPane
           <span>Save Preferences</span>
         </button>
       </div>
+
+      {/* Candidate Voice & Followed Company Watchlist */}
+      <VoiceAndWatchlistCard />
 
       {/* Contextual Limit Interception Modal */}
       {limitModalOpen && (
