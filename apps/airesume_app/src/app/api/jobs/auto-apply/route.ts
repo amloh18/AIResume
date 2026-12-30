@@ -342,7 +342,7 @@ async function enqueueAutoApply(request: NextRequest) {
             }))
         : [];
 
-      let generatedFromQuestions: Array<{
+      const generatedFromQuestions: Array<{
         question: string;
         answer: string;
         source: 'auto_apply';
