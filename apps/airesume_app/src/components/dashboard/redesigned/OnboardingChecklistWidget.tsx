@@ -211,7 +211,7 @@ export default function OnboardingChecklistWidget() {
       {/* Illustration — positioned on the right and masked gracefully */}
       <div className="pointer-events-none absolute inset-y-0 right-0 hidden sm:block w-[150px] md:w-[210px] lg:w-[270px] xl:w-[320px] select-none">
         <img
-          src="/images/onboarding/welcome-hands.png"
+          src="/images/onboarding/welcome-hands.webp"
           alt=""
           aria-hidden="true"
           className="h-full w-full object-cover object-center opacity-90 dark:opacity-75 [mask-image:linear-gradient(to_left,rgba(0,0,0,0.95)_15%,rgba(0,0,0,0.6)_45%,transparent_95%)]"

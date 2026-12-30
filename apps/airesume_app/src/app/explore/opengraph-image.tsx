@@ -17,5 +17,7 @@ export default function Image() {
     title: 'Templates & Snippets Studio',
     subtitle:
       'Experiment live with 15+ ATS templates, modular section snippets and typography styling.',
+    ctaLabel: 'Open Studio →',
+    cardVariant: 'template',
   })
 }

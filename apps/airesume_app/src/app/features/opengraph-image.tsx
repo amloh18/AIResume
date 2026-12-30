@@ -17,5 +17,6 @@ export default function Image() {
     title: 'AI-Powered Resume Features',
     subtitle:
       'ATS optimisation, job-specific tailoring, resume scoring, cover letters and application tracking.',
+    ctaLabel: 'Explore Features →',
   })
 }

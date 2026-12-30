@@ -19,5 +19,7 @@ export default function Image() {
     eyebrow: 'PROFILE',
     title: 'Professional Profile',
     subtitle: "Experience, skills and portfolio, shared by the candidate on AIResume.",
+    ctaLabel: 'View Candidate Profile →',
+    cardVariant: 'profile',
   })
 }

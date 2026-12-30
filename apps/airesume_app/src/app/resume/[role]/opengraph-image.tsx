@@ -22,5 +22,7 @@ export default function Image() {
     title: 'Resume Examples & Templates',
     subtitle:
       'Role-specific resume examples, the skills that matter, and expert tips — build yours free.',
+    ctaLabel: 'Use This Example →',
+    cardVariant: 'template',
   })
 }

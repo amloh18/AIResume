@@ -17,5 +17,7 @@ export default function Image() {
     title: 'ATS-Friendly Resume Templates',
     subtitle:
       'Modern, executive, minimal and creative layouts — each one built to parse cleanly in an ATS.',
+    ctaLabel: 'Browse Templates →',
+    cardVariant: 'template',
   })
 }

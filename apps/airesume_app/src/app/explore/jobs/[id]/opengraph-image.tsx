@@ -21,5 +21,7 @@ export default function Image() {
     eyebrow: 'JOB',
     title: 'This Role Is Hiring on AIResume',
     subtitle: 'Tailor your CV to the listing, prepare your answers, and track the application.',
+    ctaLabel: 'Tailor & Apply →',
+    cardVariant: 'job',
   })
 }

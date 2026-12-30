@@ -8,8 +8,8 @@ interface MoriAssistantIconProps {
 }
 
 const AI_ICON_MASK_STYLE: React.CSSProperties = {
-  WebkitMaskImage: "url('/images/ai-icon.png')",
-  maskImage: "url('/images/ai-icon.png')",
+  WebkitMaskImage: "url('/images/ai-icon.webp')",
+  maskImage: "url('/images/ai-icon.webp')",
   WebkitMaskSize: 'contain',
   maskSize: 'contain',
   WebkitMaskRepeat: 'no-repeat',
@@ -19,7 +19,7 @@ const AI_ICON_MASK_STYLE: React.CSSProperties = {
 };
 
 /**
- * Custom Mori AI Assistant icon backed by `/images/ai-icon.png`.
+ * Custom Mori AI Assistant icon backed by `/images/ai-icon.webp`.
  * Uses CSS mask + `currentColor` so it adapts to light, dark, and colored buttons.
  */
 export default function MoriAssistantIcon({

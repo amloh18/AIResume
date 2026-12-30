@@ -357,7 +357,7 @@ export default function MoriAssistant() {
           title="Open Mori Assistant"
         >
           <img
-            src="/images/favicon.png"
+            src="/images/favicon.webp"
             alt="Mori"
             className="w-10 h-10 object-cover"
           />
@@ -370,7 +370,7 @@ export default function MoriAssistant() {
             <div className="flex items-center gap-2.5">
               <div className="relative">
                 <img
-                  src="/images/favicon.png"
+                  src="/images/favicon.webp"
                   alt="Mori"
                   className="w-9 h-9 rounded-full object-cover border border-slate-700 bg-slate-800"
                 />

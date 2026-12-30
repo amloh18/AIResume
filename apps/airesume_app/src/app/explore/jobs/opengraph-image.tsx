@@ -18,5 +18,7 @@ export default function Image() {
     eyebrow: 'JOBS',
     title: 'Fresh Jobs Worth Applying To',
     subtitle: 'Curated open roles matched to your skills — updated daily, no stale listings.',
+    ctaLabel: 'Explore Open Roles →',
+    cardVariant: 'job',
   })
 }

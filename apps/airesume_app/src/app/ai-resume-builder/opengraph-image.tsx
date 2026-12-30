@@ -17,5 +17,6 @@ export default function Image() {
     title: 'The Balanced AI Resume Builder',
     subtitle:
       'Craft an ATS-perfect resume in minutes, with authentic storytelling and you in control of every word.',
+    ctaLabel: 'Start Building Free →',
   })
 }
